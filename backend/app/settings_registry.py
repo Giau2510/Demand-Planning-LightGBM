@@ -332,9 +332,11 @@ ENTRIES: tuple[Entry, ...] = (
     _e("sel2_pipeline", "spike_timeout_seconds", "HIGH", "Giới hạn thời gian bước SPIKE_LINES (giây)",
        "SPIKE_LINES time limit (seconds)",
        "Bước đánh dấu đơn đột biến hằng đêm bị dừng sau thời gian này (mặc định 2700 = 45 phút). Đặt thấp = đêm chậm "
-       "sẽ bị dừng và dự báo dùng cờ đột biến của lần trước; đặt cao = bước treo chiếm máy lâu hơn. " + _NEXT,
-       "The nightly spike-flag step is stopped after this (default 2700 = 45 min). Lower = a slow night is stopped and "
-       "the forecast uses the previous spike flags; higher = a stuck step holds the PC longer. " + _NEXT_EN),
+       "sẽ bị dừng GIỮA CHỪNG: cờ đột biến có thể chỉ được ghi một phần (các ngày cũ đã mới, ngày gần nhất còn cờ cũ) "
+       "cho tới lần chạy đủ kế tiếp, và hệ thống hiện không báo điều này; đặt cao = bước treo chiếm máy lâu hơn. " + _NEXT,
+       "The nightly spike-flag step is stopped after this (default 2700 = 45 min). Lower = a slow night is stopped "
+       "MID-WAY: the spike flags may be only partly written (older days new, the latest day still old) until the next "
+       "full run, and the system does not report this today; higher = a stuck step holds the PC longer. " + _NEXT_EN),
     _e("sel2_pipeline", "spike_first_run_timeout_seconds", "HIGH", "Giới hạn lần SPIKE_LINES đầu tiên (giây)",
        "First SPIKE_LINES run time limit (seconds)",
        "Lần đánh dấu đầy đủ đầu tiên của phạm vi dữ liệu (khoảng 50 phút) bị dừng sau thời gian này (mặc định 7200 = 120 "
