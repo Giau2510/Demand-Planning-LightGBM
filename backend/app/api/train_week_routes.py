@@ -15,12 +15,20 @@ Checks (preview lists them all; run evaluates them again, never trusting the scr
                                                                                           TRAIN_WEEK_* (409)
   a model of TRAIN_MODELS without a SUCCEEDED training of the origin                      TRAIN_WEEK_NOTHING_TO_DO (409)
   origin = today: today's D-1 has succeeded (the scheduler's own condition for the weekly training)
+  origin = today: the schedule trains it itself (after D-1 and SPIKE_LINES, before the refresh): refused unless, at the
+               same time, today's scheduled weekly row CANDIDATE_TRAIN:<today> has FAILED, today's SPIKE_LINES row has
+               ended (exists, not PENDING / RUNNING / RETRY_WAIT) and today's Excel exists
+                                                                                          TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE
   origin before today's: today's Excel exists or export_deadline passed (the scheduler's catch-up waits for it too: the
                morning refresh / Excel goes first)                                        TRAIN_WEEK_WAITS_FOR_* (409)
+  origin before today's: today has no published SEL2 run and today's SPIKE_LINES is PENDING / RUNNING for less than the
+               longest wait (sel2_pipeline.spike_wait_max_minutes): the refresh of today waits for it, a training now
+               would come first and delay the Excel                                       TRAIN_WEEK_WAITS_FOR_SPIKE (409)
   heavy_guard: operations lock files, a heavy job under way, the production windows, free RAM / commit against the
                thresholds (its own codes, 409). A reading that cannot be taken never blocks (ok None = unknown)
-Information only (never blocks): today's SPIKE_LINES step the schedule would wait for (a button does not wait; a heavy job
-under way already blocks), what the schedule plans for the current week's origin, the training flow switch (a manual run
+The last checks and background.submit run inside heavy_guard.start_lock() (two presses at the same moment never both
+pass); a row returned by submit as already active that no thread runs (a ghost) is refused with HEAVY_JOB_GHOST_ROW.
+Information only (never blocks): today's SPIKE_LINES step the schedule would wait for, what the schedule plans for the current week's origin, the training flow switch (a manual run
 ignores it, as every manual job), the operations locks not checked on this machine, the app has no login.
 
 Not here: a cancel button (the app has no API to cancel a job: the runner stops the job only at its time limit,
@@ -44,8 +52,9 @@ from ..data.demand import resolve_scope
 from ..jobs import runner
 from ..jobs.flows import d1_success_today
 from ..messages import AppError, msg
-from ..ml.sel2.jobs import TRAIN_MODELS, latest_export
-from ..timeutil import now_vn, vn_slot
+from ..jobs.flows import ACTIVE_STATUSES
+from ..ml.sel2.jobs import TRAIN_MODELS, latest_export, published_run
+from ..timeutil import now_utc, now_vn, parse_iso, vn_slot
 from . import background, heavy_guard
 from . import held_lines_routes as hl
 
@@ -147,8 +156,8 @@ def _heavy_checks() -> tuple[list[dict], AppError | None, dict]:
     """The heavy_guard conditions as lines (each one shown, not only the first), then check_can_start itself: its refusal
     is the authority (a reading may change between the two)."""
     items = []
-    locks = hl.ops_locks()
-    items.append(_check("OPS_LOCK_PRESENT", not locks, ", ".join(f"{x['env']}={x['path']}" for x in locks) or None))
+    locks = heavy_guard.lock_names(hl.ops_locks())          # names only: a path is never sent back
+    items.append(_check("OPS_LOCK_PRESENT", not locks, ", ".join(f"{x['env']}:{x['name']}" for x in locks) or None))
     with db.read() as c:
         blocking, stale = heavy_guard.active_jobs(c, (JOB_TYPE,))
         th = heavy_guard.thresholds(c)
@@ -220,15 +229,32 @@ def _evaluate(origin_text: str) -> dict:
                 checks.append(_check("TRAIN_WEEK_NOTHING_TO_DO", bool(missing),
                                      None if missing else f"every model of {origin} has a SUCCEEDED training"))
                 estimate = _estimate(c, scope["scope_key"], missing)
+        spike_row = _row(c, f"SPIKE_LINES:{today.isoformat()}")
+        excel = latest_export(c, today) is not None
         if origin is not None and origin == today:
             d1 = db.one(c, "SELECT status FROM job_runs WHERE idempotency_key=?", (f"D1_SYNC:{today.isoformat()}",))
             ok = (d1 or {}).get("status") == "SUCCEEDED" or d1_success_today(c, now) is not None
             checks.append(_check("TRAIN_WEEK_WAITS_FOR_D1", ok, None if ok else f"no SUCCEEDED D-1 load of {today}"))
+            weekly = _row(c, f"{JOB_TYPE}:{today.isoformat()}")
+            failed = (weekly or {}).get("status") == "FAILED"
+            spike_ended = spike_row is not None and spike_row["status"] not in ACTIVE_STATUSES
+            ok = failed and spike_ended and excel
+            checks.append(_check("TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE", ok, None if ok else
+                                 f"weekly row {(weekly or {}).get('status') or 'none'} (needs FAILED), SPIKE_LINES "
+                                 f"{(spike_row or {}).get('status') or 'none'} (needs ended), Excel of {today} "
+                                 f"{'exists' if excel else 'missing'} (needs it)"))
         elif origin is not None and origin < today:
             deadline = vn_slot(today, sel2.export_deadline)
-            ok = now >= deadline or latest_export(c, today) is not None
+            ok = now >= deadline or excel
             checks.append(_check("TRAIN_WEEK_WAITS_FOR_EXCEL", ok,
                                  None if ok else f"no Excel of {today} yet; export_deadline {sel2.export_deadline}"))
+            waits = False
+            if spike_row is not None and spike_row["status"] in ("PENDING", "RUNNING") \
+                    and published_run(c, today) is None:
+                at = _mark(spike_row["created_at"])
+                waits = at is not None and now_utc() - at < heavy_guard._wait_max(c)
+            checks.append(_check("TRAIN_WEEK_WAITS_FOR_SPIKE", not waits, None if not waits else
+                                 f"SPIKE_LINES:{today} {spike_row['status']}, no published SEL2 run of {today}"))
         try:
             waiting = next((w for w in heavy_guard.waiting(c, now) if w["job_type"] == JOB_TYPE), None)
         except Exception:  # noqa: BLE001 - information only
@@ -249,7 +275,7 @@ def _evaluate(origin_text: str) -> dict:
     if not hl.ops_lock_checked():
         checks.append(_check("TRAIN_WEEK_INFO_OPS_LOCK_NOT_CHECKED", None, None, blocks=False))
     can_run = all(x["ok"] is not False for x in checks if x["blocks"])
-    effects = ["TRAIN_WEEK_EFFECT_NO_PUBLISHED_CHANGE", "TRAIN_WEEK_EFFECT_REFRESH_BY_HAND",
+    effects = ["TRAIN_WEEK_EFFECT_NO_PUBLISHED_CHANGE", "TRAIN_WEEK_EFFECT_REFRESH_BY_HAND", "TRAIN_WEEK_EFFECT_REFRESH_DECIDES",
                "TRAIN_WEEK_EFFECT_SKIPS_DONE_MODELS", "TRAIN_WEEK_EFFECT_NO_CANCEL", "TRAIN_WEEK_EFFECT_NO_UNDO"]
     use = None
     if origin is not None:
@@ -272,6 +298,17 @@ def _evaluate(origin_text: str) -> dict:
             "effects": [{"code": e, **_texts(e)} for e in effects], **extra, "_guard_error": guard_error}
 
 
+def _row(c, key: str) -> dict | None:
+    return db.one(c, "SELECT id, status, created_at FROM job_runs WHERE idempotency_key=?", (key,))
+
+
+def _mark(v):
+    try:
+        return parse_iso(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def _public(r: dict) -> dict:
     return {k: v for k, v in r.items() if not k.startswith("_")}
 
@@ -288,16 +325,20 @@ def run(body: RunBody):
     if _parse(body.origin) is None:
         raise AppError("TRAIN_WEEK_ORIGIN_INVALID", 422, detail=str(body.origin)[:20])
     reason = heavy_guard.check_confirmation(CONFIRM_NAME, body.confirm, body.reason)[:REASON_MAX]
-    r = _evaluate(body.origin)                       # every check again: the screen is never trusted
-    failed = next((x for x in r["checks"] if x["blocks"] and x["ok"] is False), None)
-    if failed is not None:
-        g = r["_guard_error"]
-        if failed["code"] in GUARD_CODES and g is not None and g.code == failed["code"]:
-            raise g
-        raise AppError(failed["code"], failed["status"], detail=failed["detail"], origin=r["origin"])
-    origin = r["origin"]
-    job = background.submit(JOB_TYPE, {"origin": origin})
-    already = bool(job.get("already_active"))
+    with heavy_guard.start_lock():                   # the last checks and the submit: one button press at a time
+        r = _evaluate(body.origin)                   # every check again: the screen is never trusted
+        failed = next((x for x in r["checks"] if x["blocks"] and x["ok"] is False), None)
+        if failed is not None:
+            g = r["_guard_error"]
+            if failed["code"] in GUARD_CODES and g is not None and g.code == failed["code"]:
+                raise g
+            raise AppError(failed["code"], failed["status"], detail=failed["detail"], origin=r["origin"])
+        origin = r["origin"]
+        job = background.submit(JOB_TYPE, {"origin": origin})
+        already = bool(job.get("already_active"))
+        if already and job.get("id") in {j["id"] for j in r.get("stale_ignored") or []}:
+            raise AppError("HEAVY_JOB_GHOST_ROW", 409, detail=f"{job.get('job_type')} {job.get('id')} {job.get('status')}: "
+                           "no thread runs it", job={k: job.get(k) for k in ("id", "job_type", "status")})
     active_origin = origin
     if already:
         try:

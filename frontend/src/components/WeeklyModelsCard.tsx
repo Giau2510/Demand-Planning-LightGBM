@@ -5,7 +5,8 @@ import { Icon } from "./icons";
 import { useTr } from "./guardedShared";
 
 // 1.4.16 (lot A): card "Mô hình học theo tuần" of the page "Job & Scheduler": per weekly origin, whether the 3 LightGBM models are
-// trained (GET /api/training/weekly-models, read only), how each was trained and which forecast days used the previous week's models.
+// trained (GET /api/training/weekly-models, read only), how each was trained and which days of the origin's own week (origin .. origin + 6)
+// had to use the previous week's models because this origin's models were not ready.
 
 type ModelStatus = "SUCCEEDED" | "FAILED" | "RUNNING" | "MISSING";
 type State = "COMPLETE" | "MISSING" | "FAILED" | "RUNNING";
@@ -13,7 +14,7 @@ interface ModelRow {
   model: string; status: ModelStatus; finished_at: string | null; created_at?: string | null; train_seconds: number | null; peak_ram_mb: number | null;
   data_as_of: string | null; source: string | null; attempts: number; possibly_stale: boolean;
 }
-interface Origin { origin: string; state: State; complete: boolean; models: ModelRow[]; sources: string[]; days_using_prev_week: string[] | null }
+interface Origin { origin: string; state: State; complete: boolean; models: ModelRow[]; sources: string[]; days_using_prev_week: string[] }
 interface WeeklyResponse {
   today: string; scope: { scope_key: string; data_source: string; label: string } | null; data_as_of: string | null;
   latest: { origin: string; state: State; complete: boolean } | null; origins: Origin[]; notes: string[];
@@ -74,8 +75,7 @@ export default function WeeklyModelsCard() {
                         {o.models.map((m) => <ModelCell key={m.model} m={m} />)}
                         <td data-testid="wk-source">{o.sources.length ? o.sources.map((s) => tr("wk.source", s)).join(" · ") : "—"}</td>
                         <td data-testid="wk-prev">
-                          {o.days_using_prev_week === null ? <span className="muted">{t("wk.prev_unknown")}</span>
-                            : o.days_using_prev_week.length ? o.days_using_prev_week.map(fmtDate).join(", ") : "—"}
+                          {o.days_using_prev_week.length ? o.days_using_prev_week.map(fmtDate).join(", ") : "—"}
                         </td>
                       </tr>
                     ))}

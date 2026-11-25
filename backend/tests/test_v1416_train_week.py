@@ -250,7 +250,72 @@ def test_origin_today_waits_for_todays_d1(api, calls):
     r = _run(api, TODAY)
     assert r.status_code == 409 and r.json()["code"] == "TRAIN_WEEK_WAITS_FOR_D1" and calls == []
     _job("D1_SYNC", "SUCCEEDED", f"D1_SYNC:{TODAY}")
-    assert _preview(api, TODAY)["can_run"] is True
+    p = _preview(api, TODAY)                     # FIX1 Q4: D-1 done, the schedule still trains today's origin itself
+    assert [x["code"] for x in p["checks"] if x["blocks"] and x["ok"] is False] == ["TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE"]
+
+
+def _excel(day=TODAY, eid="EXP-T"):
+    with db.tx() as c:
+        c.execute("INSERT INTO export_runs(id, forecast_date, version, path, created_at) VALUES (?, ?, 1, 'x.xlsx', ?)",
+                  (eid, day, timeutil.now_iso()))
+
+
+def test_origin_today_opens_only_after_the_schedule_failed_spike_ended_and_excel_exists(api, calls):
+    """FIX1 Q4: origin = today is refused unless, together: today's weekly row FAILED, today's SPIKE_LINES ended, today's
+    Excel exists."""
+    ss.update("sel2_pipeline", {"retrain_weekday": 3}, note="test")
+    _job("D1_SYNC", "SUCCEEDED", f"D1_SYNC:{TODAY}")
+    weekly = _job("CANDIDATE_TRAIN", "FAILED", f"CANDIDATE_TRAIN:{TODAY}")
+    spike = _job("SPIKE_LINES", "SUCCEEDED", f"SPIKE_LINES:{TODAY}")
+    it = _item(_preview(api, TODAY), "TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE")
+    assert it["ok"] is False and "Excel" in it["detail"]                     # no Excel yet
+    r = _run(api, TODAY)
+    assert r.status_code == 409 and r.json()["code"] == "TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE" and calls == []
+    _excel()
+    p = _preview(api, TODAY)
+    assert _item(p, "TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE")["ok"] is True and p["can_run"] is True
+    for sql, args in (("UPDATE job_runs SET status='SUCCEEDED' WHERE id=?", (weekly,)),     # the schedule's training did not fail
+                      ("UPDATE job_runs SET status='FAILED' WHERE id=?", (weekly,)),
+                      ("UPDATE job_runs SET status='RETRY_WAIT' WHERE id=?", (spike,)),      # SPIKE_LINES not ended
+                      ("DELETE FROM job_runs WHERE id=?", (spike,))):                        # no SPIKE_LINES row of today
+        with db.tx() as c:
+            c.execute(sql, args)
+        if sql.startswith("UPDATE job_runs SET status='FAILED'"):
+            assert _item(_preview(api, TODAY), "TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE")["ok"] is True
+        else:
+            assert _item(_preview(api, TODAY), "TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE")["ok"] is False, sql
+
+
+def test_a_catchup_waits_for_todays_spike_lines_while_today_is_not_published(api, calls):
+    """FIX1 #10: an older origin is refused while today's SPIKE_LINES runs (under the longest wait) and today has no
+    published SEL2 run: the schedule's spike -> refresh -> Excel order is kept."""
+    _excel()
+    sp = _job("SPIKE_LINES", "RUNNING", f"SPIKE_LINES:{TODAY}", created=timeutil.now_iso(), started=timeutil.now_iso())
+    p = _preview(api)
+    it = _item(p, "TRAIN_WEEK_WAITS_FOR_SPIKE")
+    assert it["ok"] is False and it["blocks"] is True and p["can_run"] is False
+    r = _run(api)
+    assert r.status_code == 409 and r.json()["code"] == "TRAIN_WEEK_WAITS_FOR_SPIKE" and calls == []
+    assert "SPIKE_LINES" in r.json()["vi"]
+    # past the longest wait (45 minutes by default) the schedule no longer waits for it: neither does the button
+    with db.tx() as c:
+        c.execute("UPDATE job_runs SET created_at=? WHERE id=?",
+                  ((timeutil.now_utc() - timedelta(minutes=50)).isoformat(timespec="seconds"), sp))
+    assert _item(_preview(api), "TRAIN_WEEK_WAITS_FOR_SPIKE")["ok"] is True
+
+
+def test_a_published_run_of_today_lifts_the_spike_wait(api):
+    _excel()
+    _job("SPIKE_LINES", "PENDING", f"SPIKE_LINES:{TODAY}")
+    from app.data.demand import bigquery_scope_key
+    with db.read() as c:
+        sk = bigquery_scope_key(ss.get("bigquery", c))
+    with db.tx() as c:
+        c.execute("INSERT INTO forecast_refresh_runs(id, scope_key, forecast_date, data_as_of, status, trigger, "
+                  "config_version, trial_mode, horizon, n_series, n_lightgbm, n_fallback, created_at) "
+                  "VALUES ('FRR-T', ?, ?, '2026-11-24', 'PUBLISHED', 'SCHEDULE', 'SEL2:abc', 0, 7, 1, 1, 0, ?)",
+                  (sk, TODAY, timeutil.now_iso()))
+    assert _item(_preview(api), "TRAIN_WEEK_WAITS_FOR_SPIKE")["ok"] is True
 
 
 def test_a_catchup_waits_for_todays_excel_before_the_export_deadline(api, calls):
@@ -308,9 +373,12 @@ def test_unreadable_figures_never_block_but_are_flagged(api, monkeypatch):
 def test_an_operations_lock_file_blocks(api, env, calls):
     (env / "OPS_LOCK").write_text("{}", encoding="ascii")
     p = _preview(api)
-    assert p["can_run"] is False and _item(p, "OPS_LOCK_PRESENT")["ok"] is False and p["ops_locks"]
+    assert p["can_run"] is False and _item(p, "OPS_LOCK_PRESENT")["ok"] is False
+    # FIX1 #6: the variable and the file name, never the path
+    assert p["ops_locks"] == [{"env": "DF_RUN_DIR", "name": "OPS_LOCK"}] and str(env) not in json.dumps(p)
     r = _run(api)
     assert r.status_code == 409 and r.json()["code"] == "OPS_LOCK_PRESENT" and calls == []
+    assert str(env) not in r.text and "OPS_LOCK" in r.json()["detail"]
 
 
 def test_locks_not_checked_on_this_machine_is_said(api, monkeypatch):
@@ -389,6 +457,78 @@ def test_a_second_press_racing_the_checks_gets_already_active(api, calls, monkey
     with db.read() as c:
         d = json.loads(db.one(c, "SELECT details_json FROM audit_log ORDER BY rowid DESC LIMIT 1")["details_json"])
     assert _count("audit_log") == audit + 1 and d["already_active"] is True and d["origin"] == "2026-11-16"
+
+
+def test_two_presses_at_the_same_moment_create_one_job(api, calls, monkeypatch):
+    """FIX1 #9: the last checks + submit are inside heavy_guard.start_lock: a slow submit cannot let a second press
+    through the gate before the first job row exists."""
+    import threading
+    import time
+    from app.api import background
+    from app.api import train_week_routes as tw
+    from app.messages import AppError
+    real = background.submit
+
+    def slow_submit(*a, **k):
+        time.sleep(0.3)                          # the window between the checks and the job row
+        return real(*a, **k)
+    monkeypatch.setattr(background, "submit", slow_submit)
+    out = []
+
+    def press():
+        try:
+            out.append(("ok", tw.run(tw.RunBody(origin=ORIGIN, confirm=PHRASE, reason=REASON))["already_active"]))
+        except AppError as e:
+            out.append(("err", e.code))
+    ts = [threading.Thread(target=press) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert sorted(out) == [("err", "HEAVY_JOB_RUNNING"), ("ok", False)], out
+    assert len(_cand_jobs()) == 1 and len(calls) == 1
+
+
+def test_the_start_lock_refuses_after_its_timeout():
+    import threading
+    from app.messages import AppError
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with hg.start_lock():
+            held.set()
+            release.wait(5)
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    try:
+        with pytest.raises(AppError) as e:
+            with hg.start_lock(timeout=0.1):
+                pass
+        assert e.value.code == "HEAVY_JOB_RUNNING" and e.value.status == 409 and e.value.params["starting"] is True
+    finally:
+        release.set()
+        t.join(5)
+    with hg.start_lock(timeout=0.1):             # free again
+        pass
+
+
+def test_a_ghost_row_returned_by_submit_is_refused_with_its_own_code(api, calls, monkeypatch):
+    """Optional R1 #6: a row no thread runs (old marks) is listed as stale; submit returning it is not ALREADY_ACTIVE."""
+    from app.api import background
+    old = "2026-11-20T01:00:00+00:00"
+    gid = _job("CANDIDATE_TRAIN", "RUNNING", "CANDIDATE_TRAIN:2026-11-16", created=old, started=old)
+    monkeypatch.setattr(background, "submit", lambda *a, **k: {"id": gid, "job_type": "CANDIDATE_TRAIN",
+                                                              "status": "RUNNING", "already_active": True})
+    r = _run(api)
+    assert r.status_code == 409 and r.json()["code"] == "HEAVY_JOB_GHOST_ROW" and gid in r.json()["detail"]
+    assert "khởi động lại" in r.json()["vi"]
+
+
+def test_the_effects_and_the_answer_say_a_training_never_changes_the_numbers(api):
+    """FIX1 Q3: shown in the preview effects (the card shows the same text up front)."""
+    e = next(x for x in _preview(api)["effects"] if x["code"] == "TRAIN_WEEK_EFFECT_REFRESH_DECIDES")
+    assert "KHÔNG tự đổi số đã phát hành" in e["vi"] and "Làm mới" in e["vi"] and "tự quyết" in e["vi"]
 
 
 def test_the_weekly_table_lists_the_manual_run_as_manual_ui(api):

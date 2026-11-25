@@ -160,6 +160,9 @@ def test_ops_lock_file_refuses(env):
     (env / "OPS_LOCK").write_text("{}", encoding="ascii")
     e = _code(hg.check_can_start, ("CANDIDATE_TRAIN",))
     assert e.code == "OPS_LOCK_PRESENT" and e.status == 409 and e.params["locks"][0]["env"] == "DF_RUN_DIR"
+    # FIX1 #6: the file name, never its path (detail and params)
+    assert e.params["locks"] == [{"env": "DF_RUN_DIR", "name": "OPS_LOCK"}]
+    assert str(env) not in (e.detail or "") and "OPS_LOCK" in e.detail
     (env / "OPS_LOCK").unlink()
     (env / "HEAVY_LOCK").write_text("{}", encoding="ascii")
     assert _code(hg.check_can_start, ("CANDIDATE_TRAIN",)).code == "OPS_LOCK_PRESENT"
@@ -328,8 +331,66 @@ def test_the_catchup_waits_for_todays_excel(env):
         c.execute("INSERT INTO export_runs(id, forecast_date, version, path, created_at) VALUES ('EXP-1', ?, 1, 'x.xlsx', ?)",
                   (DAY, timeutil.now_iso()))
     assert _waiting("CANDIDATE_TRAIN")["state"] == "NOT_WAITING"
-    _job("CANDIDATE_TRAIN", "SUCCEEDED", "CANDIDATE_TRAIN:2026-11-23:CATCHUP")
+    cid = _job("CANDIDATE_TRAIN", "PENDING", "CANDIDATE_TRAIN:2026-11-23:CATCHUP")
     assert _waiting("CANDIDATE_TRAIN")["state"] == "ALREADY_PLANNED"
+    # FIX1 #5 (iv): the catch-up is tried once per origin; a finished one with models still missing is NOT planned again
+    with db.tx() as c:
+        c.execute("UPDATE job_runs SET status='FAILED' WHERE id=?", (cid,))
+    w = _waiting("CANDIDATE_TRAIN")
+    assert (w["state"], w["detail"], w["job"]) == ("NOT_PLANNED", "CATCHUP_FAILED_NOT_RETRIED", {"id": cid, "status": "FAILED"})
+
+
+def test_a_failed_weekly_training_of_today_is_not_planned_again(env):
+    _sel2_bigquery()
+    ss.update("sel2_pipeline", {"retrain_weekday": 3}, note="test")      # today is the training day
+    _at(5, 0)
+    _job("D1_SYNC", "SUCCEEDED", f"D1_SYNC:{DAY}")
+    tid = _job("CANDIDATE_TRAIN", "FAILED", f"CANDIDATE_TRAIN:{DAY}")
+    w = _waiting("CANDIDATE_TRAIN")
+    assert (w["state"], w["detail"]) == ("NOT_PLANNED", "WEEKLY_TRAINING_FAILED_NOT_RETRIED_TODAY")
+    assert _waiting("FORECAST_REFRESH")["state"] == "NOT_WAITING"          # a failed training does not hold the refresh
+    with db.tx() as c:
+        c.execute("UPDATE job_runs SET status='SUCCEEDED' WHERE id=?", (tid,))
+    assert _waiting("CANDIDATE_TRAIN")["state"] == "DONE"
+
+
+def test_the_refresh_waits_for_the_retry_interval_after_an_attempt(env):
+    """FIX1 #5 (i): the scheduler plans a new attempt only refresh_retry_minutes after the newest one of today."""
+    _sel2_bigquery()
+    _at(8, 0)
+    _job("D1_SYNC", "SUCCEEDED", f"D1_SYNC:{DAY}")
+    fid = _job("FORECAST_REFRESH", "FAILED", f"FORECAST_REFRESH:{DAY}:07:55")
+    w = _waiting("FORECAST_REFRESH")
+    assert (w["state"], w["wait_for"], w["detail"]) == ("WAIT", "RETRY_INTERVAL", "LAST_ATTEMPT_FAILED")
+    assert w["job"] == {"id": fid, "status": "FAILED"} and w["until"] == "2026-11-25T01:10:00+00:00"   # 08:00 + 10 min VN
+    _at(8, 11)
+    assert _waiting("FORECAST_REFRESH")["state"] == "NOT_WAITING"
+
+
+def test_the_refresh_switched_on_after_todays_deadline_is_not_applicable(env):
+    """FIX1 #5 (ii): refresh_enabled_at after today's refresh_deadline: the flow starts tomorrow."""
+    _sel2_bigquery()
+    _at(13, 0)
+    ss.update("schedule", {"refresh_enabled_at": "2026-11-25T05:30:00+00:00"}, note="test")       # 12:30 VN > 12:00
+    w = _waiting("FORECAST_REFRESH")
+    assert (w["state"], w["detail"]) == ("NOT_APPLICABLE", "SWITCHED_ON_AFTER_TODAYS_DEADLINE")
+    ss.update("schedule", {"refresh_enabled_at": "2026-11-25T01:00:00+00:00"}, note="test")       # 08:00 VN
+    assert _waiting("FORECAST_REFRESH")["detail"] == "PAST_REFRESH_DEADLINE"
+
+
+def test_an_attempt_under_way_after_the_deadline(env):
+    """FIX1 #5 (iii): PENDING / RUNNING stay under way after the deadline; RETRY_WAIT only until it."""
+    _sel2_bigquery()
+    _at(12, 30)                                                       # after refresh_deadline (12:00)
+    _job("D1_SYNC", "SUCCEEDED", f"D1_SYNC:{DAY}")
+    rid = _job("FORECAST_REFRESH", "RUNNING", f"FORECAST_REFRESH:{DAY}:11:50")
+    w = _waiting("FORECAST_REFRESH")
+    assert (w["state"], w["detail"], w["job"]) == ("ALREADY_PLANNED", "REFRESH_ATTEMPT_UNDER_WAY", {"id": rid, "status": "RUNNING"})
+    with db.tx() as c:
+        c.execute("UPDATE job_runs SET status='RETRY_WAIT' WHERE id=?", (rid,))
+    assert _waiting("FORECAST_REFRESH")["detail"] == "PAST_REFRESH_DEADLINE"
+    _at(11, 55)
+    assert _waiting("FORECAST_REFRESH")["detail"] == "REFRESH_ATTEMPT_UNDER_WAY"
 
 
 def test_a_published_run_ends_the_refresh_wait(env):

@@ -12,6 +12,10 @@ readings come from jobs/resources.py (Windows and Linux).
                               characters or more (CONFIRM_REQUIRED_1416, 422, with the text to type)
   note_event(kind, detail)    one row of the application's audit log (audit_log), the same record the other guarded
                               buttons write; no table is added
+  start_lock()                one process-wide lock held around "check again + background.submit" by both heavy-job
+                              buttons (training, SPIKE_LINES): two presses at the same moment can never both pass the gate
+                              (not obtained within START_LOCK_TIMEOUT_S -> HEAVY_JOB_RUNNING, 409)
+  lock_names(locks)           the lock files as {env, name}: the file NAME only (OPS_LOCK / HEAVY_LOCK), never its path
 
 Thresholds: schedule.ops_min_free_ram_mb (default 3072) and schedule.ops_min_free_commit_mb (default 5120), read with
 getattr so that a build without those keys keeps the defaults. Basis of the defaults: the owner's rule of 30/10/2026,
@@ -24,7 +28,10 @@ stopped app: the same rule as the other write buttons; it is listed as stale_ign
 The app has no login: anyone who has the link can press a write button (`banner.no_login_warning`)."""
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from .. import db, timeutil
 from .. import settings_service as ss
@@ -39,6 +46,8 @@ HEAVY_TYPES = runner.HEAVY_TYPES
 RAM_DEFAULT_MB = 3072           # owner 30/10/2026: free RAM >= 3 GB ...
 COMMIT_DEFAULT_MB = 5120        # ... and free commit >= 5 GB before a heavy job starts
 MAX_LISTED = 50                 # job rows listed at most
+START_LOCK_TIMEOUT_S = 5.0      # a second press waits at most this long for the first one's check + submit
+_START_LOCK = threading.Lock()
 
 
 # ------------------------------------------------------------------ window
@@ -130,6 +139,13 @@ def _wait_max(c) -> timedelta:
         return spike_lines.WAIT_MAX
 
 
+def _parse(v) -> datetime | None:
+    try:
+        return parse_iso(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def _job(r: dict | None) -> dict | None:
     return None if r is None else {"id": r["id"], "status": r["status"]}
 
@@ -141,9 +157,10 @@ def _item(job_type: str, state: str, wait_for: str | None = None, detail: str | 
 
 
 def waiting(c, now: datetime | None = None) -> list[dict]:
-    """For today's CANDIDATE_TRAIN and FORECAST_REFRESH: NOT_APPLICABLE / DONE / ALREADY_PLANNED / WAIT / NOT_WAITING, the
-    same conditions as jobs/scheduler.py (_plan_candidate_train, _plan_candidate_catchup, _plan_refresh,
-    _plan_spike_lines_first). Reads only; never plans nor starts anything."""
+    """For today's CANDIDATE_TRAIN and FORECAST_REFRESH: NOT_APPLICABLE / DONE / ALREADY_PLANNED / WAIT / NOT_WAITING /
+    NOT_PLANNED (the scheduler will not plan it again today, e.g. a failed catch-up: it is tried once per origin), the
+    same conditions in the same order as jobs/scheduler.py (_plan_candidate_train, _plan_candidate_catchup,
+    _plan_refresh, _plan_spike_lines_first). Reads only; never plans nor starts anything."""
     from .. import spike_lines
     from ..ml.sel2 import jobs as sel2_jobs
     now = now or now_vn()
@@ -181,18 +198,26 @@ def waiting(c, now: datetime | None = None) -> list[dict]:
         kt = f"CANDIDATE_TRAIN:{origin.isoformat()}"
         rw, rc = _row(c, kt), _row(c, f"{kt}:CATCHUP")
         if today == origin:
-            if rw is not None:
+            if rw is not None and rw["status"] in ACTIVE_STATUSES:
                 item = _item("CANDIDATE_TRAIN", "ALREADY_PLANNED", detail="WEEKLY_TRAINING_ROW_EXISTS", job=_job(rw))
+            elif rw is not None and rw["status"] == "SUCCEEDED":
+                item = _item("CANDIDATE_TRAIN", "DONE", detail="WEEKLY_TRAINING_SUCCEEDED", job=_job(rw))
+            elif rw is not None:            # the weekly key is used once a day: no new attempt today, no catch-up today
+                item = _item("CANDIDATE_TRAIN", "NOT_PLANNED", detail=f"WEEKLY_TRAINING_{rw['status']}_NOT_RETRIED_TODAY",
+                             job=_job(rw))
             elif not d1_ok:
                 item = _item("CANDIDATE_TRAIN", "WAIT", "D1", "WAITS_FOR_TODAYS_D1")
             elif spike_wait:
                 item = _item("CANDIDATE_TRAIN", "WAIT", "SPIKE_LINES", spike_detail, spike_until)
             else:
                 item = _item("CANDIDATE_TRAIN", "NOT_WAITING", detail="PLANNED_AT_THE_NEXT_SCHEDULER_TICK")
-        elif rc is not None or (rw or {}).get("status") in ACTIVE_STATUSES:
-            item = _item("CANDIDATE_TRAIN", "ALREADY_PLANNED", detail="CATCHUP_OR_WEEKLY_ROW_EXISTS", job=_job(rc or rw))
+        elif (rc or {}).get("status") in ACTIVE_STATUSES or (rw or {}).get("status") in ACTIVE_STATUSES:
+            item = _item("CANDIDATE_TRAIN", "ALREADY_PLANNED", detail="CATCHUP_OR_WEEKLY_ROW_EXISTS",
+                         job=_job(rc if (rc or {}).get("status") in ACTIVE_STATUSES else rw))
         elif not sel2_jobs.models_missing(c, origin):
             item = _item("CANDIDATE_TRAIN", "DONE", detail="WEEKLY_MODELS_COMPLETE_OR_NO_SCOPE")
+        elif rc is not None:                # one catch-up per origin (scheduler): a finished one is not tried again
+            item = _item("CANDIDATE_TRAIN", "NOT_PLANNED", detail=f"CATCHUP_{rc['status']}_NOT_RETRIED", job=_job(rc))
         elif spike_wait:
             item = _item("CANDIDATE_TRAIN", "WAIT", "SPIKE_LINES", spike_detail, spike_until)
         elif now < vn_slot(today, sel2.export_deadline) and sel2_jobs.latest_export(c, today) is None:
@@ -206,17 +231,25 @@ def waiting(c, now: datetime | None = None) -> list[dict]:
     if item is None:
         deadline = vn_slot(today, sched.refresh_deadline)
         origin = today - timedelta(days=(today.isoweekday() - sel2.retrain_weekday) % 7)
+        # every attempt of today (the scheduler's retry interval counts from the newest one, whatever its status)
         rows = db.rows(c, "SELECT id, status, created_at FROM job_runs WHERE job_type='FORECAST_REFRESH' AND "
-                          "created_at>=? AND status IN ('PENDING','RUNNING','RETRY_WAIT') ORDER BY created_at DESC, "
-                          "rowid DESC", (_vn_day_start_utc(now),))
+                          "created_at>=? ORDER BY created_at DESC, rowid DESC", (_vn_day_start_utc(now),))
+        # under way: PENDING / RUNNING, and RETRY_WAIT until the deadline (after it a waiting attempt is closed)
+        under_way = ("PENDING", "RUNNING") + (("RETRY_WAIT",) if now <= deadline else ())
+        active = [r for r in rows if r["status"] in under_way]
+        marks = [m for m in (_parse(r["created_at"]) for r in rows) if m is not None]
+        retry_at = max(marks) + timedelta(minutes=sched.refresh_retry_minutes) if marks else None
+        since = _parse(getattr(sched, "refresh_enabled_at", None))
         train_row = _row(c, f"CANDIDATE_TRAIN:{today.isoformat()}")
         before = now < vn_slot(today, sel2.prev_week_deadline)
-        if sel2_jobs.published_run(c, today):
+        if since is not None and since > deadline:
+            item = _item("FORECAST_REFRESH", "NOT_APPLICABLE", detail="SWITCHED_ON_AFTER_TODAYS_DEADLINE")
+        elif sel2_jobs.published_run(c, today):
             item = _item("FORECAST_REFRESH", "DONE", detail="ALREADY_PUBLISHED")
+        elif active:
+            item = _item("FORECAST_REFRESH", "ALREADY_PLANNED", detail="REFRESH_ATTEMPT_UNDER_WAY", job=_job(active[0]))
         elif now > deadline:
             item = _item("FORECAST_REFRESH", "NOT_WAITING", detail="PAST_REFRESH_DEADLINE")
-        elif rows:
-            item = _item("FORECAST_REFRESH", "ALREADY_PLANNED", detail="REFRESH_ATTEMPT_UNDER_WAY", job=_job(rows[0]))
         elif not d1_ok:
             item = _item("FORECAST_REFRESH", "WAIT", "D1", "WAITS_FOR_TODAYS_D1")
         elif spike_wait:
@@ -225,6 +258,9 @@ def waiting(c, now: datetime | None = None) -> list[dict]:
                 and (train_row is None or train_row["status"] in ACTIVE_STATUSES):
             item = _item("FORECAST_REFRESH", "WAIT", "TRAINING", "WAITS_FOR_TODAYS_WEEKLY_TRAINING",
                          vn_slot(today, sel2.prev_week_deadline), _job(train_row))
+        elif retry_at is not None and now_utc() < retry_at:
+            item = _item("FORECAST_REFRESH", "WAIT", "RETRY_INTERVAL", f"LAST_ATTEMPT_{rows[0]['status']}", retry_at,
+                         _job(rows[0]))
         else:
             item = _item("FORECAST_REFRESH", "NOT_WAITING", detail="PLANNED_AT_THE_NEXT_SCHEDULER_TICK")
     out.append(item)
@@ -266,9 +302,9 @@ def check_can_start(job_types=(), need_free_ram_mb: float | None = None, need_fr
     """Refuse (AppError 409) when a heavy job must not be started now. job_types: the job type(s) about to start; every
     heavy type (and these) counts as a job under way: one heavy job at a time. Returns {"unknown": [...], free_ram_mb,
     free_commit_mb}: `unknown` names the readings that could not be taken (they never block)."""
-    locks = hl.ops_locks()
+    locks = lock_names(hl.ops_locks())
     if locks:
-        raise AppError("OPS_LOCK_PRESENT", 409, detail=", ".join(f"{x['env']}={x['path']}" for x in locks), locks=locks)
+        raise AppError("OPS_LOCK_PRESENT", 409, detail=", ".join(f"{x['env']}:{x['name']}" for x in locks), locks=locks)
     with db.read() as c:
         blocking, _stale = active_jobs(c, job_types)
         th = thresholds(c)
@@ -290,6 +326,22 @@ def check_can_start(job_types=(), need_free_ram_mb: float | None = None, need_fr
         elif free < need:
             raise AppError(code, 409, detail=f"{key} {free:g} MB < {need:g} MB", free_mb=free, need_mb=need)
     return {"unknown": unknown, **res}
+
+
+def lock_names(locks: list[dict]) -> list[dict]:
+    """{env, name} of each lock file (the variable that names it and the file name): a path is never sent back."""
+    return [{"env": x.get("env"), "name": Path(str(x.get("path") or "")).name or None} for x in locks]
+
+
+@contextmanager
+def start_lock(timeout: float | None = None):
+    """Held around the last check and background.submit of a heavy-job button (one process: the app runs one server)."""
+    if not _START_LOCK.acquire(timeout=START_LOCK_TIMEOUT_S if timeout is None else timeout):
+        raise AppError("HEAVY_JOB_RUNNING", 409, detail="another heavy-job button is starting a job now", starting=True)
+    try:
+        yield
+    finally:
+        _START_LOCK.release()
 
 
 # ------------------------------------------------------------------ typed confirmation and the audit record

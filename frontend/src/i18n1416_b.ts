@@ -56,6 +56,8 @@ export const DICT_1416_B: Record<string, [string, string]> = {
   "tw.window": ["Khung giờ cấm (giờ Việt Nam): {w}.", "Production windows (Vietnam time): {w}."],
   "tw.window_now": ["Đang trong khung {w}.", "Now inside {w}."],
   "tw.resources": ["RAM trống {r} (tối thiểu {rm} MB) · commit trống {c} (tối thiểu {cm} MB).", "Free RAM {r} (minimum {rm} MB) · free commit {c} (minimum {cm} MB)."],
+  "tw.no_number_change": ["Học xong KHÔNG tự đổi số đã phát hành; muốn số mua hàng dùng mô hình mới phải bấm Làm mới ở Dự báo hằng ngày (việc đó đổi số mua hàng, cần bạn tự quyết).",
+    "Finishing the training does NOT change the published numbers by itself; for the purchase numbers to use the new models press Refresh on the Daily forecast page (that changes the purchase numbers: your own decision)."],
   "tw.effects_title": ["Điều gì xảy ra / không xảy ra", "What happens / does not happen"],
   "tw.run": ["Chạy học", "Run training"],
   "tw.started": ["Mã việc {j} (mốc {o}).", "Job id {j} (origin {o})."],

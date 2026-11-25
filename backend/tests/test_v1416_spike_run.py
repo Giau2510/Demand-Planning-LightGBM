@@ -29,7 +29,8 @@ NEW_CODES = ("SPIKE_RUN_INVALID_DATE", "SPIKE_RUN_DATE_IN_FUTURE", "SPIKE_RUN_DA
              "SPIKE_RUN_ESTIMATE_FAILED", "SPIKE_RUN_STARTED", "SPIKE_RUN_ALREADY_ACTIVE",
              "SPIKE_RUN_EFFECT_PUBLISHED_UNCHANGED", "SPIKE_RUN_EFFECT_WRITES", "SPIKE_RUN_EFFECT_RERUN",
              "SPIKE_RUN_EFFECT_ONE_HEAVY", "SPIKE_RUN_EFFECT_TIMEOUT", "SPIKE_RUN_EFFECT_SCHEDULER",
-             "SPIKE_RUN_EFFECT_NO_INITIAL", "SPIKE_RUN_EFFECT_CLEANING_OFF")
+             "SPIKE_RUN_EFFECT_NO_INITIAL", "SPIKE_RUN_EFFECT_CLEANING_OFF", "SPIKE_RUN_BUSY_TODAY",
+             "SPIKE_RUN_FLAGS_UNREADABLE", "SPIKE_RUN_EFFECT_PARTIAL_FIX", "HEAVY_JOB_GHOST_ROW")
 TABLES = ("job_runs", "audit_log", "sync_state", "settings_history", "spike_flag_lines", "so_lines_cache",
           "demand_excess_daily", "alerts")
 
@@ -177,12 +178,15 @@ def test_future_day_blocks(ready):
     assert r.status_code == 422 and r.json()["code"] == "SPIKE_RUN_DATE_IN_FUTURE" and _spike_jobs() == []
 
 
-def test_too_old_day_blocks_and_30_days_is_the_limit(ready):
-    c = _check(_preview(ready, date="2026-10-25"), "DATE")                 # 31 days before
-    assert c["ok"] is False and c["reason"] == "SPIKE_RUN_DATE_TOO_OLD"
-    assert _check(_preview(ready, date="2026-10-26"), "DATE")["ok"] is True   # 30 days before
-    r = _run(ready, date="2026-10-25")
-    assert r.status_code == 422 and r.json()["code"] == "SPIKE_RUN_DATE_TOO_OLD"
+def test_only_today_is_allowed_a_past_day_blocks(ready):
+    """FIX1 Q2 (a): the button runs for today (Vietnam day) only; yesterday is refused even with its D-1 done."""
+    _job("D1_SYNC", "SUCCEEDED", "D1_SYNC:2026-11-24")
+    for day in ("2026-11-24", "2026-10-25"):
+        c = _check(_preview(ready, date=day), "DATE")
+        assert c["ok"] is False and c["reason"] == "SPIKE_RUN_DATE_TOO_OLD" and c["params"]["today"] == DAY
+    r = _run(ready, date="2026-11-24")
+    assert r.status_code == 422 and r.json()["code"] == "SPIKE_RUN_DATE_TOO_OLD" and _spike_jobs() == []
+    assert _check(_preview(ready, date=DAY), "DATE")["ok"] is True
 
 
 def test_sel2_off_blocks(ready):
@@ -212,11 +216,12 @@ def test_d1_not_done_blocks(ready):
     assert r.status_code == 409 and r.json()["code"] == "SPIKE_RUN_D1_NOT_DONE" and _spike_jobs() == []
 
 
-def test_a_past_day_needs_the_d1_of_that_day(ready):
-    _mark(ready["scope"], {"computed_for": "2026-11-01", "last_computed_for": "2026-11-20"})
-    assert _check(_preview(ready, date="2026-11-22"), "D1_DONE")["ok"] is False
-    _job("D1_SYNC", "SUCCEEDED", "D1_SYNC:2026-11-22")
-    pv = _preview(ready, date="2026-11-22")
+def test_todays_run_needs_todays_d1(ready):
+    with db.tx() as c:
+        c.execute("DELETE FROM job_runs WHERE idempotency_key=?", (f"D1_SYNC:{DAY}",))
+    assert _check(_preview(ready), "D1_DONE")["ok"] is False
+    _job("D1_SYNC", "SUCCEEDED", f"D1_SYNC:{DAY}")
+    pv = _preview(ready)
     assert _check(pv, "D1_DONE")["ok"] is True and pv["can_run"] is True
 
 
@@ -231,18 +236,77 @@ def test_no_full_run_blocks_and_names_the_deferred_initial_mode(ready):
     assert r.status_code == 409 and r.json()["code"] == "SPIKE_RUN_NO_FULL_RUN" and _spike_jobs() == []
 
 
+def _flag_line(scope, computed_for, d="2026-11-20"):
+    with db.tx() as c:
+        c.execute("INSERT INTO spike_flag_lines(scope_key, logic, history_days, d, fc_code, sku_code, so_code, customer_id, "
+                  "qty, group_code, min_qty, n_prev, cust_med, gap_med, n_gaps, next_day, kept, T1, T2, T4, T7, "
+                  "n_signals_raw, exc_wholesale, exc_periodic, exc_demand, is_regular, computed_for, computed_at) VALUES "
+                  "(?, 'v3', 180, ?, 'BD', 'S1', 'SO1', 'C1', 10, NULL, 5, 3, 2, 7, 2, NULL, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, "
+                  "?, 'x')", (scope, d, computed_for))
+
+
 def test_flags_already_computed_for_a_later_day_block(ready):
-    pv = _preview(ready, date="2026-11-20")
+    _mark(ready["scope"], {"computed_for": "2026-11-01", "last_computed_for": "2026-11-26"})     # marker after today
+    pv = _preview(ready)
     c = _check(pv, "NO_NEWER_FLAGS")
-    assert c["ok"] is False and c["reason"] == "SPIKE_RUN_NEWER_FLAGS" and c["params"]["last_computed_for"] == "2026-11-24"
-    _job("D1_SYNC", "SUCCEEDED", "D1_SYNC:2026-11-20")
-    r = _run(ready, date="2026-11-20")
+    assert c["ok"] is False and c["reason"] == "SPIKE_RUN_NEWER_FLAGS" and c["params"]["last_computed_for"] == "2026-11-26"
+    r = _run(ready)
     assert r.status_code == 409 and r.json()["code"] == "SPIKE_RUN_NEWER_FLAGS" and _spike_jobs() == []
-    assert _check(_preview(ready, date="2026-11-24"), "NO_NEWER_FLAGS")["ok"] is True      # the same day again: allowed
+    _mark(ready["scope"], {"computed_for": "2026-11-01", "last_computed_for": DAY})               # the same day: allowed
+    assert _check(_preview(ready), "NO_NEWER_FLAGS")["ok"] is True
+
+
+def test_stored_flag_lines_of_a_later_day_block_even_with_an_older_marker(ready):
+    """FIX1 Q2 (b): MAX(computed_for) of spike_flag_lines (what the pipeline reads) is checked next to the marker."""
+    _flag_line(ready["scope"], DAY)
+    assert _check(_preview(ready), "NO_NEWER_FLAGS")["ok"] is True                              # = today: allowed
+    _flag_line(ready["scope"], "2026-11-26", d="2026-11-21")
+    c = _check(_preview(ready), "NO_NEWER_FLAGS")
+    assert c["ok"] is False and c["reason"] == "SPIKE_RUN_NEWER_FLAGS" and c["params"]["last_computed_for"] == "2026-11-26"
+    _flag_line("BIGQUERY:other.ds.tbl", "2026-11-30")                                          # another scope: ignored
+    r = _run(ready)
+    assert r.status_code == 409 and r.json()["code"] == "SPIKE_RUN_NEWER_FLAGS" and _spike_jobs() == []
+
+
+def test_an_unreadable_marker_blocks(ready):
+    """FIX1 Q2 (b): a marker day that cannot be read is no longer 'not checked': it blocks."""
+    _mark(ready["scope"], {"computed_for": "2026-11-01", "last_computed_for": "not-a-day"})
+    pv = _preview(ready)
+    c = _check(pv, "NO_NEWER_FLAGS")
+    assert c["ok"] is False and c["reason"] == "SPIKE_RUN_FLAGS_UNREADABLE" and pv["can_run"] is False
+    r = _run(ready)
+    assert r.status_code == 409 and r.json()["code"] == "SPIKE_RUN_FLAGS_UNREADABLE" and _spike_jobs() == []
+
+
+@pytest.mark.parametrize("job_type", ["SPIKE_LINES", "FORECAST_REFRESH", "CANDIDATE_TRAIN"])
+@pytest.mark.parametrize("status", ["PENDING", "RUNNING", "RETRY_WAIT"])
+def test_a_job_of_today_under_way_blocks(ready, job_type, status):
+    """FIX1 Q2 (c): SPIKE_LINES / FORECAST_REFRESH / CANDIDATE_TRAIN of today under way -> SPIKE_RUN_BUSY_TODAY."""
+    jid = _job(job_type, status, f"{job_type}:{DAY}:x", started=timeutil.now_iso())
+    pv = _preview(ready)
+    c = _check(pv, "BUSY_TODAY")
+    assert c["ok"] is False and c["reason"] == "SPIKE_RUN_BUSY_TODAY" and c["params"]["jobs"][0]["id"] == jid
+    r = _run(ready)
+    assert r.status_code == 409 and r.json()["code"] == "SPIKE_RUN_BUSY_TODAY"
+    assert [x["id"] for x in _spike_jobs()] == ([jid] if job_type == "SPIKE_LINES" else [])
+
+
+def test_finished_jobs_of_today_and_a_row_of_yesterday_do_not_count_as_busy(ready):
+    _job("FORECAST_REFRESH", "FAILED", f"FORECAST_REFRESH:{DAY}:07:00")
+    _job("SPIKE_LINES", "SUCCEEDED", f"SPIKE_LINES:{DAY}")
+    _job("D0_SYNC", "RUNNING", f"D0_SYNC:{DAY}")                                               # not one of the three
+    assert _check(_preview(ready), "BUSY_TODAY")["ok"] is True
+
+
+def test_the_effects_say_a_full_run_repairs_partly_written_flags(ready):
+    e = next(x for x in _preview(ready)["effects"] if x["code"] == "SPIKE_RUN_EFFECT_PARTIAL_FIX")
+    assert "tự sửa cờ ghi dở" in e["vi"] and "vài ngày gần nhất" in e["vi"] and "repairs" in e["en"]
 
 
 def test_another_heavy_job_blocks(ready):
-    jid = _job("CANDIDATE_TRAIN", "RUNNING", "CANDIDATE_TRAIN:2026-11-23", started=timeutil.now_iso())
+    # created yesterday (so not BUSY_TODAY), its thread mark is fresh: the heavy guard refuses it
+    jid = _job("CANDIDATE_TRAIN", "RUNNING", "CANDIDATE_TRAIN:2026-11-23", created="2026-11-24T10:00:00+00:00",
+               started=timeutil.now_iso())
     pv = _preview(ready)
     c = _check(pv, "HEAVY_GUARD")
     assert c["ok"] is False and c["reason"] == "HEAVY_JOB_RUNNING" and jid in c["detail"] and pv["can_run"] is False
@@ -251,10 +315,11 @@ def test_another_heavy_job_blocks(ready):
 
 
 def test_forbidden_window_blocks(ready):
-    _at(1, 0, day=26)                                         # 01:00 Vietnam, the day after: a run for 25/11 is allowed
-    pv = _preview(ready, date=DAY)
+    _at(1, 0, day=26)                                         # 01:00 Vietnam: today is 26/11 (the only day allowed)
+    _job("D1_SYNC", "SUCCEEDED", "D1_SYNC:2026-11-26")
+    pv = _preview(ready, date="2026-11-26")
     assert _check(pv, "HEAVY_GUARD")["reason"] == "FORBIDDEN_WINDOW" and pv["can_run"] is False
-    r = _run(ready, confirm="CHAY-SPIKE-2026-11-26")
+    r = _run(ready, date="2026-11-26", confirm="CHAY-SPIKE-2026-11-26")
     assert r.status_code == 409 and r.json()["code"] == "FORBIDDEN_WINDOW" and _spike_jobs() == []
 
 
@@ -283,9 +348,12 @@ def test_unreadable_memory_never_blocks_but_is_reported(ready, monkeypatch):
 def test_ops_lock_file_blocks(ready):
     (ready["run"] / "OPS_LOCK").write_text("{}", encoding="ascii")
     pv = _preview(ready)
-    assert _check(pv, "HEAVY_GUARD")["reason"] == "OPS_LOCK_PRESENT" and pv["ops_locks"]
+    assert _check(pv, "HEAVY_GUARD")["reason"] == "OPS_LOCK_PRESENT"
+    # FIX1 #6: the lock is named (variable + file name), its path is never sent back
+    assert pv["ops_locks"] == [{"env": "DF_RUN_DIR", "name": "OPS_LOCK"}] and str(ready["run"]) not in json.dumps(pv)
     r = _run(ready)
     assert r.status_code == 409 and r.json()["code"] == "OPS_LOCK_PRESENT" and _spike_jobs() == []
+    assert str(ready["run"]) not in r.text and r.json()["params"]["locks"] == [{"env": "DF_RUN_DIR", "name": "OPS_LOCK"}]
 
 
 def test_locks_not_checked_are_said_not_hidden(ready, monkeypatch):
@@ -327,25 +395,68 @@ def test_run_starts_exactly_one_job_with_the_day_and_writes_the_audit(ready):
     assert ready["estimates"] == []                                        # the run never calls BigQuery itself
 
 
-def test_a_second_click_returns_the_job_under_way(ready):
+def test_a_second_click_is_refused_while_the_first_job_of_today_is_under_way(ready):
+    """FIX1 Q2 (c): the first job (PENDING: the fake runner never ends it) is a SPIKE_LINES job of today."""
     first = _run(ready).json()
     second = _run(ready)
-    assert second.status_code == 202
-    s = second.json()
-    assert s["already_active"] is True and s["job"]["id"] == first["job"]["id"]
-    assert s["message"]["code"] == "SPIKE_RUN_ALREADY_ACTIVE"
+    assert second.status_code == 409 and second.json()["code"] == "SPIKE_RUN_BUSY_TODAY"
+    assert second.json()["params"]["jobs"][0]["id"] == first["job"]["id"]
     assert len(_spike_jobs()) == 1 and len(ready["executed"]) == 1
     with db.read() as c:
         rows = db.rows(c, "SELECT details_json FROM audit_log WHERE action='SPIKE_RUN' ORDER BY rowid")
-    assert [json.loads(x["details_json"])["already_active"] for x in rows] == [False, True]
+    assert [json.loads(x["details_json"])["already_active"] for x in rows] == [False]
 
 
-def test_a_past_day_run_carries_that_day(ready):
-    _mark(ready["scope"], {"computed_for": "2026-11-01", "last_computed_for": "2026-11-20"})
+def test_a_spike_job_of_yesterday_still_under_way_is_returned_as_it_is(ready):
+    jid = _job("SPIKE_LINES", "RUNNING", "SPIKE_LINES:2026-11-24", created="2026-11-24T10:00:00+00:00",
+               started=timeutil.now_iso())
+    r = _run(ready)
+    assert r.status_code == 202 and r.json()["already_active"] is True and r.json()["job"]["id"] == jid
+    assert r.json()["message"]["code"] == "SPIKE_RUN_ALREADY_ACTIVE" and ready["executed"] == []
+
+
+def test_a_ghost_row_returned_by_submit_is_refused_with_its_own_code(ready, monkeypatch):
+    """Optional R1 #6: submit returns an active row that no thread runs (a ghost): say so, not ALREADY_ACTIVE."""
+    from app.api import background
+    gid = _job("SPIKE_LINES", "RUNNING", "SPIKE_LINES:2026-11-20", created="2026-11-20T01:00:00+00:00",
+               started="2026-11-20T01:00:00+00:00")
+    monkeypatch.setattr(background, "submit", lambda *a, **k: {"id": gid, "job_type": "SPIKE_LINES",
+                                                              "status": "RUNNING", "already_active": True})
+    r = _run(ready)
+    assert r.status_code == 409 and r.json()["code"] == "HEAVY_JOB_GHOST_ROW" and gid in r.json()["detail"]
+
+
+def test_a_past_day_run_is_refused(ready):
     _job("D1_SYNC", "SUCCEEDED", "D1_SYNC:2026-11-22")
     r = _run(ready, date="2026-11-22")
-    assert r.status_code == 202 and r.json()["date"] == "2026-11-22"
-    assert ready["executed"][0]["params"] == {"business_date": "2026-11-22"}
+    assert r.status_code == 422 and r.json()["code"] == "SPIKE_RUN_DATE_TOO_OLD" and ready["executed"] == []
+
+
+def test_overlong_confirm_or_reason_is_refused_and_the_reason_is_cut_in_the_audit(ready):
+    """FIX1 #7: confirm <= 64, reason <= 1000 characters (422); the audit keeps at most 500."""
+    r = ready["client"].post("/api/spike-lines/run", json={"date": DAY, "confirm": PHRASE + "x" * 64, "reason": REASON})
+    assert r.status_code == 422 and _spike_jobs() == []
+    r = ready["client"].post("/api/spike-lines/run", json={"date": DAY, "confirm": PHRASE, "reason": "a" * 1001})
+    assert r.status_code == 422 and _spike_jobs() == []
+    r = _run(ready, reason="b" * 900)
+    assert r.status_code == 202
+    with db.read() as c:
+        a = db.one(c, "SELECT details_json FROM audit_log WHERE action='SPIKE_RUN' ORDER BY rowid DESC LIMIT 1")
+    assert json.loads(a["details_json"])["reason"] == "b" * 500
+
+
+def test_an_audit_failure_after_the_start_is_not_a_500(ready, monkeypatch):
+    """FIX1 #8: the job has started; the answer says the audit row is missing (audit_logged false)."""
+    def boom(*a, **k):
+        raise RuntimeError("audit unavailable")
+    monkeypatch.setattr(hg, "note_event", boom)
+    r = _run(ready)
+    assert r.status_code == 202 and r.json()["audit_logged"] is False and len(_spike_jobs()) == 1
+    assert r.json()["already_active"] is False
+
+
+def test_the_audit_flag_is_true_when_written(ready):
+    assert _run(ready).json()["audit_logged"] is True
 
 
 def test_run_with_extra_fields_is_refused(ready):

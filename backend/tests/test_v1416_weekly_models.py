@@ -4,9 +4,9 @@ Integration with fakes: TestClient on the isolated temporary database (conftest)
 are inserted by the tests, time is frozen through timeutil.set_now_override. No BigQuery, no training, no real data.
 Covers: no scope / empty tables (every origin MISSING), weeks limits, a complete origin, missing / failed / running /
 stale-running models, SUCCEEDED over a newer failed attempt, the source read from the job key (weekly, catch-up, manual,
-CLI, unknown), the days that used the previous week's models (MODEL_PREV_WEEK, read from the ids in model_version,
-newest run of the day wins, mixed runs), days that cannot be attributed (null + notes), the other scope ignored, the
-route writes nothing.
+CLI, unknown), the days that used the previous week's models (MODEL_PREV_WEEK of the published run, listed on the
+origin of the day's own week, newest run of the day wins, model_version not needed), the other scope ignored, the route
+writes nothing.
 """
 from datetime import datetime, timedelta
 
@@ -213,39 +213,42 @@ def test_a_retried_weekly_job_keeps_its_weekly_source(bq):
     assert m["status"] == "SUCCEEDED" and m["source"] == "SCHEDULE_WEEKLY" and m["attempts"] == 2
 
 
-# ------------------------------------------------------------------ MODEL_PREV_WEEK
+# ------------------------------------------------------------------ MODEL_PREV_WEEK (FIX1 #4: the days of the origin's own week)
 def test_days_that_used_the_previous_weeks_models(bq):
+    """days_using_prev_week of origin O = the days O .. O + 6 whose published run carries MODEL_PREV_WEEK: the days on
+    which O's models were not ready, so the week before was used (the row of the origin that is missing / late)."""
     _full("2026-11-16", "W16")
-    _full("2026-11-23", "W23")
-    _run("2026-11-23", _mv("W16-MOC", "W23-V33_L112", "W23-V36_two_stage"))      # mixed: the older one is the previous week
+    _train("2026-11-23", "MOC")                                                  # 11-23 is not complete
+    _run("2026-11-23", _mv("W16-MOC", "W23-V33_L112", "W23-V36_two_stage"))      # mixed: still the flag
     _run("2026-11-24", _mv("W16-MOC", "W16-V33_L112", "W16-V36_two_stage"))      # all previous week
     _run("2026-11-25", _mv("W16-MOC"), created=_iso(hours=-3))                   # the first run of the day used last week ...
     _run("2026-11-25", _mv("W23-MOC"), flags=(), created=_iso(hours=-1))         # ... the re-run after training did not: it is published
+    _run("2026-11-17", _mv("W09-MOC"))                                           # 11-16's own week: its models were late
     _run("2026-11-22", _mv("W16-MOC"), flags=())                                 # a day without the flag
     _run("2026-11-21", _mv("W16-MOC"), cv="abc")                                 # not a SEL2 run
     _run("2026-11-20", _mv("W16-MOC"), scope="BIGQUERY:other.ds.tbl")            # another scope
     j = _get(bq)
-    assert _origin(j, "2026-11-16")["days_using_prev_week"] == ["2026-11-23", "2026-11-24"]
-    assert _origin(j, "2026-11-23")["days_using_prev_week"] == [] and _origin(j, "2026-11-09")["days_using_prev_week"] == []
-    assert j["unattributed_prev_week_days"] == [] and not any(n.startswith("PREV_WEEK") for n in j["notes"])
+    assert _origin(j, "2026-11-23")["days_using_prev_week"] == ["2026-11-23", "2026-11-24"]
+    assert _origin(j, "2026-11-16")["days_using_prev_week"] == ["2026-11-17"]
+    assert _origin(j, "2026-11-09")["days_using_prev_week"] == []
+    assert "unattributed_prev_week_days" not in j and not any(n.startswith("PREV_WEEK") for n in j["notes"])
 
 
-def test_a_day_that_cannot_be_attributed_gives_null_and_a_note(bq):
-    _full("2026-11-16", "W16")
-    _run("2026-11-24", None)                                                     # no model_version
-    _run("2026-11-18", _mv("W16-MOC", "GONE-1", "W16-V36_two_stage"))            # names a training that is not in the table
+def test_the_days_do_not_depend_on_the_model_version_and_stay_in_the_origin_week(bq):
+    _run("2026-11-24", None)                                                     # no model_version: the flag is enough
+    _run("2026-11-22", _mv("GONE-1"))                                            # last day of 11-16's week (11-16 + 6)
+    _run("2026-11-09", _mv("GONE-2"))                                            # first day of 11-09's week (the origin itself)
     j = _get(bq, weeks=3)
-    assert j["unattributed_prev_week_days"] == ["2026-11-18", "2026-11-24"]
-    assert "PREV_WEEK_DAYS_UNATTRIBUTED:2" in j["notes"]
-    # the days of an origin are origin + 1 .. origin + 13: 11-09 reaches 11-22 only
-    assert _origin(j, "2026-11-23")["days_using_prev_week"] is None
-    assert _origin(j, "2026-11-16")["days_using_prev_week"] is None
-    assert _origin(j, "2026-11-09")["days_using_prev_week"] is None             # 11-18 is inside 11-09 + 13 = 11-22
+    assert _origin(j, "2026-11-23")["days_using_prev_week"] == ["2026-11-24"]
+    assert _origin(j, "2026-11-16")["days_using_prev_week"] == ["2026-11-22"]
+    assert _origin(j, "2026-11-09")["days_using_prev_week"] == ["2026-11-09"]
 
 
-def test_an_origin_far_from_the_unattributed_day_keeps_its_list(bq):
-    _run("2026-11-24", None)
-    assert _origin(_get(bq, weeks=4), "2026-11-02")["days_using_prev_week"] == []     # 11-24 > 11-02 + 13
+def test_a_day_before_the_oldest_origin_shown_is_not_listed(bq):
+    _run("2026-11-08", _mv("W02-MOC"))                                           # week of 11-02, not shown with weeks=3
+    j = _get(bq, weeks=3)
+    assert all(o["days_using_prev_week"] == [] for o in j["origins"])
+    assert _origin(_get(bq, weeks=4), "2026-11-02")["days_using_prev_week"] == ["2026-11-08"]
 
 
 # ------------------------------------------------------------------ read only

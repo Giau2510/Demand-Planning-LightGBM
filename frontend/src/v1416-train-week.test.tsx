@@ -66,6 +66,9 @@ describe("1.4.16 train week card", () => {
     expect(sel.options[0].textContent).toContain("Đủ");
     expect(sel.options[1].textContent).toContain("Thiếu");
     expect(screen.getByTestId("tw-no-login").textContent).toContain("ai có link đều bấm được");
+    // FIX1 Q3: shown up front, before any preview
+    expect(screen.getByTestId("tw-no-number-change").textContent).toContain("Học xong KHÔNG tự đổi số đã phát hành");
+    expect(screen.getByTestId("tw-no-number-change").textContent).toContain("cần bạn tự quyết");
     expect(posts()).toEqual([]);
     await preview();
     expect(posts()).toEqual([{ url: "/api/training/week/preview", method: "POST", body: { origin: "2026-11-16" } }]);

@@ -137,12 +137,44 @@ def test_default_value_keeps_the_module_constant(monkeypatch):
     assert spike_lines.timeout_s() == 3000 and pipeline.min_commit_mb() == 1024
 
 
-def test_unreadable_settings_fall_back_to_the_constant(monkeypatch):
+def test_unreadable_settings_fall_back_to_the_constant(monkeypatch, caplog):
     def boom(*a, **k):
         raise RuntimeError("settings unreadable")
     monkeypatch.setattr(ss, "get", boom)
+    monkeypatch.setattr(ss, "_TUNABLE_WARNED", set())
+    caplog.set_level("WARNING", logger="df.settings")
+    assert ss.tunable("sel2_pipeline", "spike_timeout_seconds", 2700) == 2700
     assert ss.tunable("sel2_pipeline", "spike_timeout_seconds", 2700) == 2700
     assert spike_lines.wait_max() == spike_lines.WAIT_MAX
+    msgs = [r.getMessage() for r in caplog.records if r.name == "df.settings"]
+    # FIX1 #2: one warning per (section, key) and process, naming the key and the error type, never a value
+    assert sum("sel2_pipeline.spike_timeout_seconds" in m for m in msgs) == 1
+    assert any("RuntimeError" in m for m in msgs) and not any("settings unreadable" in m for m in msgs)
+
+
+# ------------------------------------------------------------------ FIX1 #3: first full run limit >= later-night limit
+def test_first_run_limit_shorter_than_later_nights_is_refused_at_save(client):
+    with pytest.raises(ValueError, match="spike_first_run_timeout_seconds"):
+        ss.update("sel2_pipeline", {"spike_timeout_seconds": 8000}, note="tests")             # 7200 < 8000
+    assert ss.get("sel2_pipeline").spike_timeout_seconds == 2700
+    ss.update("sel2_pipeline", {"spike_timeout_seconds": 7200}, note="tests")                 # equal: accepted
+    exp = {"sel2_pipeline": {"spike_first_run_timeout_seconds": 7200}}
+    body = {"changes": [{"section": "sel2_pipeline", "key": "spike_first_run_timeout_seconds", "value": 3600}],
+            "expected": exp, "confirm_text": HIGH, "reason": REASON}
+    r = client.post("/api/settings-advanced/apply", json=body)
+    assert r.status_code == 422 and r.json()["code"] == "SETTINGS_ADVANCED_INVALID_VALUE"
+    assert ss.get("sel2_pipeline").spike_first_run_timeout_seconds == 7200
+
+
+def test_stored_document_breaking_the_cross_check_is_still_readable():
+    d = ss.get("sel2_pipeline").model_dump(mode="json")
+    d.update(spike_timeout_seconds=9000, spike_first_run_timeout_seconds=7200)
+    with db.tx() as c:
+        c.execute("INSERT INTO app_settings(section, value_json, updated_at) VALUES (?,?,?) ON CONFLICT(section) DO "
+                  "UPDATE SET value_json=excluded.value_json", ("sel2_pipeline", json.dumps(d), timeutil.now_iso()))
+    s = ss.get("sel2_pipeline")
+    assert s.spike_timeout_seconds == 9000 and s.spike_first_run_timeout_seconds == 7200
+    assert spike_lines.timeout_s() == 9000
 
 
 # ------------------------------------------------------------------ out of range -> refused
@@ -180,7 +212,10 @@ def test_runner_job_timeout_uses_the_settings():
     ss.update("sel2_pipeline", {"job_margin_seconds": 300, "spike_first_run_timeout_seconds": 9000}, note="tests")
     assert runner.job_timeout("CANDIDATE_TRAIN", sched) == train + 300
     assert runner.job_timeout("SPIKE_LINES", sched) == 9000 + 300
-    ss.update("sel2_pipeline", {"spike_timeout_seconds": 10000}, note="tests")      # the longer of the two
+    # a document stored before the cross-check (FIX1 #3: first run >= later nights, checked at save only): the runner
+    # still takes the longer of the two. save() with a model instance writes it as it is (no validation)
+    cur = ss.get("sel2_pipeline")
+    ss.save("sel2_pipeline", cur.model_copy(update={"spike_timeout_seconds": 10000}), note="tests")
     assert runner.job_timeout("SPIKE_LINES", sched) == 10000 + 300
     assert runner.job_timeout("D0_SYNC", sched) == sched.timeout_seconds
 

@@ -19,11 +19,11 @@ const WEEKLY = {
   today: "2026-11-25", scope: { scope_key: "BIGQUERY:p.d.t", data_source: "BIGQUERY", label: "p.d.t" }, data_as_of: "2026-11-22",
   latest: { origin: "2026-11-23", state: "MISSING", complete: false }, notes: [],
   origins: [
-    { origin: "2026-11-23", state: "MISSING", complete: false, sources: ["SCHEDULE_WEEKLY"], days_using_prev_week: [],
+    { origin: "2026-11-23", state: "MISSING", complete: false, sources: ["SCHEDULE_WEEKLY"], days_using_prev_week: ["2026-11-23", "2026-11-24"],
       models: [model("MOC", "SUCCEEDED"), model("V33_L112", "SUCCEEDED"), model("V36_two_stage", "MISSING")] },
-    { origin: "2026-11-16", state: "COMPLETE", complete: true, sources: ["MANUAL_UI", "SCHEDULE_CATCHUP"], days_using_prev_week: ["2026-11-23", "2026-11-24"],
+    { origin: "2026-11-16", state: "COMPLETE", complete: true, sources: ["MANUAL_UI", "SCHEDULE_CATCHUP"], days_using_prev_week: [],
       models: NAMES.map((n, i) => model(n, "SUCCEEDED", { source: i === 0 ? "MANUAL_UI" : "SCHEDULE_CATCHUP" })) },
-    { origin: "2026-11-09", state: "FAILED", complete: false, sources: ["CLI"], days_using_prev_week: null,
+    { origin: "2026-11-09", state: "FAILED", complete: false, sources: ["CLI"], days_using_prev_week: ["2026-11-10"],
       models: [model("MOC", "FAILED", { source: "CLI" }), model("V33_L112", "SUCCEEDED", { source: "CLI" }), model("V36_two_stage", "RUNNING", { source: "CLI", possibly_stale: true })] },
   ],
 };
@@ -73,13 +73,16 @@ describe("1.4.16 weekly models card", () => {
     expect(within(rows[1]).getByTestId("wk-state").textContent).toBe("Đủ");
     expect(within(rows[1]).getByTestId("wk-source").textContent).toBe("Tay trên giao diện · Lịch học bù");
     expect(within(rows[0]).getByTestId("wk-source").textContent).toBe("Lịch tuần");
-    expect(within(rows[1]).getByTestId("wk-prev").textContent).toBe("23/11/2026, 24/11/2026");
-    expect(within(rows[0]).getByTestId("wk-prev").textContent).toBe("—");
+    // FIX1 #4: the days are listed on the row of the origin whose models were not ready (its own week)
+    expect(within(rows[0]).getByTestId("wk-prev").textContent).toBe("23/11/2026, 24/11/2026");
+    expect(within(rows[1]).getByTestId("wk-prev").textContent).toBe("—");
     expect(within(rows[2]).getByTestId("wk-state").textContent).toBe("Lỗi");
     expect(within(rows[2]).getByTestId("wk-source").textContent).toBe("Dòng lệnh");
-    expect(within(rows[2]).getByTestId("wk-prev").textContent).toBe("Không xác định được");     // null: not guessed
+    expect(within(rows[2]).getByTestId("wk-prev").textContent).toBe("10/11/2026");
     expect(within(rows[2]).getByTestId("wk-model-V36_two_stage").textContent).toContain("có thể đã dừng giữa chừng");
     expect(screen.getByTestId("wk-prev-help").textContent).toContain("MODEL_PREV_WEEK");
+    expect(screen.getByTestId("wk-prev-help").textContent).toContain("mô hình của mốc này CHƯA có");
+    expect(screen.getByTestId("wk-table").textContent).toContain("Ngày trong tuần của mốc phải dùng mô hình tuần trước");
     expect(calls.every((c) => c.method === "GET")).toBe(true);
   });
 
@@ -98,10 +101,10 @@ describe("1.4.16 weekly models card", () => {
     expect(screen.queryByTestId("wk-table")).toBeNull();
   });
 
-  it("shows the unattributed-days note and reloads with the button", async () => {
-    backend({ weekly: { ...WEEKLY, notes: ["PREV_WEEK_DAYS_UNATTRIBUTED:2"] } });
+  it("shows a note and reloads with the button", async () => {
+    backend({ weekly: { ...WEEKLY, notes: ["SEL2_PIPELINE_OFF"] } });
     await mount(<WeeklyModelsCard />);
-    expect((await screen.findByTestId("wk-note")).textContent).toContain("2 ngày dự báo");
+    expect((await screen.findByTestId("wk-note")).textContent).toContain("Quy trình chọn mô hình SEL2 đang tắt");
     await act(async () => { fireEvent.click(screen.getByTestId("wk-reload")); });
     expect(calls.filter((c) => c.url.startsWith("/api/training/weekly-models"))).toHaveLength(2);
   });

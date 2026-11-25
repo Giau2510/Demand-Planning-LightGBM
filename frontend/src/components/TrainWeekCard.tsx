@@ -67,6 +67,8 @@ export default function TrainWeekCard() {
       <div className="stack">
         <p className="small muted">{t("tw.intro")}</p>
         <div className="alert warn small" data-testid="tw-no-login">{t("tw.no_login")}</div>
+        {/* FIX1 Q3: a training never changes the published / purchase numbers; the Refresh that does is the user's decision */}
+        <div className="alert warn" data-testid="tw-no-number-change"><b>{t("tw.no_number_change")}</b></div>
         {weekly.error ? <ErrorBox error={weekly.error} /> : !weekly.data ? <Loading /> : origins.length === 0 ? (
           <p className="small muted" data-testid="tw-no-origins">{t("tw.no_origins")}</p>
         ) : (

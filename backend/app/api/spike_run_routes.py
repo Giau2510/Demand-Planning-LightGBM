@@ -8,13 +8,16 @@ POST /api/spike-lines/run/preview  {date?, with_bq_estimate?}   read only: never
     `can_run`, the job rows of that day, the timeout, `estimate_seconds` (median of the last runs, never invented),
     `confirm_phrase`, `effects`, `ops_lock_checked`, `no_login_warning`.
 POST /api/spike-lines/run          {date, confirm, reason}   WRITE: the typed text (heavy_guard.check_confirmation,
-    CHAY-SPIKE-<today>), every check of the preview again (the screen is not trusted), then ONE job through
-    background.submit("SPIKE_LINES", {"business_date": date}); a SPIKE_LINES job already under way is returned as it is
-    (already_active, no second job). One audit row SPIKE_RUN (heavy_guard.note_event).
+    CHAY-SPIKE-<today>), every check of the preview again (the screen is not trusted) and ONE job through
+    background.submit("SPIKE_LINES", {"business_date": date}), both inside heavy_guard.start_lock() (two presses at the
+    same moment never both pass); a SPIKE_LINES job already under way is returned as it is (already_active, no second
+    job); a ghost row (no thread runs it) is refused with HEAVY_JOB_GHOST_ROW. One audit row SPIKE_RUN
+    (heavy_guard.note_event; a failure to write it after the job started is answered with audit_logged false, never 500).
 
 Checks (read from the code of spike_lines.py / jobs/scheduler.py, not guessed):
-  DATE            YYYY-MM-DD (else 422 SPIKE_RUN_INVALID_DATE at once), not after today, not more than MAX_AGE_DAYS
-                  before today (Vietnam days)
+  DATE            YYYY-MM-DD (else 422 SPIKE_RUN_INVALID_DATE at once) and TODAY only (Vietnam day): a later day is
+                  SPIKE_RUN_DATE_IN_FUTURE, an earlier one SPIKE_RUN_DATE_TOO_OLD (a run for an older day would replace
+                  the flags of its last 30 days and the excess table with older data)
   SEL2_ENABLED    sel2_pipeline.enabled (spike_lines.run returns SKIPPED SEL2_DISABLED without it)
   SOURCE          active source BIGQUERY with a configured scope (the child refuses any other source)
   CUSTOMER_COLUMN bigquery.customer_id_column set (the child raises SPIKE_LINES_NO_CUSTOMER without it)
@@ -22,9 +25,13 @@ Checks (read from the code of spike_lines.py / jobs/scheduler.py, not guessed):
                   day (a regular load ending the day before) - the scheduler's own condition (_d1_ok)
   FULL_RUN_DONE   the scope has a finished full flag run (spike_lines.full_done). Without it the child flags every cached
                   line (up to spike_first_run_timeout_seconds): that mode (--initial) is not offered here
-  NO_NEWER_FLAGS  the stored flags were not computed for a LATER day (full_done marker last_computed_for). A run for an
-                  older day would replace the flags of its last 30 days with an older data end and the whole
-                  demand_excess_daily of the scope with the one as of that day: refused (SPIKE_RUN_NEWER_FLAGS)
+  NO_NEWER_FLAGS  the stored flags were not computed for a LATER day: the full_done marker last_computed_for AND
+                  MAX(computed_for) of spike_flag_lines of the scope (what pipeline._spike reads as the flags' day). A run
+                  for an older day would replace the flags of its last 30 days with an older data end and the whole
+                  demand_excess_daily of the scope with the one as of that day: refused (SPIKE_RUN_NEWER_FLAGS); a value
+                  that cannot be read blocks as well (SPIKE_RUN_FLAGS_UNREADABLE)
+  BUSY_TODAY      no SPIKE_LINES / FORECAST_REFRESH / CANDIDATE_TRAIN row of today PENDING / RUNNING / RETRY_WAIT: the
+                  button never starts in the middle of the schedule's own chain (SPIKE_RUN_BUSY_TODAY)
   EXISTING_RUNS   information only: the scheduled row SPIKE_LINES:<day> and the manual rows of that day
   HEAVY_GUARD     heavy_guard.check_can_start(("SPIKE_LINES",)), free commit need = the higher of
                   schedule.ops_min_free_commit_mb and spike_lines.min_commit_mb() (the step's own gate)
@@ -35,33 +42,37 @@ SPIKE_LINES:<day> is neither replaced nor re-planned. The app has no login: anyo
 from __future__ import annotations
 
 import json
+import logging
 import re
 import statistics
 from datetime import date
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import db, spike_lines
 from .. import settings_service as ss
 from ..jobs import runner
-from ..jobs.flows import d1_success_today
+from ..jobs.flows import ACTIVE_STATUSES, _vn_day_start_utc, d1_success_today
 from ..messages import AppError, msg
-from ..timeutil import parse_iso, today_vn, vn_slot
+from ..timeutil import now_vn, parse_iso, today_vn, vn_slot
 from . import background, heavy_guard
 from . import held_lines_routes as hl
 
+log = logging.getLogger("df.api")
 router = APIRouter(prefix="/api")
 
 CONFIRM_NAME = "CHAY-SPIKE"
-MAX_AGE_DAYS = 30               # the step recomputes the flags of the last 30 days (spike_lines.RECENT_DAYS)
+CONFIRM_MAX = 64                # the typed text CHAY-SPIKE-YYYY-MM-DD is 21 characters
+REASON_MAX = 500                # = train_week_routes.REASON_MAX: the reason kept in the audit row
+BUSY_TYPES = ("SPIKE_LINES", "FORECAST_REFRESH", "CANDIDATE_TRAIN")
 ESTIMATE_RUNS = 6               # estimate_seconds: median of at most this many latest succeeded later-night runs
 MAX_LISTED = 10                 # job rows of the day listed at most
 _ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 STATUS = {"SPIKE_RUN_INVALID_DATE": 422, "SPIKE_RUN_DATE_IN_FUTURE": 422, "SPIKE_RUN_DATE_TOO_OLD": 422}
 EFFECTS = ("SPIKE_RUN_EFFECT_PUBLISHED_UNCHANGED", "SPIKE_RUN_EFFECT_WRITES", "SPIKE_RUN_EFFECT_RERUN",
-           "SPIKE_RUN_EFFECT_ONE_HEAVY", "SPIKE_RUN_EFFECT_TIMEOUT", "SPIKE_RUN_EFFECT_SCHEDULER",
-           "SPIKE_RUN_EFFECT_NO_INITIAL")
+           "SPIKE_RUN_EFFECT_PARTIAL_FIX", "SPIKE_RUN_EFFECT_ONE_HEAVY", "SPIKE_RUN_EFFECT_TIMEOUT",
+           "SPIKE_RUN_EFFECT_SCHEDULER", "SPIKE_RUN_EFFECT_NO_INITIAL")
 
 
 class PreviewBody(BaseModel):
@@ -72,9 +83,9 @@ class PreviewBody(BaseModel):
 
 class RunBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    date: str
-    confirm: str | None = None
-    reason: str | None = None
+    date: str = Field(..., max_length=20)
+    confirm: str | None = Field(None, max_length=CONFIRM_MAX)
+    reason: str | None = Field(None, max_length=REASON_MAX * 2)
 
 
 def _day(s: str | None) -> date:
@@ -157,6 +168,33 @@ def _timeouts(sk: str | None) -> dict:
     return out
 
 
+def _later(v, d: date) -> bool | None:
+    """True when the day v (YYYY-MM-DD...) is after d; None when it cannot be read."""
+    try:
+        return v is not None and date.fromisoformat(str(v)[:10]) > d
+    except ValueError:
+        return None
+
+
+def _flags_computed_for(c, sk: str):
+    """MAX(computed_for) of the stored flag lines of the scope (the flags' day pipeline._spike reads; every logic /
+    history: never lower than the one it reads), None without a stored line, False when it cannot be read."""
+    try:
+        r = c.execute("SELECT MAX(computed_for) FROM spike_flag_lines WHERE scope_key=?", (sk,)).fetchone()
+    except Exception:  # noqa: BLE001 - table missing / unreadable: blocks (see _evaluate)
+        return False
+    return r[0] if r and r[0] else None
+
+
+def _busy_today(c) -> list[dict]:
+    """SPIKE_LINES / FORECAST_REFRESH / CANDIDATE_TRAIN rows created today (Vietnam day) and still under way."""
+    rows = db.rows(c, f"SELECT id, job_type, status FROM job_runs WHERE job_type IN ({','.join('?' * len(BUSY_TYPES))}) "
+                      f"AND status IN ({','.join('?' * len(ACTIVE_STATUSES))}) AND created_at>=? "
+                      "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                   (*BUSY_TYPES, *ACTIVE_STATUSES, _vn_day_start_utc(now_vn()), MAX_LISTED))
+    return [{k: r[k] for k in ("id", "job_type", "status")} for r in rows]
+
+
 def _need_commit_mb() -> float:
     return max(heavy_guard.thresholds()["min_free_commit_mb"], spike_lines.min_commit_mb())
 
@@ -168,9 +206,9 @@ def _evaluate(d: date) -> dict:
     items = []
     if d > today:
         items.append(_item("DATE", False, f"{d} is after today {today}", "SPIKE_RUN_DATE_IN_FUTURE", today=str(today)))
-    elif (today - d).days > MAX_AGE_DAYS:
-        items.append(_item("DATE", False, f"{d} is more than {MAX_AGE_DAYS} days before {today}", "SPIKE_RUN_DATE_TOO_OLD",
-                           max_age_days=MAX_AGE_DAYS))
+    elif d < today:
+        items.append(_item("DATE", False, f"{d} is before today {today}: the button runs for today only",
+                           "SPIKE_RUN_DATE_TOO_OLD", today=str(today)))
     else:
         items.append(_item("DATE", True, str(d)))
     sk = None
@@ -204,17 +242,23 @@ def _evaluate(d: date) -> dict:
         else:
             items.append(_item("FULL_RUN_DONE", True, f"full run computed for {mark.get('computed_for')}"))
             last = mark.get("last_computed_for") or mark.get("computed_for")
-            try:
-                newer = last is not None and date.fromisoformat(str(last)[:10]) > d
-            except ValueError:
-                newer = None
-            if newer is None:
-                items.append(_item("NO_NEWER_FLAGS", None, f"unreadable marker last_computed_for={last}: not checked"))
-            elif newer:
-                items.append(_item("NO_NEWER_FLAGS", False, f"flags already computed for {last}, after {d}",
-                                   "SPIKE_RUN_NEWER_FLAGS", last_computed_for=str(last)[:10]))
+            stored = _flags_computed_for(c, sk)
+            newer = _later(last, d)
+            newer_rows = None if stored is False else (stored is not None and _later(stored, d))
+            if newer is None or newer_rows is None:
+                items.append(_item("NO_NEWER_FLAGS", False, f"unreadable: marker last_computed_for={last}, "
+                                   f"spike_flag_lines MAX(computed_for)={'unreadable' if stored is False else stored}",
+                                   "SPIKE_RUN_FLAGS_UNREADABLE"))
+            elif newer or newer_rows:
+                top = max(str(x)[:10] for x in (last, stored) if x)
+                items.append(_item("NO_NEWER_FLAGS", False, f"flags already computed for {top}, after {d}",
+                                   "SPIKE_RUN_NEWER_FLAGS", last_computed_for=top))
             else:
-                items.append(_item("NO_NEWER_FLAGS", True, f"last flag run computed for {last}"))
+                items.append(_item("NO_NEWER_FLAGS", True, f"last flag run computed for {last}; stored flags {stored}"))
+        busy = _busy_today(c)
+        items.append(_item("BUSY_TODAY", not busy, ", ".join(f"{b['job_type']} {b['id']} {b['status']}" for b in busy)
+                           or "no SPIKE_LINES / refresh / training job of today under way",
+                           "SPIKE_RUN_BUSY_TODAY" if busy else None, jobs=busy))
         runs = _runs_of_day(c, d)
         items.append(_item("EXISTING_RUNS", True, ", ".join(f"{r['idempotency_key']} {r['status']}" for r in runs)
                            or "no SPIKE_LINES row for this day"))
@@ -262,13 +306,14 @@ def run_preview(body: PreviewBody):
             "reason_min_length": heavy_guard.REASON_MIN, "spike_cleaning": ev["spike_cleaning"],
             "effects": [msg(x) for x in (*EFFECTS, *(() if ev["spike_cleaning"] else ("SPIKE_RUN_EFFECT_CLEANING_OFF",)))],
             "ops_lock_checked": hl.ops_lock_checked(), "ops_lock_source": hl.ops_lock_source(),
-            "ops_locks": hl.ops_locks(), "no_login_warning": True, "initial_available": False}
+            "ops_locks": heavy_guard.lock_names(hl.ops_locks()), "no_login_warning": True, "initial_available": False}
 
 
-def _active_spike() -> dict | None:
+def _active_spike() -> tuple[dict | None, set]:
+    """(the SPIKE_LINES row under way or None, the ids of the ghost rows: no thread runs them, see heavy_guard)."""
     with db.read() as c:
-        blocking, _stale = heavy_guard.active_jobs(c)
-    return next((j for j in blocking if j["job_type"] == spike_lines.JOB_TYPE), None)
+        blocking, stale = heavy_guard.active_jobs(c)
+    return next((j for j in blocking if j["job_type"] == spike_lines.JOB_TYPE), None), {j["id"] for j in stale}
 
 
 def _job_out(row: dict) -> dict:
@@ -279,20 +324,30 @@ def _job_out(row: dict) -> dict:
 def run(body: RunBody):
     """WRITE: starts one SPIKE_LINES job for the day (or returns the one already under way)."""
     d = _day(body.date)
-    reason = heavy_guard.check_confirmation(CONFIRM_NAME, body.confirm, body.reason)
-    ev = _evaluate(d)
-    for x in ev["items"]:
-        if x["ok"] is False and x["code"] != "HEAVY_GUARD":
-            raise AppError(x["reason"], STATUS.get(x["reason"], 409), detail=x["detail"], check=x["code"], **x["params"])
-    act = _active_spike()
-    if act is None:
-        # the guard again with its own error (code + figures), not the copy of the preview
-        heavy_guard.check_can_start((spike_lines.JOB_TYPE,), need_free_commit_mb=_need_commit_mb())
-        row = background.submit(spike_lines.JOB_TYPE, {"business_date": d.isoformat()})
-        already = bool(row.get("already_active"))
-    else:
-        row, already = act, True
-    heavy_guard.note_event("SPIKE_RUN", {"date": d.isoformat(), "reason": reason, "job_id": row.get("id"), "who": "UI",
-                                         "already_active": already})
-    return {"job": _job_out(row), "date": d.isoformat(), "already_active": already,
+    reason = heavy_guard.check_confirmation(CONFIRM_NAME, body.confirm, body.reason)[:REASON_MAX]
+    with heavy_guard.start_lock():                  # the last checks and the submit: one button press at a time
+        ev = _evaluate(d)
+        for x in ev["items"]:
+            if x["ok"] is False and x["code"] != "HEAVY_GUARD":
+                raise AppError(x["reason"], STATUS.get(x["reason"], 409), detail=x["detail"], check=x["code"],
+                               **x["params"])
+        act, ghosts = _active_spike()
+        if act is None:
+            # the guard again with its own error (code + figures), not the copy of the preview
+            heavy_guard.check_can_start((spike_lines.JOB_TYPE,), need_free_commit_mb=_need_commit_mb())
+            row = background.submit(spike_lines.JOB_TYPE, {"business_date": d.isoformat()})
+            already = bool(row.get("already_active"))
+            if already and row.get("id") in ghosts:
+                raise AppError("HEAVY_JOB_GHOST_ROW", 409, detail=f"{row.get('job_type')} {row.get('id')} "
+                               f"{row.get('status')}: no thread runs it", job=_job_out(row))
+        else:
+            row, already = act, True
+    audit = True
+    try:
+        heavy_guard.note_event("SPIKE_RUN", {"date": d.isoformat(), "reason": reason, "job_id": row.get("id"),
+                                             "who": "UI", "already_active": already})
+    except Exception:  # noqa: BLE001 - the job has started: the answer says the audit row is missing (no 500, no re-press)
+        log.warning("spike run: audit row not written", exc_info=True, extra={"ctx": {"job_id": row.get("id")}})
+        audit = False
+    return {"job": _job_out(row), "date": d.isoformat(), "already_active": already, "audit_logged": audit,
             "message": msg("SPIKE_RUN_ALREADY_ACTIVE" if already else "SPIKE_RUN_STARTED")}

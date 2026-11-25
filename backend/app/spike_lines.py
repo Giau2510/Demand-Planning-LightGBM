@@ -46,7 +46,7 @@ TIMEOUT_S = 45 * 60             # the child is killed after 45 minutes (later ni
 TIMEOUT_FULL_S = 120 * 60       # first full flag run of the scope (no FULL_MARK yet): ~50 min on the owner's PC
 WAIT_MAX = timedelta(minutes=45)    # switch ON: the refresh / training wait for today's step at most this long
 MIN_COMMIT_MB = 3072            # free commit needed to start the child (= pipeline.MIN_COMMIT_MB, not imported)
-RECENT_DAYS = 30               # later nights: flags of the lines of the last 30 days recomputed (full history)
+RECENT_DAYS = 30                # later nights: flags of the lines of the last 30 days recomputed (full history)
 CHUNK_LINES = 1_500_000         # SO lines per flag_lines call (whole SKUs)
 ALERT = "SPIKE_LINES_FAILED"
 WRITE_DAYS = 7                  # days per write transaction (cache replace, flag writes): no long write lock

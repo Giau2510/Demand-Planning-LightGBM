@@ -6,14 +6,17 @@ kept outside the repository). Secrets are never stored in the DB or sent to the 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from . import db
 from .timeutil import now_iso, now_utc
+
+log = logging.getLogger("df.settings")
 
 DEFAULT_HORIZON_CHOICES = [1, 3, 7, 14, 15, 21, 28, 30, 45, 60, 90, 180, 365]
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -876,6 +879,18 @@ class Sel2PipelineSettings(BaseModel):
                              f"({self.window_days + 7}): the selection reads the forecasts of the last window + 7 days")
         return self
 
+    @model_validator(mode="after")
+    def _spike_limits(self, info: ValidationInfo):
+        # 1.4.16: the first full flag run of a scope never gets a shorter time limit than the later nights. Checked when
+        # a value is SAVED (settings_advanced, update / save); a stored document is read back as it is, so a document
+        # stored before this check can never make the whole section unreadable (the runner takes the longer of the two)
+        if not (info.context or {}).get("stored") \
+                and self.spike_first_run_timeout_seconds < self.spike_timeout_seconds:
+            raise ValueError(f"spike_first_run_timeout_seconds ({self.spike_first_run_timeout_seconds}) must be at least "
+                             f"spike_timeout_seconds ({self.spike_timeout_seconds}): the first full flag run reads "
+                             "more than a later night")
+        return self
+
 
 SECTIONS: dict[str, type[BaseModel]] = {
     "sql_sources": SqlSourcesSettings,
@@ -914,9 +929,15 @@ def tunable(section: str, key: str, fallback, conn=None):
     a test that patches the constant still gets its value)."""
     try:
         v = getattr(get(section, conn), key)
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - unreadable settings: the module constant
+        if (section, key) not in _TUNABLE_WARNED:      # once per (section, key) and process: the log never floods
+            _TUNABLE_WARNED.add((section, key))
+            log.warning("setting %s.%s unreadable (%s): the module constant is used", section, key, type(e).__name__)
         return fallback
     return fallback if v is None or v == SECTIONS[section].model_fields[key].default else v
+
+
+_TUNABLE_WARNED: set[tuple[str, str]] = set()
 
 
 def save(section: str, value: dict | BaseModel, note: str | None = None, conn=None):

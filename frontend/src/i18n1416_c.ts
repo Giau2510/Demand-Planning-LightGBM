@@ -2,13 +2,13 @@
 // (not "sr.*": that prefix belongs to the card "Quay lại lần đồng bộ" in i18n.tsx and Object.assign would overwrite it).
 export const DICT_1416_C: Record<string, [string, string]> = {
   "srun.title": ["Đánh dấu đơn đột biến (SPIKE_LINES)", "Spike-order flags (SPIKE_LINES)"],
-  "srun.intro": ["Chạy bước đánh dấu đơn đột biến (theo từng khách, từng dòng đơn SO) cho một ngày, để bù đêm bị lỡ hoặc bị dừng. Bấm \"Xem trước\" để kiểm điều kiện (không ghi gì); chỉ khi mọi điều kiện đạt mới mở phần xác nhận.",
-    "Run the spike-order flag step (per customer, per SO order line) for one day, to make up a night that was missed or stopped. Press \"Preview\" to check the conditions (nothing is written); the confirmation opens only when every condition passes."],
+  "srun.intro": ["Chạy bước đánh dấu đơn đột biến (theo từng khách, từng dòng đơn SO) cho HÔM NAY, để bù lượt đêm nay bị lỡ hoặc bị dừng (chạy lại đủ cho hôm nay tự sửa cờ ghi dở của lần bị dừng giữa chừng; nếu bị dừng giữa chừng, cờ của vài ngày gần nhất có thể chưa đủ cho tới lần chạy đủ kế tiếp). Bấm \"Xem trước\" để kiểm điều kiện (không ghi gì); chỉ khi mọi điều kiện đạt mới mở phần xác nhận.",
+    "Run the spike-order flag step (per customer, per SO order line) for TODAY, to make up tonight's run that was missed or stopped (a full run for today repairs the partly written flags of a run stopped midway; if it is stopped midway, the flags of the last few days can be incomplete until the next full run). Press \"Preview\" to check the conditions (nothing is written); the confirmation opens only when every condition passes."],
   "srun.no_login": ["Ứng dụng không có đăng nhập: ai có link đều bấm được.", "The app has no login: anyone who has the link can press it."],
   "srun.no_initial": ["Chế độ chạy đủ toàn lịch sử (--initial) chưa có trên giao diện.", "The full-history mode (--initial) is not in the UI."],
   "srun.lock_unchecked": ["Khóa vận hành không được kiểm trên máy này — bạn tự kiểm.", "The operations lock is not checked on this machine — check it yourself."],
   "srun.date": ["Ngày chạy", "Run day"],
-  "srun.date_help": ["Để trống = hôm nay (giờ Việt Nam). Chỉ ngày trong 30 ngày gần nhất.", "Empty = today (Vietnam time). Only a day of the last 30 days."],
+  "srun.date_help": ["Để trống = hôm nay (giờ Việt Nam). Chỉ chạy cho hôm nay: ngày khác bị từ chối.", "Empty = today (Vietnam time). Today only: another day is refused."],
   "srun.with_bq": ["Kèm ước lượng BigQuery (tốn một lần ước lượng, không đọc dòng)", "With a BigQuery estimate (costs one estimate, reads no row)"],
   "srun.preview": ["Xem trước", "Preview"],
   "srun.for_day": ["Ngày chạy: {d} · hôm nay: {t}", "Run day: {d} · today: {t}"],
