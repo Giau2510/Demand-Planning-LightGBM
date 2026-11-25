@@ -76,7 +76,11 @@ describe("1.4.15 BigQuery page: reset and source-table reload", () => {
     await act(async () => { fireEvent.click(screen.getByTestId("table-d1-save")); });
     await waitFor(() => expect(calls.filter((c) => c.url === "/api/bigquery/status").length).toBeGreaterThan(before));
     await waitFor(() => expect(field("t_new")).toBeTruthy());
+    // 1.4.16: the Save needs a change to send and a typed confirmation; the sent values are the same as before
+    fireEvent.change(field("asia-southeast1"), { target: { value: "US" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Lưu" })); });                 // the Save of the connection card
+    fireEvent.change(screen.getByTestId("bqc-input"), { target: { value: screen.getByTestId("bqc-text").textContent } });
+    await act(async () => { fireEvent.click(screen.getByText("Xác nhận lưu")); });
     const put = calls.find((c) => c.url === "/api/settings/bigquery" && c.method === "PUT")!;
     expect(put.body.source_table).toBe("t_new");
     expect(put.body.completion_table).toBe("new_completion");

@@ -5,6 +5,22 @@ import { useI18n } from "../i18n";
 import GoogleAuth from "./GoogleAuth";
 import { Card, Confirm, DateInput, ErrorBox, Field, Loading, OkBox, PageHeader, Pill, YesNo, fmtBytes, fmtDate, fmtNum, fmtPct, fmtTime, useAction, useAsync } from "../components/ui";
 import { Icon } from "../components/icons";
+import { stable, useFmt } from "../components/guardedShared";
+
+// 1.4.16: the Save of the connection card asks for a typed confirmation (it writes the whole `bigquery` settings section).
+/** the fields of PUT /api/settings/bigquery that turn production mode OFF when they change (BQ_CONNECTION_KEYS, api/data_routes.py) */
+const BQ_CONNECTION_KEYS = ["project_id", "dataset_id", "location", "source_table", "field_mapping", "auth_method", "service_account_file",
+  "created_at_is_utc", "partition_column", "reference_mapping", "history_start_date", "exact_duplicate_policy", "oauth_enabled", "oauth_client_id"];
+/** sent with the Save but ignored by the server (changed only by the activate / mapping endpoints): never shown as a change */
+const BQ_NOT_SAVED = ["production_enabled", "schema_snapshot", "oauth_enabled"];
+const BQ_LABELS: Record<string, string> = { project_id: "bq.project", dataset_id: "bq.dataset", location: "bq.location", source_table: "bq.table",
+  partition_column: "bq.partition", created_at_is_utc: "bq.utc", auth_method: "bq.auth", service_account_file: "bq.sa_file", maximum_bytes_billed: "bq.max_bytes",
+  initial_history_days: "bq.initial_days", history_start_date: "bq.history_start", exact_duplicate_policy: "bq.dup_policy", completion_table: "bq.completion_table",
+  completion_date_column: "bq.completion_date", completion_status_column: "bq.completion_status", completion_status_value: "bq.completion_value" };
+/** today in Vietnam (yyyy-mm-dd), for the text to type */
+function vnToday(): string {
+  try { return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }); } catch { return new Date().toISOString().slice(0, 10); }
+}
 
 function Issues({ items, tone }: { items: any[]; tone: "bad" | "warn" }) {
   const { t } = useI18n();
@@ -226,6 +242,11 @@ export default function BigQuery() {
   const [est, setEst] = useState({ start: "", end: "" });
   const act = useAction();
   const [askReset, setAskReset] = useState(false);
+  const [askSave, setAskSave] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [phrase, setPhrase] = useState("");       // the text to type, fixed when the box opens
+  const [noChange, setNoChange] = useState(false);
+  const fmtVal = useFmt();
   const [kept, setKept] = useState<string[] | null>(null);
   const base = useRef<any>(null);      // the settings as last read: a field the user did not edit takes the new server value on every read
   useEffect(() => {
@@ -241,8 +262,22 @@ export default function BigQuery() {
     base.current = fresh;
   }, [st.data]);
   if (!v) return <div className="stack"><PageHeader icon="bigquery" title={t("nav.bigquery")} desc={t("page.bigquery.desc")} />{st.error ? <ErrorBox error={st.error} /> : <Loading />}</div>;
-  const set = (p: any) => setV({ ...v, ...p });
+  const set = (p: any) => { setNoChange(false); setV({ ...v, ...p }); };
+  // 1.4.16: only the fields that differ from the settings as last read are listed; nothing changed -> nothing is sent
+  const saved: any = base.current ?? {};
+  const changes = Object.keys(v).filter((k) => !BQ_NOT_SAVED.includes(k) && stable(v[k]) !== stable(saved[k]));
+  const prodOff = !!saved.production_enabled && changes.some((k) => BQ_CONNECTION_KEYS.includes(k));
+  const askSaving = () => {
+    if (!changes.length) { setNoChange(true); return; }
+    setNoChange(false);
+    setTyped("");
+    setPhrase(`LUU-KET-NOI-${vnToday()}`);
+    setAskSave(true);
+  };
+  const cancelSave = () => { setAskSave(false); setTyped(""); };
   const save = async () => {
+    setAskSave(false);
+    setTyped("");
     const r = await act.run(() => put("/api/settings/bigquery", v), t("common.saved"));
     if (r) { setV(r); st.reload(); }
   };
@@ -283,10 +318,41 @@ export default function BigQuery() {
       <Confirm open={askReset} title={t("bq.reset")} confirmLabel={t("bq.reset_confirm")} onCancel={() => setAskReset(false)} onConfirm={() => void doReset()}>
         <p className="small" data-testid="bq-reset-help">{t("bq.reset_help")}</p>
       </Confirm>
+      {noChange && <div className="alert info small" data-testid="bqc-nochange">{t("bqc.no_change")}</div>}
+      <Confirm open={askSave} title={t("bqc.title")} confirmLabel={t("bqc.confirm")} danger={prodOff} disabled={act.busy || typed.trim() !== phrase}
+        onCancel={cancelSave} onConfirm={() => void save()}>
+        <div className="stack">
+          <p className="small">{t("bqc.intro")}</p>
+          {prodOff && (
+            <div className="alert bad" role="alert" data-testid="bqc-prod-off">
+              <b>{t("bqc.prod_off_title")}</b>
+              <p className="small">{t("bqc.prod_off_why")}</p>
+              <p className="small">{t("bqc.prod_off_effect")}</p>
+              <p className="small">{t("bqc.prod_off_fix")}</p>
+            </div>
+          )}
+          <table className="tbl small" data-testid="bqc-changes">
+            <thead><tr><th>{t("bqc.col_field")}</th><th>{t("bqc.col_current")}</th><th>{t("bqc.col_new")}</th></tr></thead>
+            <tbody>
+              {changes.map((k) => (
+                <tr key={k} data-testid={`bqc-row-${k}`}>
+                  <td>{BQ_LABELS[k] ? t(BQ_LABELS[k]) : ""} <span className="mono muted">{k}</span></td>
+                  <td className="mono">{fmtVal(saved[k])}</td>
+                  <td className="mono">{fmtVal(v[k])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="alert warn small" data-testid="bqc-no-login">{t("bqc.no_login")}</div>
+          <Field label={t("bqc.type_label")} help={<code className="code" data-testid="bqc-text">{phrase}</code>}>
+            <input type="text" data-testid="bqc-input" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </Field>
+        </div>
+      </Confirm>
       <GoogleAuth onChange={() => st.reload()} />
       <Card icon="config" title={t("bq.settings")} actions={<>
         <button data-testid="bq-reset" onClick={() => setAskReset(true)} disabled={act.busy}><Icon name="reset" />{t("bq.reset")}</button>
-        <button className="primary" onClick={save} disabled={act.busy}><Icon name="save" />{t("common.save")}</button>
+        <button className="primary" data-testid="bq-save" onClick={askSaving} disabled={act.busy}><Icon name="save" />{t("common.save")}</button>
       </>}>
         <div className="form-grid">
           <Field label={t("bq.project")}><input value={v.project_id} onChange={(e) => set({ project_id: e.target.value })} /></Field>

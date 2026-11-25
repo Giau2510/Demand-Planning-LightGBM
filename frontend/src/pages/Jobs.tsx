@@ -14,7 +14,7 @@ const TYPES = ["D1_SYNC", "D0_SYNC", "TRAIN_PUBLISH"];
 /** Pill tone per effective flow state (same as the schedule page). */
 const STATE_PILL: Record<string, string> = { OFF: "SKIPPED", ON: "OK", ON_NOT_READY: "RETRY_WAIT", ON_NOT_LOADED: "PENDING",
   ON_SCHEDULER_STOPPED: "FAILED" };
-const ALL_TYPES = [...TYPES, "FORECAST_EXTEND", "EOD_FORECAST_SNAPSHOT", "ACTUAL_CLOSE"];
+const ALL_TYPES = [...TYPES, "FORECAST_EXTEND", "EOD_FORECAST_SNAPSHOT", "ACTUAL_CLOSE", "CANDIDATE_TRAIN", "SPIKE_LINES", "FORECAST_REFRESH", "FORECAST_EXPORT", "ACCURACY_REPORT"];
 /** The read-only remote link (scripts/remote/readonly_proxy.py) injects this banner: no write is offered there. */
 const isRemote = () => typeof document !== "undefined" && !!document.getElementById("df-remote-banner");
 
