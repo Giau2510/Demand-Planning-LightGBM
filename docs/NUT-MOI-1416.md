@@ -28,9 +28,9 @@ Chỗ nào chưa đọc thấy trong mã thì ghi "chưa kiểm". Chưa có ản
    file Excel đã xuất. Nhưng mô hình học bù thay thế mô hình tuần trước cho các ngày của mốc đó (và 7 ngày kế tiếp khi tuần
    sau thiếu mô hình), cờ đột biến mới đổi số được làm sạch nếu `spike_cleaning` đang bật. Lần "Làm mới" kế tiếp (bạn tự bấm,
    hoặc lịch tự chạy ở ngày hôm sau) sẽ dùng chúng.
-3. **Chưa quyết: hai nút này có cần công tắc cấu hình mặc định TẮT hay được miễn?** Quy tắc §16 (CLAUDE.md): tính năng đổi
-   dữ liệu học hoặc số dự báo phải có công tắc, mặc định tắt. Hai tệp route của hai nút không đọc công tắc nào; chúng
-   chỉ có các chốt ở mục 3. Quyết định tắt / miễn là của chủ dự án, CHƯA quyết.
+3. **Đã quyết (chủ dự án, 25/11/2026, bằng văn bản): hai nút này hiển thị và dùng được NGAY, KHÔNG có công tắc.** Chủ dự án MIỄN
+   quy tắc §16 "công tắc mặc định TẮT" cho `POST /api/training/week/run` và `POST /api/spike-lines/run` (như đã miễn 23/11 cho hai nút
+   khác). Mọi chốt khác giữ nguyên (mục 1): xem trước, chữ xác nhận, lý do, kiểm job đang chạy, RAM vật lý + commit, khung giờ cấm, banner không có đăng nhập.
 
 ## 1. Chốt chung của hai nút chạy việc nặng
 

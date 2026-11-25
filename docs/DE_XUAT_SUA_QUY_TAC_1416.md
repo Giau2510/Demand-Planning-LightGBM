@@ -42,3 +42,8 @@ CAI-DAT-NANG-CAO): chưa kiểm cách đồng bộ hai bản; nếu cần thêm 
 ```
 
 Trạng thái: CHƯA áp dụng; chờ chủ dự án duyệt.
+
+
+## Miễn quy tắc "công tắc mặc định TẮT" cho hai nút mới (chủ dự án, 25/11/2026, bằng văn bản trong chat; ĐÃ QUYẾT)
+
+Hai nút `POST /api/training/week/run` (học tuần / học bù) và `POST /api/spike-lines/run` (chạy SPIKE_LINES) HIỂN THỊ VÀ DÙNG ĐƯỢC NGAY, KHÔNG có công tắc cấu hình. Chủ dự án miễn quy tắc §16 ("mọi tính năng làm đổi dữ liệu học hoặc số dự báo phải có công tắc, mặc định tắt") cho đúng hai nút này, như đã miễn ngày 23/11/2026 cho nút nhả dòng bị giữ và đọc lại giờ mở bán. Giữ mọi chốt khác: xem trước không ghi; chữ xác nhận `<TÊN>-<ngày>`; lý do >= 10 ký tự; kiểm job đang chạy; kiểm RAM vật lý và commit; chặn khung 23:45–00:15 và 00:45–03:45 giờ Việt Nam; banner "không có đăng nhập: ai có link đều bấm được". Đề xuất ghi một câu miễn này vào CLAUDE.md lõi mục §16 khi chủ dự án duyệt (CHƯA áp dụng; phiên không tự sửa CLAUDE.md).
