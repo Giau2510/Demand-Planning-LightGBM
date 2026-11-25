@@ -46,7 +46,7 @@ TIMEOUT_S = 45 * 60             # the child is killed after 45 minutes (later ni
 TIMEOUT_FULL_S = 120 * 60       # first full flag run of the scope (no FULL_MARK yet): ~50 min on the owner's PC
 WAIT_MAX = timedelta(minutes=45)    # switch ON: the refresh / training wait for today's step at most this long
 MIN_COMMIT_MB = 3072            # free commit needed to start the child (= pipeline.MIN_COMMIT_MB, not imported)
-RECENT_DAYS = 30                # later nights: flags of the lines of the last 30 days recomputed (full history)
+RECENT_DAYS = 30               # later nights: flags of the lines of the last 30 days recomputed (full history)
 CHUNK_LINES = 1_500_000         # SO lines per flag_lines call (whole SKUs)
 ALERT = "SPIKE_LINES_FAILED"
 WRITE_DAYS = 7                  # days per write transaction (cache replace, flag writes): no long write lock
@@ -55,6 +55,25 @@ FULL_MARK = "spike_flags_full:"     # sync_state name prefix: the first full fla
 _on_chunk = None                # tests: called between two write transactions
 LEVEL = 1
 _child_runner = None            # tests: fn(args, timeout) -> dict (the child's JSON), never a real child
+
+
+# 1.4.16 (lot D): TIMEOUT_S, TIMEOUT_FULL_S, WAIT_MAX and MIN_COMMIT_MB are the defaults of sel2_pipeline settings,
+# read through these functions (settings_service.tunable: the constant while the setting keeps its default)
+def timeout_s(conn=None) -> int:
+    return int(ss.tunable("sel2_pipeline", "spike_timeout_seconds", TIMEOUT_S, conn))
+
+
+def timeout_full_s(conn=None) -> int:
+    return int(ss.tunable("sel2_pipeline", "spike_first_run_timeout_seconds", TIMEOUT_FULL_S, conn))
+
+
+def wait_max(conn=None) -> timedelta:
+    m = ss.tunable("sel2_pipeline", "spike_wait_max_minutes", None, conn)
+    return WAIT_MAX if m is None else timedelta(minutes=int(m))
+
+
+def min_commit_mb(conn=None) -> int:
+    return int(ss.tunable("sel2_pipeline", "min_commit_mb", MIN_COMMIT_MB, conn))
 
 
 def job_key(d: date) -> str:
@@ -389,13 +408,13 @@ def _call_child(args: list[str], timeout: int) -> dict:
 def child_timeout() -> int:
     """Seconds the child may run: TIMEOUT_FULL_S while the active scope has no finished full flag run (full_done None:
     the child flags every cached line, ~50 min on the owner's PC), else TIMEOUT_S. Not a BIGQUERY scope: TIMEOUT_S (the
-    child refuses at once)."""
+    child refuses at once). 1.4.16: both through timeout_s() / timeout_full_s() (settings)."""
     try:
         sk = _scope_key()
     except AppError:
-        return TIMEOUT_S
+        return timeout_s()
     with db.read() as c:
-        return TIMEOUT_S if full_done(c, sk) else TIMEOUT_FULL_S
+        return timeout_s(c) if full_done(c, sk) else timeout_full_s(c)
 
 
 def job(job_id, params: dict) -> dict:
@@ -409,8 +428,9 @@ def job(job_id, params: dict) -> dict:
     res, code, err = None, None, None
     try:
         avail = resources.snapshot().get("commit_avail")
-        if avail is not None and avail / resources.MB < MIN_COMMIT_MB:
-            code, err = "SEL2_LOW_MEMORY", f"free commit {avail / resources.MB:.0f} MB < {MIN_COMMIT_MB} MB"
+        need = min_commit_mb()
+        if avail is not None and avail / resources.MB < need:
+            code, err = "SEL2_LOW_MEMORY", f"free commit {avail / resources.MB:.0f} MB < {need} MB"
         else:
             child = _call_child(["spike-lines", "--date", str(d), "--yes"], child_timeout())
             res = child.get("result")

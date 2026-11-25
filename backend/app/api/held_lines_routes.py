@@ -148,8 +148,18 @@ def _confirm_text() -> str:
     return f"NHA-DONG-GIU-{today_vn().isoformat()}"
 
 
-def _limits() -> dict:
-    return {"max_lines": MAX_LINES, "max_units": MAX_UNITS, "page_max": PAGE_MAX, "scan_cap": SCAN_CAP}
+def _limits(c=None) -> dict:
+    # 1.4.16 (lot D): MAX_LINES / MAX_UNITS = defaults of schedule.ops_held_max_lines / ops_held_max_units
+    return {"max_lines": int(ss.tunable("schedule", "ops_held_max_lines", MAX_LINES, c)),
+            "max_units": float(ss.tunable("schedule", "ops_held_max_units", MAX_UNITS, c)),
+            "page_max": PAGE_MAX, "scan_cap": SCAN_CAP}
+
+
+def _daily_max(c=None) -> tuple[int, int]:
+    """1.4.16 (lot D): (releases, lines) per Vietnam day = DAILY_MAX_RELEASES / DAILY_MAX_LINES unless changed in
+    schedule.ops_held_daily_max_releases / ops_held_daily_max_lines."""
+    return (int(ss.tunable("schedule", "ops_held_daily_max_releases", DAILY_MAX_RELEASES, c)),
+            int(ss.tunable("schedule", "ops_held_daily_max_lines", DAILY_MAX_LINES, c)))
 
 
 def _scope_key_or_none() -> str | None:
@@ -242,12 +252,13 @@ def _selection(scope_key: str, f: dict) -> dict:
         n, units = c.execute(f"SELECT COUNT(*), TOTAL(qty) FROM (SELECT qty FROM demand_held_lines{w} LIMIT ?)",
                              (*p, SCAN_CAP + 1)).fetchone()
         units = round(units, 6)
-        if n > MAX_LINES or units > MAX_UNITS:
+        lim = _limits(c)
+        if n > lim["max_lines"] or units > lim["max_units"]:
             capped = n > SCAN_CAP
             raise AppError("HELD_RELEASE_TOO_LARGE", 422,
-                           detail=f"{min(n, SCAN_CAP)}{'+' if capped else ''} lines / {units} units; at most {MAX_LINES} "
-                                  f"lines and {MAX_UNITS:g} units per release",
-                           holds=min(n, SCAN_CAP), units=units, capped=capped, limits=_limits(), filter=f,
+                           detail=f"{min(n, SCAN_CAP)}{'+' if capped else ''} lines / {units} units; at most "
+                                  f"{lim['max_lines']} lines and {lim['max_units']:g} units per release",
+                           holds=min(n, SCAN_CAP), units=units, capped=capped, limits=lim, filter=f,
                            **_groups(c, w, p))
         hs = db.rows(c, f"SELECT id, order_date, sku_id, fc_id, order_id, product_id, item_code, cause, qty, detected_run, "
                         f"detected_at FROM demand_held_lines{w} ORDER BY order_date, sku_id, fc_id, id", p)
@@ -454,16 +465,17 @@ def _daily(c, scope_key: str) -> dict:
             lines += int(json.loads(sj or "{}").get("holds") or 0)
         except (TypeError, ValueError):
             pass
-    return {"releases_used": len(rows), "releases_left": max(0, DAILY_MAX_RELEASES - len(rows)),
-            "lines_used": lines, "lines_left": max(0, DAILY_MAX_LINES - lines),
-            "max_releases": DAILY_MAX_RELEASES, "max_lines": DAILY_MAX_LINES}
+    max_rel, max_lines = _daily_max(c)
+    return {"releases_used": len(rows), "releases_left": max(0, max_rel - len(rows)),
+            "lines_used": lines, "lines_left": max(0, max_lines - lines),
+            "max_releases": max_rel, "max_lines": max_lines}
 
 
 def _check_daily(c, scope_key: str, holds: int) -> dict:
     d = _daily(c, scope_key)
     if d["releases_left"] < 1 or holds > d["lines_left"]:
         raise AppError("HELD_RELEASE_DAILY_LIMIT", 409, detail=f"today: {d['releases_used']} releases / "
-                       f"{d['lines_used']} lines used of {DAILY_MAX_RELEASES} / {DAILY_MAX_LINES}; this one: {holds} "
+                       f"{d['lines_used']} lines used of {d['max_releases']} / {d['max_lines']}; this one: {holds} "
                        "lines", **d, holds=holds)
     return d
 

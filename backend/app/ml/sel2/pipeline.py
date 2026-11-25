@@ -100,8 +100,18 @@ def load(scope_key: str, d: date, s=None) -> data.Inputs:
         return data.load_inputs(c, scope_key, d, s.open_hours_lag_days)
 
 
+def min_commit_mb() -> int:
+    """1.4.16 (lot D): MIN_COMMIT_MB = default of sel2_pipeline.min_commit_mb (settings_service.tunable)."""
+    return int(ss.tunable("sel2_pipeline", "min_commit_mb", MIN_COMMIT_MB))
+
+
+def day_min_commit_mb() -> int:
+    """1.4.16 (lot D): DAY_MIN_COMMIT_MB = default of sel2_pipeline.day_min_commit_mb (settings_service.tunable)."""
+    return int(ss.tunable("sel2_pipeline", "day_min_commit_mb", DAY_MIN_COMMIT_MB))
+
+
 def _memory_gate(min_mb: int | None = None) -> None:
-    need = MIN_COMMIT_MB if min_mb is None else min_mb
+    need = min_commit_mb() if min_mb is None else min_mb
     avail = resources.snapshot().get("commit_avail")
     if avail is not None and avail / resources.MB < need:
         raise Sel2Error(LOW_MEMORY, detail=f"free commit {avail / resources.MB:.0f} MB < {need} MB")
@@ -510,7 +520,7 @@ def run_day(d: date | None = None, trigger: str = "manual", job_id=None, scope_k
         return {"status": "ALREADY_PUBLISHED", "forecast_date": str(d), "run_id": done["id"]}
     step = _progress("day", forecast_date=str(d), trigger=trigger)
     if inputs is None:
-        _memory_gate(DAY_MIN_COMMIT_MB)
+        _memory_gate(day_min_commit_mb())
         inputs = load(scope_key, d, s)
         step("load", rows=len(inputs.frame), keys=len(inputs.keys))
     cand = candidates_for_day(d, inputs=inputs, scope_key=scope_key, job_id=job_id, force=force)

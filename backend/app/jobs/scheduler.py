@@ -483,10 +483,10 @@ def _plan_spike_lines_first(now: datetime, conn, existing: dict, k1: str, action
     r = existing.get(k)
     if r is not None:
         at = parse_iso(r.get("created_at"))
-        return r["status"] in ("PENDING", "RUNNING") and at is not None and now_utc() - at < spike_lines.WAIT_MAX
+        return r["status"] in ("PENDING", "RUNNING") and at is not None and now_utc() - at < spike_lines.wait_max(conn)
     if k in inflight:
         at = inflight.get(k) if isinstance(inflight, dict) else None
-        return at is None or now_utc() - at < spike_lines.WAIT_MAX
+        return at is None or now_utc() - at < spike_lines.wait_max(conn)
     if not _d1_ok(conn, existing, k1, now):
         return False
     actions.append({"action": "run", "job_type": spike_lines.JOB_TYPE, "key": k, "trigger": "SCHEDULE",

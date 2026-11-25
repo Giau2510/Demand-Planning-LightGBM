@@ -492,13 +492,19 @@ def execute(job_type: str, key: str, trigger: str = "MANUAL", scheduled_for: str
 def job_timeout(job_type: str, sched) -> int:
     """Seconds a job thread may run before TIMEOUT: schedule.timeout_seconds; 1.4.0 CANDIDATE_TRAIN:
     sel2_pipeline.train_timeout_seconds + SEL2_TRAIN_MARGIN (the training child's own timeout, the same setting, ends
-    and kills it first)."""
+    and kills it first). 1.4.16 (lot D): the margin and the SPIKE_LINES child limits are settings (train_margin(),
+    spike_lines.timeout_s() / timeout_full_s())."""
     if job_type == "CANDIDATE_TRAIN":
-        return int(ss.get("sel2_pipeline").train_timeout_seconds) + SEL2_TRAIN_MARGIN
+        return int(ss.get("sel2_pipeline").train_timeout_seconds) + train_margin()
     if job_type == "SPIKE_LINES":       # 1.4.8: the child's own timeout (45 min, first full run 120 min) ends it first
-        from ..spike_lines import TIMEOUT_FULL_S, TIMEOUT_S
-        return max(TIMEOUT_S, TIMEOUT_FULL_S) + SEL2_TRAIN_MARGIN
+        from .. import spike_lines
+        return max(spike_lines.timeout_s(), spike_lines.timeout_full_s()) + train_margin()
     return sched.timeout_seconds
+
+
+def train_margin() -> int:
+    """1.4.16 (lot D): SEL2_TRAIN_MARGIN = default of sel2_pipeline.job_margin_seconds (settings_service.tunable)."""
+    return int(ss.tunable("sel2_pipeline", "job_margin_seconds", SEL2_TRAIN_MARGIN))
 
 
 def _sel2_skip(job_type: str, trigger: str) -> str | None:

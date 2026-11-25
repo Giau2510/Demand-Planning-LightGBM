@@ -101,10 +101,16 @@ def _check(c, run_id: str) -> tuple:
     if not c.execute("SELECT 1 FROM demand_sync_runs WHERE id=?", (run_id,)).fetchone():
         raise AppError("SYNC_RUN_NOT_FOUND", 404, detail=run_id)
     n = _entries(c, run_id)
-    if n > MAX_ENTRIES:
-        raise AppError("SYNC_ROLLBACK_TOO_LARGE", 422, detail=f"{n} change-log entries > {MAX_ENTRIES}", entries=n,
-                       max_entries=MAX_ENTRIES)
+    mx = _max_entries(c)
+    if n > mx:
+        raise AppError("SYNC_ROLLBACK_TOO_LARGE", 422, detail=f"{n} change-log entries > {mx}", entries=n,
+                       max_entries=mx)
     return history_sync._rollback_check(c, run_id)
+
+
+def _max_entries(c=None) -> int:
+    """1.4.16 (lot D): MAX_ENTRIES = default of schedule.ops_rollback_max_entries (settings_service.tunable)."""
+    return int(ss.tunable("schedule", "ops_rollback_max_entries", MAX_ENTRIES, c))
 
 
 def _summary(check: tuple) -> dict:
@@ -279,7 +285,8 @@ def _worker(st: dict, done: threading.Event) -> None:
 def sync_runs():
     """Read-only: the latest runs of the BigQuery scope with `rollbackable` (never writes)."""
     scope_key = _scope_key_or_none()
-    base = {"description_codes": list(DESCRIPTION_CODES), "description": _description(), "max_entries": MAX_ENTRIES}
+    mx = _max_entries()
+    base = {"description_codes": list(DESCRIPTION_CODES), "description": _description(), "max_entries": mx}
     if scope_key is None:
         return {**base, "configured": False, "runs": []}
     out = []
@@ -300,7 +307,7 @@ def sync_runs():
                 item["reason"] = "ALREADY_ROLLED_BACK" if r["status"] == "ROLLED_BACK" else r["status"]
             elif r["kind"] not in ROLLBACK_KINDS:
                 item["reason"] = "KIND_NOT_ROLLBACKABLE"
-            elif _entries(c, r["id"]) > MAX_ENTRIES:
+            elif _entries(c, r["id"]) > mx:
                 item["reason"] = "TOO_LARGE_FOR_THE_UI"
             elif time.monotonic() > end:
                 item.update(rollbackable=None, reason="NOT_CHECKED")

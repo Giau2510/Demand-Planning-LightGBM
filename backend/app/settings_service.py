@@ -322,6 +322,19 @@ class ScheduleSettings(BaseModel):
     # windows [from, until) (UTC ISO) of the pauses set through app/d0_pause.py, kept ~15 days: a D-0 slot whose time
     # fell inside one is recorded PAUSED_FOR_MAINTENANCE even when the scheduler looks at it later (restart, next day)
     d0_pause_windows: list[list[str]] = Field(default_factory=list)
+    # 1.4.16 (lot D): limits of the guarded operation buttons, constants of their modules before (defaults = the
+    # 1.4.15 values; read through tunable()). Free RAM / free commit needed before a NEW heavy job started from a
+    # button (owner 30/10/2026: start only with free commit >= 5 GB and free RAM >= 3 GB); held-lines release per run
+    # and per Vietnam day (api/held_lines_routes.py), open-hours re-read days per run (api/open_hours_routes.py),
+    # sync-rollback change-log entries (api/sync_rollback_routes.py)
+    ops_min_free_ram_mb: int = Field(3072, ge=512, le=262144)
+    ops_min_free_commit_mb: int = Field(5120, ge=512, le=262144)
+    ops_held_max_lines: int = Field(450, ge=1, le=50000)
+    ops_held_max_units: float = Field(6000.0, ge=1, le=5_000_000)
+    ops_held_daily_max_releases: int = Field(3, ge=1, le=50)
+    ops_held_daily_max_lines: int = Field(1350, ge=1, le=500000)
+    ops_open_hours_max_days: int = Field(60, ge=1, le=365)
+    ops_rollback_max_entries: int = Field(20000, ge=100, le=200000)
 
     @field_validator("d0_pause_windows")
     @classmethod
@@ -779,6 +792,17 @@ class Sel2PipelineSettings(BaseModel):
     # lines on >= N of the 30 days before the day is not cleaned. Part of config_version only when ON (store.config_version)
     spike_cleaning: bool = False
     spike_e4_n: int = Field(4, ge=1, le=30)
+    # 1.4.16 (lot D): limits that were constants of their modules (defaults = the 1.4.15 values; read through
+    # tunable()). SPIKE_LINES child time limit (later nights / first full flag run of the scope), how long the refresh /
+    # training wait for it (spike_lines.py); free commit before a training, the SPIKE_LINES child and a day run next to
+    # a training (ONE value: pipeline.MIN_COMMIT_MB, spike_lines.MIN_COMMIT_MB, jobs.OVERLAP_MIN_COMMIT_MB), before a
+    # day run (pipeline.DAY_MIN_COMMIT_MB); seconds the runner adds to the child limits before its own TIMEOUT
+    spike_timeout_seconds: int = Field(2700, ge=300, le=14400)
+    spike_first_run_timeout_seconds: int = Field(7200, ge=600, le=43200)
+    spike_wait_max_minutes: int = Field(45, ge=5, le=720)
+    min_commit_mb: int = Field(3072, ge=512, le=65536)
+    day_min_commit_mb: int = Field(1500, ge=256, le=65536)
+    job_margin_seconds: int = Field(120, ge=30, le=1800)
 
     @field_validator("fallback_model")
     @classmethod
@@ -881,6 +905,18 @@ def get(section: str, conn=None):
         return _load(conn)
     with db.read() as c:
         return _load(c)
+
+
+def tunable(section: str, key: str, fallback, conn=None):
+    """1.4.16 (lot D): a limit that was a constant of its module, now a setting. Returns the stored value when it
+    differs from the field's default; otherwise (default, key missing in settings stored by 1.4.15, settings unreadable) the
+    module's own constant `fallback`, which equals that default: nothing changes until the user sets another value (and
+    a test that patches the constant still gets its value)."""
+    try:
+        v = getattr(get(section, conn), key)
+    except Exception:
+        return fallback
+    return fallback if v is None or v == SECTIONS[section].model_fields[key].default else v
 
 
 def save(section: str, value: dict | BaseModel, note: str | None = None, conn=None):

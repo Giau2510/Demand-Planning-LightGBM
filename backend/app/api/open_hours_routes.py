@@ -104,10 +104,16 @@ def _range(start: str | None, end: str | None) -> tuple[date, date]:
         raise AppError("OPEN_HOURS_REREAD_INVALID_RANGE", 422, detail=f"need {floor} <= start <= end <= {yesterday} "
                        "(the data window)", window_start=str(floor), yesterday=str(yesterday))
     n = (b - a).days + 1
-    if n > MAX_DAYS:
-        raise AppError("OPEN_HOURS_REREAD_TOO_MANY_DAYS", 422, detail=f"{n} days > {MAX_DAYS} per run", days=n,
-                       max_days=MAX_DAYS)
+    mx = _max_days()
+    if n > mx:
+        raise AppError("OPEN_HOURS_REREAD_TOO_MANY_DAYS", 422, detail=f"{n} days > {mx} per run", days=n,
+                       max_days=mx)
     return a, b
+
+
+def _max_days() -> int:
+    """1.4.16 (lot D): MAX_DAYS = default of schedule.ops_open_hours_max_days (settings_service.tunable)."""
+    return int(ss.tunable("schedule", "ops_open_hours_max_days", MAX_DAYS))
 
 
 def _sql(table: str) -> str:
@@ -364,7 +370,7 @@ def plan(start: str | None = None, end: str | None = None, estimate: bool = True
     with db.read() as c:
         task = _view_state(c)
         other = hl.other_running(c, STATE)
-    return {**_plan(a, b, estimate), "max_days": MAX_DAYS, "read_days": READ_DAYS, "confirm_text": _confirm_text(),
+    return {**_plan(a, b, estimate), "max_days": _max_days(), "read_days": READ_DAYS, "confirm_text": _confirm_text(),
             "reason_min_length": REASON_MIN, "task": task, "ops_lock_checked": hl.ops_lock_checked(),
             "ops_locks": hl.ops_locks(), "ops_lock_source": hl.ops_lock_source(), "busy_other_task": other,
             "description_codes": list(DESCRIPTION_CODES), "description": _description()}

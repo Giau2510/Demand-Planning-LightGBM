@@ -140,6 +140,50 @@ ENTRIES: tuple[Entry, ...] = (
     _e("schedule", "report_time", "LOW", "Giờ chạy báo cáo độ chính xác", "Accuracy report time",
        "Giờ (VN) tạo báo cáo độ chính xác; chỉ đổi giờ tạo báo cáo.", "Time (Vietnam) of the accuracy report; only moves the report.",
        own_path=_SCHED_UI.format(flow="report", line=307)),
+    # 1.4.16 (lot D): limits of the guarded operation buttons (constants of their modules before, same defaults)
+    _e("schedule", "ops_min_free_ram_mb", "HIGH", "RAM trống tối thiểu cho việc nặng (MB)",
+       "Minimum free RAM for heavy work (MB)",
+       "Các nút chạy việc nặng mới chỉ bắt đầu khi RAM trống đạt mức này (mặc định 3072 MB, quy tắc chủ dự án 30/10). "
+       "Đặt cao = việc không bắt đầu được; đặt thấp = việc nặng có thể làm máy thiếu RAM và hỏng giữa chừng.",
+       "The heavy-work buttons start a new job only with at least this free RAM (default 3072 MB, owner rule 30/10). "
+       "Higher = jobs may never start; lower = a heavy job can run the PC out of memory and fail halfway."),
+    _e("schedule", "ops_min_free_commit_mb", "HIGH", "Commit trống tối thiểu cho việc nặng (MB)",
+       "Minimum free commit for heavy work (MB)",
+       "Các nút chạy việc nặng mới chỉ bắt đầu khi commit (RAM + tệp hoán đổi) trống đạt mức này (mặc định 5120 MB, quy "
+       "tắc chủ dự án 30/10). Đặt cao = việc không bắt đầu được; đặt thấp = dễ hết bộ nhớ, máy treo hoặc việc hỏng.",
+       "The heavy-work buttons start a new job only with at least this free commit (RAM + page file) (default 5120 MB, "
+       "owner rule 30/10). Higher = jobs may never start; lower = out-of-memory, a frozen PC or a failed job."),
+    _e("schedule", "ops_held_max_lines", "HIGH", "Số dòng giữ tối đa mỗi lần nhả", "Held lines per release (max)",
+       "Nút Nhả dòng đang giữ từ chối lần nhả có nhiều dòng hơn mức này (mặc định 450). Đặt cao = một lần nhả đổi nhiều "
+       "dữ liệu lịch sử bán và khóa ghi lâu hơn.",
+       "The held-lines release refuses a release with more lines than this (default 450). Higher = one release changes "
+       "more sales history and holds the write lock longer."),
+    _e("schedule", "ops_held_max_units", "HIGH", "Số đơn vị tối đa mỗi lần nhả", "Units per release (max)",
+       "Nút Nhả dòng đang giữ từ chối lần nhả có tổng số lượng lớn hơn mức này (mặc định 6000). Đặt cao = một lần nhả "
+       "có thể đổi mạnh nhu cầu đã ghi và số dự báo từ lần học kế tiếp.",
+       "The held-lines release refuses a release whose total quantity exceeds this (default 6000). Higher = one "
+       "release can change the recorded demand, and the forecast from the next training, a lot."),
+    _e("schedule", "ops_held_daily_max_releases", "HIGH", "Số lần nhả tối đa mỗi ngày", "Releases per day (max)",
+       "Số lần nhả dòng đang giữ được phép trong một ngày Việt Nam (mặc định 3). Đặt cao = ít chốt chặn với nhả "
+       "nhầm liên tiếp.",
+       "Held-lines releases allowed per Vietnam day (default 3). Higher = less protection against repeated mistaken "
+       "releases."),
+    _e("schedule", "ops_held_daily_max_lines", "HIGH", "Số dòng nhả tối đa mỗi ngày", "Released lines per day (max)",
+       "Tổng số dòng được nhả trong một ngày Việt Nam (mặc định 1350). Đặt cao = một ngày có thể đổi nhiều dữ liệu "
+       "lịch sử bán.",
+       "Total held lines released per Vietnam day (default 1350). Higher = one day can change much more sales history."),
+    _e("schedule", "ops_open_hours_max_days", "HIGH", "Số ngày tối đa mỗi lần đọc lại giờ mở bán",
+       "Open-hours re-read days per run (max)",
+       "Nút Đọc lại giờ mở bán từ chối khoảng dài hơn số ngày này (mặc định 60). Đặt cao = lần đọc BigQuery lớn hơn "
+       "(tốn phí, chạy lâu, giữ khóa ghi lâu hơn).",
+       "The open-hours re-read refuses a range longer than this (default 60 days). Higher = a bigger BigQuery read "
+       "(cost, run time, write lock held longer)."),
+    _e("schedule", "ops_rollback_max_entries", "HIGH", "Số mục tối đa khi quay lại lần đồng bộ",
+       "Sync-rollback entries (max)",
+       "Nút Quay lại lần đồng bộ từ chối lần đồng bộ có nhiều mục nhật ký thay đổi hơn mức này (mặc định 20000). Đặt cao "
+       "= lần quay lại giữ khóa ghi lâu, có thể làm lỡ hoặc chậm lượt chạy theo lịch.",
+       "The sync rollback refuses a sync run with more change-log entries than this (default 20000). Higher = the "
+       "rollback holds the write lock longer and may delay or miss a scheduled run."),
     *(_e("schedule", k, "OWN_PATH", f"Công tắc luồng: {k}", f"Flow switch: {k}",
          "Công tắc / thời điểm bật của luồng tự động; chỉ đổi ở trang Lịch chạy (có kiểm tra sẵn sàng).",
          "Switch / switch-on time of an automatic flow; changed only on the Schedules page (readiness checked).",
@@ -284,6 +328,45 @@ ENTRIES: tuple[Entry, ...] = (
        "quý). " + _SPIKE_VI,
        "A SKU×FC with flagged lines on >= N of the 30 days before is not cleaned (threshold approved by the owner, "
        "reviewed each quarter). " + _SPIKE_EN),
+    # 1.4.16 (lot D): limits that were constants of their modules (same defaults)
+    _e("sel2_pipeline", "spike_timeout_seconds", "HIGH", "Giới hạn thời gian bước SPIKE_LINES (giây)",
+       "SPIKE_LINES time limit (seconds)",
+       "Bước đánh dấu đơn đột biến hằng đêm bị dừng sau thời gian này (mặc định 2700 = 45 phút). Đặt thấp = đêm chậm "
+       "sẽ bị dừng và dự báo dùng cờ đột biến của lần trước; đặt cao = bước treo chiếm máy lâu hơn. " + _NEXT,
+       "The nightly spike-flag step is stopped after this (default 2700 = 45 min). Lower = a slow night is stopped and "
+       "the forecast uses the previous spike flags; higher = a stuck step holds the PC longer. " + _NEXT_EN),
+    _e("sel2_pipeline", "spike_first_run_timeout_seconds", "HIGH", "Giới hạn lần SPIKE_LINES đầu tiên (giây)",
+       "First SPIKE_LINES run time limit (seconds)",
+       "Lần đánh dấu đầy đủ đầu tiên của phạm vi dữ liệu (khoảng 50 phút) bị dừng sau thời gian này (mặc định 7200 = 120 "
+       "phút). Đặt thấp = lần đầu không bao giờ xong, cờ đột biến không có. " + _NEXT,
+       "The first full flag run of the data scope (about 50 min) is stopped after this (default 7200 = 120 min). "
+       "Lower = the first run never finishes and there are no spike flags. " + _NEXT_EN),
+    _e("sel2_pipeline", "spike_wait_max_minutes", "HIGH", "Thời gian chờ SPIKE_LINES (phút)",
+       "Wait for SPIKE_LINES (minutes)",
+       "Khi làm sạch đột biến bật, làm mới dự báo và học lại chờ bước SPIKE_LINES tối đa thời gian này (mặc định 45). "
+       "Đặt cao = dự báo / file Excel có thể ra muộn; đặt thấp = dự báo chạy với cờ đột biến cũ.",
+       "With spike cleaning on, the forecast refresh and the training wait for SPIKE_LINES at most this long (default "
+       "45). Higher = the forecast / Excel may be late; lower = the forecast runs with older spike flags."),
+    _e("sel2_pipeline", "min_commit_mb", "HIGH", "Commit trống tối thiểu khi học / SPIKE_LINES (MB)",
+       "Minimum free commit for training / SPIKE_LINES (MB)",
+       "Một giá trị cho ba chốt: trước mỗi lần học ứng viên, trước bước SPIKE_LINES và để chạy dự báo trong ngày song "
+       "song lúc đang học (mặc định 3072). Đặt cao = việc không bắt đầu (SEL2_LOW_MEMORY); đặt thấp = dễ hết bộ nhớ, "
+       "việc hỏng giữa chừng.",
+       "One value for three gates: before each candidate training, before SPIKE_LINES and to run the day's forecast "
+       "next to a training (default 3072). Higher = jobs do not start (SEL2_LOW_MEMORY); lower = out-of-memory "
+       "failures halfway."),
+    _e("sel2_pipeline", "day_min_commit_mb", "HIGH", "Commit trống tối thiểu cho dự báo trong ngày (MB)",
+       "Minimum free commit for the day's run (MB)",
+       "Lượt dự báo SEL2 hằng ngày chỉ bắt đầu khi commit trống đạt mức này (mặc định 1500), thiếu thì thử lại. Đặt cao "
+       "= dự báo / file Excel có thể ra muộn hoặc STALE; đặt thấp = dễ hết bộ nhớ giữa chừng.",
+       "The daily SEL2 run starts only with at least this free commit (default 1500), else it retries. Higher = the "
+       "forecast / Excel may be late or STALE; lower = out-of-memory failures halfway."),
+    _e("sel2_pipeline", "job_margin_seconds", "HIGH", "Thời gian cộng thêm trước khi coi việc là quá hạn (giây)",
+       "Margin before a job times out (seconds)",
+       "Bộ chạy việc cộng số giây này vào giới hạn của việc học và SPIKE_LINES trước khi tự ghi TIMEOUT (mặc định 120). "
+       "Đặt thấp = bộ chạy có thể dừng việc trước khi tiến trình con tự kết thúc gọn.",
+       "The job runner adds these seconds to the limit of the training and SPIKE_LINES before its own TIMEOUT (default "
+       "120). Lower = the runner may stop a job before its child process ends cleanly."),
     _e("sel2_pipeline", "avg_demand_table", "OWN_PATH", "Bảng Avg Demand", "Avg Demand table",
        "Bảng nguồn; đổi qua ô Bảng nguồn có nút Kiểm tra (quy tắc 19).", "Source table; changed in Source tables with its check (rule 19).",
        reason_code="REG_SOURCE_TABLE_CHECK", own_path=_SRC_TABLES),

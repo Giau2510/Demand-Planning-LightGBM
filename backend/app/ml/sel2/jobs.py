@@ -456,4 +456,5 @@ def may_overlap_training() -> bool:
         avail = resources.snapshot().get("commit_avail")
     except Exception:  # noqa: BLE001
         avail = None
-    return avail is None or avail / resources.MB >= OVERLAP_MIN_COMMIT_MB
+    # 1.4.16 (lot D): OVERLAP_MIN_COMMIT_MB = default of sel2_pipeline.min_commit_mb (settings_service.tunable)
+    return avail is None or avail / resources.MB >= ss.tunable("sel2_pipeline", "min_commit_mb", OVERLAP_MIN_COMMIT_MB)
