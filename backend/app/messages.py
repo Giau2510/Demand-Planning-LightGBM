@@ -794,6 +794,19 @@ CATALOG: dict[str, tuple[str, str]] = {
                                  "Today's release allowance is used up (at most 3 releases and 1,350 lines per day, Vietnam time; used / left attached) — nothing was done."),
     "ROLLBACK_ONLY_BEFORE_NEXT_WRITE": ("Quay lại chỉ chắc chắn khi chưa có lần ghi nào khác (ví dụ D-1 đêm sau) đổi các dòng đó: làm lần nhả đầu ngay sau D-1 và xem kết quả trước lượt học.",
                                         "An undo is sure only while no other write (e.g. the next night's D-1) changed those rows: do the first release right after a D-1 and check the result before the training."),
+    # 1.4.16 lot A: the gate of the heavy-job buttons (api/heavy_guard.py)
+    "HEAVY_JOB_RUNNING": ("Đang có một việc nặng chạy hoặc chờ chạy lại (loại và mã việc kèm theo) — mỗi lúc chỉ một việc nặng; chưa làm gì. Hãy chờ việc đó xong.",
+                          "A heavy job is running or waiting to retry (its type and id are attached) — one heavy job at a time; nothing was done. Wait for it to end."),
+    "FORBIDDEN_WINDOW": ("Đang trong khung giờ vận hành (23:45–00:15 hoặc 00:45–03:45, giờ Việt Nam) — không bắt đầu việc nặng lúc này; chưa làm gì. Hãy thử lại sau khung giờ.",
+                         "This is a production window (23:45–00:15 or 00:45–03:45, Vietnam time) — a heavy job is not started now; nothing was done. Try again after the window."),
+    "LOW_FREE_RAM": ("RAM trống đang thấp hơn mức tối thiểu để bắt đầu việc nặng (số đo và ngưỡng kèm theo) — chưa làm gì. Hãy đóng bớt chương trình rồi thử lại.",
+                    "Free RAM is below the minimum for starting a heavy job (reading and threshold attached) — nothing was done. Close some programs and try again."),
+    "LOW_FREE_COMMIT": ("Bộ nhớ commit trống đang thấp hơn mức tối thiểu để bắt đầu việc nặng (số đo và ngưỡng kèm theo) — chưa làm gì. Hãy đóng bớt chương trình rồi thử lại.",
+                       "Free commit memory is below the minimum for starting a heavy job (reading and threshold attached) — nothing was done. Close some programs and try again."),
+    "OPS_LOCK_PRESENT": ("Có tệp khóa vận hành (OPS_LOCK / HEAVY_LOCK): một thao tác vận hành khác đang giữ máy (tên tệp kèm theo) — chưa làm gì.",
+                         "An operations lock file (OPS_LOCK / HEAVY_LOCK) exists: another operation holds the machine (the file is attached) — nothing was done."),
+    "CONFIRM_REQUIRED_1416": ("Cần gõ đúng cụm xác nhận của hôm nay (<TÊN>-<ngày>; cụm đúng kèm theo) và lý do từ 10 ký tự — chưa làm gì.",
+                              "Type today's exact confirmation text (<NAME>-<date>; the text is attached) and a reason of at least 10 characters — nothing was done."),
 }
 
 
@@ -845,7 +858,10 @@ def category(code: str) -> str:
                 "OPEN_HOURS_REREAD_RUNNING", "OPEN_HOURS_REREAD_PLAN_STALE", "OPEN_HOURS_REREAD_CONFIG_CHANGED",
                 "SYNC_ROLLBACK_BUSY", "SYNC_ROLLBACK_CONFIRM_REQUIRED", "SYNC_ROLLBACK_RUNNING",
                 "SYNC_ROLLBACK_PREVIEW_STALE", "PRESET_CONFIRM_REQUIRED", "PRESET_FLOW_NOT_READY", "PRESET_BUSY",
-                "PRESET_PURCHASE_CONFIRM_REQUIRED", "HEAVY_WRITE_ANOTHER_RUNNING", "HELD_RELEASE_DAILY_LIMIT"):
+                "PRESET_PURCHASE_CONFIRM_REQUIRED", "HEAVY_WRITE_ANOTHER_RUNNING", "HELD_RELEASE_DAILY_LIMIT",
+                # 1.4.16 lot A
+                "HEAVY_JOB_RUNNING", "FORBIDDEN_WINDOW", "LOW_FREE_RAM", "LOW_FREE_COMMIT", "OPS_LOCK_PRESENT",
+                "CONFIRM_REQUIRED_1416"):
         return "CONFIG"
     if code in ("INTERNAL_ERROR",):
         return "INTERNAL"
