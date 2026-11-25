@@ -56,6 +56,10 @@ REPORT_STATUS = {"DONE": "SUCCEEDED", "SKIPPED": "SKIPPED", "FAILED": "FAILED"}
 # 1.4.8: SPIKE_LINES result -> job status; its handler never raises and writes its own WARNING alert (a failure is a
 # FAILED row, never retried, no ERROR alert: D-1 / refresh / export go on)
 SPIKE_STATUS = REPORT_STATUS
+# 1.4.16: the manual runs of the weekly / catch-up training and of SPIKE_LINES (api/background.submit, key
+# <type>:MANUAL:<hex>, max_attempts 1) never wait for a retry: the schedule would start the retry later at any hour,
+# without the checks of the run buttons (production windows, memory, operations lock). Other manual jobs are unchanged.
+MANUAL_NO_RETRY_TYPES = ("CANDIDATE_TRAIN", "SPIKE_LINES")
 # jobs whose handler takes the cancel callable
 CANCELLABLE = ("TRAIN_PUBLISH", "FORECAST_EXTEND", "FORECAST_REFRESH", "CANDIDATE_TRAIN")
 _STATUS_STAGE = {"RUNNING": "STARTED", "SUCCEEDED": "DONE", "FAILED": "FAILED", "SKIPPED": "SKIPPED",
@@ -126,6 +130,12 @@ def _handlers():
     return {"D0_SYNC": d0, "D1_SYNC": d1, "TRAIN_PUBLISH": train, "FORECAST_EXTEND": extend,
             "EOD_FORECAST_SNAPSHOT": eod, "ACTUAL_CLOSE": close, "FORECAST_REFRESH": refresh, "ACCURACY_REPORT": report,
             "CANDIDATE_TRAIN": candidate_train, "FORECAST_EXPORT": export, "SPIKE_LINES": spike}
+
+
+def is_manual_heavy_key(job_type: str, key: str | None) -> bool:
+    """1.4.16: a manual CANDIDATE_TRAIN / SPIKE_LINES run (key with :MANUAL:) - ends FAILED / SKIPPED instead of
+    RETRY_WAIT in the runner, and the scheduler never re-runs it (also a row left waiting by an older version)."""
+    return job_type in MANUAL_NO_RETRY_TYPES and ":MANUAL:" in (key or "")
 
 
 def _trigger_of(job_id: str) -> str:
@@ -372,7 +382,13 @@ def execute(job_type: str, key: str, trigger: str = "MANUAL", scheduled_for: str
     busy = _busy_reason(job_type, heavy)
     lock = f"job:{job_type}"
     limit = job_timeout(job_type, sched)
+    manual_once = is_manual_heavy_key(job_type, key)
     if busy or not acquire_lock(lock, limit + 120):
+        if manual_once:     # 1.4.16: not started and not left waiting (the button is pressed again later)
+            if row["status"] in ("PENDING", "RETRY_WAIT"):
+                _update(row["id"], status="SKIPPED", finished_at=now_iso(), reason_code="LOCKED", error=busy,
+                        next_attempt_at=None)
+            return {**_row(row["id"]), "note": "LOCKED", **({"busy": busy} if busy else {})}
         if row["status"] == "PENDING":
             _update(row["id"], status="RETRY_WAIT", reason_code="LOCKED", error=busy,
                     next_attempt_at=(now_utc() + timedelta(seconds=60)).isoformat())
@@ -460,6 +476,10 @@ def execute(job_type: str, key: str, trigger: str = "MANUAL", scheduled_for: str
         if isinstance(err, NotApplicable):
             _update(row["id"], status="SKIPPED", finished_at=now_iso(), reason_code="NOT_APPLICABLE_FOR_SOURCE",
                     error=str(err)[:500], result_json=_result_json(params, None, res_info))
+            return _row(row["id"])
+        if isinstance(err, Wait) and manual_once:      # 1.4.16: a manual training / SPIKE_LINES run never waits
+            _update(row["id"], status="SKIPPED", finished_at=now_iso(), reason_code=err.code, error=str(err)[:500],
+                    next_attempt_at=None, result_json=_result_json(params, None, res_info))
             return _row(row["id"])
         if isinstance(err, Wait):
             _update(row["id"], status="RETRY_WAIT", reason_code=err.code, attempt=row["attempt"],
@@ -554,7 +574,10 @@ def _fail(row: dict, attempt: int, sched, code: str, detail: str, retry: bool = 
             db.alert(c, "WARNING", "SPIKE_LINES_FAILED", {"job_id": row["id"], "cause": code}, "job", row["id"])
         log.warning("job failed", extra={"ctx": {"job_id": row["id"], "code": code}})
         return _row(row["id"])
-    if retry and attempt < sched.max_attempts:
+    max_attempts = sched.max_attempts
+    if is_manual_heavy_key(row["job_type"], row.get("idempotency_key")):
+        max_attempts = min(row["max_attempts"] or 1, max_attempts)     # 1.4.16: the row's own limit (manual: 1)
+    if retry and attempt < max_attempts:
         delay = min(sched.retry_base_seconds * (2 ** (attempt - 1)), sched.retry_max_seconds)
         _update(row["id"], status="RETRY_WAIT", reason_code=code, error=detail[:2000],
                 next_attempt_at=(now_utc() + timedelta(seconds=delay)).isoformat(), **extra)

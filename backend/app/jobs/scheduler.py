@@ -253,11 +253,14 @@ def plan(now: datetime, sched, active_source: str, last_heartbeat: datetime | No
             actions.append({"action": "close", "job_type": "FORECAST_REFRESH", "key": k, "trigger": "SCHEDULE",
                             "scheduled_for": None, "reason": "REFRESH_DEADLINE_PASSED"})
 
-    # ---- retries that are due (a flow switched OFF is not retried; manual jobs are never retried)
+    # ---- retries that are due (a flow switched OFF is not retried; 1.4.16: MANUAL jobs of CANDIDATE_TRAIN / SPIKE_LINES
+    # are never retried; other manual jobs keep the old behaviour)
     refresh_first = sched.refresh_enabled and _refresh_under_way(now, sched, conn, existing, inflight, refresh_now)
     for k, r in existing.items():
         if r["status"] == "RETRY_WAIT" and (not r["next_attempt_at"] or parse_iso(r["next_attempt_at"]) <= now_utc()):
             jt = k.split(":", 1)[0]
+            if runner.is_manual_heavy_key(jt, k):
+                continue    # 1.4.16: the run buttons' checks (windows, memory, lock) are not repeated by a retry
             if jt == "FORECAST_REFRESH" and not _refresh_retry_allowed(k, r.get("created_at"), now, sched):
                 continue    # 1.3.1: only today's attempts, never after refresh_deadline (closed above)
             if jt == "TRAIN_PUBLISH" and refresh_first:
