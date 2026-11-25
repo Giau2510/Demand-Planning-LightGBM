@@ -66,6 +66,7 @@ export default function TrainWeekCard() {
     <Card icon="model" title={t("tw.title")} actions={<button onClick={() => void weekly.reload()} disabled={weekly.loading} data-testid="tw-reload"><Icon name="refresh" />{t("tw.reload")}</button>}>
       <div className="stack">
         <p className="small muted">{t("tw.intro")}</p>
+        <p className="small muted" data-testid="tw-today-rule">{t("tw.today_rule")}</p>
         <div className="alert warn small" data-testid="tw-no-login">{t("tw.no_login")}</div>
         {/* FIX1 Q3: a training never changes the published / purchase numbers; the Refresh that does is the user's decision */}
         <div className="alert warn" data-testid="tw-no-number-change"><b>{t("tw.no_number_change")}</b></div>

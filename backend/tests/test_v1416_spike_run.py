@@ -298,6 +298,38 @@ def test_finished_jobs_of_today_and_a_row_of_yesterday_do_not_count_as_busy(read
     assert _check(_preview(ready), "BUSY_TODAY")["ok"] is True
 
 
+@pytest.mark.parametrize("job_type", ["FORECAST_REFRESH", "CANDIDATE_TRAIN"])
+def test_a_ghost_row_of_today_does_not_count_as_busy(ready, job_type):
+    """FIX3 (G2): a row of today that no thread runs and whose last mark is older than the heavy guard's limit (a
+    stopped app) is ignored as by heavy_guard (stale_ignored) - it never blocks the button until midnight."""
+    _at(23, 30)
+    early = "2026-11-24T17:05:00+00:00"                            # 00:05 Vietnam time today: far older than the limit
+    gid = _job(job_type, "RUNNING", f"{job_type}:{DAY}:ghost", created=early, started=early)
+    with db.read() as c:
+        _blocking, stale = hg.active_jobs(c, (job_type,))
+    assert gid in {j["id"] for j in stale}                         # the heavy guard's own verdict: a ghost
+    c = _check(_preview(ready), "BUSY_TODAY")
+    assert c["ok"] is True and c["reason"] is None
+    # a fresh row of today next to it still blocks (only the ghost is left out)
+    jid = _job(job_type, "RUNNING", f"{job_type}:{DAY}:live", started=timeutil.now_iso())
+    c = _check(_preview(ready), "BUSY_TODAY")
+    assert c["ok"] is False and [j["id"] for j in c["params"]["jobs"]] == [jid]
+
+
+def test_a_ghost_spike_row_of_today_is_not_busy_but_still_refused_as_a_ghost(ready, monkeypatch):
+    """FIX3 (G2): a ghost SPIKE_LINES row of today is not SPIKE_RUN_BUSY_TODAY; the run is refused with
+    HEAVY_JOB_GHOST_ROW (submit returns it), never a second job."""
+    from app.api import background as bg
+    _at(23, 30)
+    early = "2026-11-24T17:05:00+00:00"
+    gid = _job("SPIKE_LINES", "RUNNING", f"SPIKE_LINES:{DAY}:ghost", created=early, started=early)
+    assert _check(_preview(ready), "BUSY_TODAY")["ok"] is True
+    monkeypatch.setattr(bg, "submit", lambda *a, **k: {"id": gid, "job_type": "SPIKE_LINES", "status": "RUNNING",
+                                                       "already_active": True})
+    r = _run(ready)
+    assert r.status_code == 409 and r.json()["code"] == "HEAVY_JOB_GHOST_ROW" and gid in r.json()["detail"]
+
+
 def test_the_effects_say_a_full_run_repairs_partly_written_flags(ready):
     e = next(x for x in _preview(ready)["effects"] if x["code"] == "SPIKE_RUN_EFFECT_PARTIAL_FIX")
     assert "tự sửa cờ ghi dở" in e["vi"] and "vài ngày gần nhất" in e["vi"] and "repairs" in e["en"]

@@ -53,6 +53,13 @@ describe("1.4.16 SPIKE_LINES run card", () => {
     expect(DICT["srun.title"][0]).toContain("SPIKE_LINES");
   });
 
+  it("FIX3: the DATE label says today only (the backend refuses any other day), never '30 days'", () => {
+    expect(DICT["srun.check.DATE"][0]).toContain("HÔM NAY");
+    expect(DICT["srun.check.DATE"][1]).toContain("TODAY");
+    expect(DICT["srun.check.DATE"].join(" ")).not.toMatch(/30/);
+    expect(DICT["srun.check.BUSY_TODAY"][0]).toContain("hôm nay");
+  });
+
   it("shows the fixed lines and sends nothing until Preview is pressed", () => {
     const calls = backend();
     render(wrap(<SpikeRunCard />));
@@ -118,6 +125,7 @@ describe("1.4.16 SPIKE_LINES run card", () => {
     type("srun-reason", REASON);
     await click("srun-run");
     expect(screen.getByTestId("srun-already").textContent).toContain("Không tạo việc mới");
+    expect(screen.getByTestId("srun-already").textContent).toContain("ngày trước");      // FIX3 G3: today's job is refused
   });
 
   it("no full run yet: the reason names --initial, the confirmation never opens", async () => {

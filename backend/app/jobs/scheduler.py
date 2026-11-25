@@ -257,10 +257,15 @@ def plan(now: datetime, sched, active_source: str, last_heartbeat: datetime | No
     # are never retried; other manual jobs keep the old behaviour)
     refresh_first = sched.refresh_enabled and _refresh_under_way(now, sched, conn, existing, inflight, refresh_now)
     for k, r in existing.items():
+        if r["status"] == "RETRY_WAIT" and runner.is_manual_heavy_key(k.split(":", 1)[0], k):
+            # 1.4.16: the run buttons' checks (windows, memory, lock) are not repeated by a retry; a row left waiting
+            # (app stopped before it started, or an older version) is closed SKIPPED at once, never left RETRY_WAIT
+            # (it would count as busy for SPIKE_LINES planning and the run buttons)
+            actions.append({"action": "close", "job_type": k.split(":", 1)[0], "key": k, "trigger": "MANUAL",
+                            "scheduled_for": None, "reason": runner.MANUAL_NOT_RETRIED})
+            continue
         if r["status"] == "RETRY_WAIT" and (not r["next_attempt_at"] or parse_iso(r["next_attempt_at"]) <= now_utc()):
             jt = k.split(":", 1)[0]
-            if runner.is_manual_heavy_key(jt, k):
-                continue    # 1.4.16: the run buttons' checks (windows, memory, lock) are not repeated by a retry
             if jt == "FORECAST_REFRESH" and not _refresh_retry_allowed(k, r.get("created_at"), now, sched):
                 continue    # 1.3.1: only today's attempts, never after refresh_deadline (closed above)
             if jt == "TRAIN_PUBLISH" and refresh_first:

@@ -168,6 +168,23 @@ def test_ops_lock_file_refuses(env):
     assert _code(hg.check_can_start, ("CANDIDATE_TRAIN",)).code == "OPS_LOCK_PRESENT"
 
 
+def test_the_card_lists_the_lock_files_by_name_never_by_path(env, client):
+    """FIX3 (S2): GET /api/heavy-work names the lock files ({env, name}); no value carries a path."""
+    (env / "OPS_LOCK").write_text("{}", encoding="ascii")
+    (env / "HEAVY_LOCK").write_text("{}", encoding="ascii")
+    with db.read() as c:
+        present = hg.heavy_state(c)["locks"]["present"]
+    assert sorted(x["name"] for x in present) == ["HEAVY_LOCK", "OPS_LOCK"]
+    assert all(set(x) == {"env", "name"} for x in present)
+    api = client.get("/api/heavy-work").json()["locks"]
+    assert sorted(x["name"] for x in api["present"]) == ["HEAVY_LOCK", "OPS_LOCK"]
+    for x in api["present"]:
+        assert "path" not in x
+        for v in x.values():
+            assert v is None or ("\\" not in str(v) and "/" not in str(v)), x
+    assert str(env) not in str(api)
+
+
 def test_locks_not_checked_on_this_machine_do_not_block(env, monkeypatch):
     monkeypatch.setattr(hl, "_lock_files", lambda: [])
     hg.check_can_start(("CANDIDATE_TRAIN",))

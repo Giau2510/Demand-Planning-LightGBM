@@ -275,7 +275,9 @@ def _window_state(now: datetime | None = None) -> dict:
 
 
 def _locks_state() -> dict:
-    return {"ops_lock_checked": hl.ops_lock_checked(), "ops_lock_source": hl.ops_lock_source(), "present": hl.ops_locks()}
+    # FIX3: the lock files by name only ({env, name}), never their path
+    return {"ops_lock_checked": hl.ops_lock_checked(), "ops_lock_source": hl.ops_lock_source(),
+            "present": lock_names(hl.ops_locks())}
 
 
 def _enough(free, need) -> bool | None:

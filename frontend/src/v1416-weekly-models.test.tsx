@@ -142,12 +142,13 @@ describe("1.4.16 heavy work card", () => {
     backend({ heavy: { ...HEAVY, jobs: [], jobs_total: 0, window: { active: false, name: null, windows: ["23:45-00:15", "00:45-03:45"], now_vn: "10:00" },
       resources: { free_ram_mb: 8000, free_commit_mb: 20000, ram_ok: true, commit_ok: true },
       waiting: [{ job_type: "CANDIDATE_TRAIN", state: "NOT_APPLICABLE", wait_for: null, detail: "SEL2_PIPELINE_OFF", until: null, job: null }],
-      locks: { ops_lock_checked: true, ops_lock_source: "env", present: [{ env: "DF_RUN_DIR", path: "x" }] } } });
+      locks: { ops_lock_checked: true, ops_lock_source: "env", present: [{ env: "DF_RUN_DIR", name: "OPS_LOCK" }] } } });
     await mount(<HeavyWorkCard />);
     expect((await screen.findByTestId("hv-no-jobs")).textContent).toContain("Không có việc nặng");
     expect(screen.getByTestId("hv-window").textContent).toContain("Giờ Việt Nam hiện tại: 10:00");
     expect(screen.getByTestId("hv-wait-CANDIDATE_TRAIN").textContent).toContain("quy trình SEL2 đang tắt");
     expect(screen.getByTestId("hv-locks").textContent).toContain("DF_RUN_DIR");
+    expect(screen.getByTestId("hv-locks").textContent).toContain("OPS_LOCK");     // FIX3: the file name, never a path
     expect(screen.queryByTestId("hv-lock-unchecked")).toBeNull();
     expect(screen.queryByTestId("hv-mem-unknown")).toBeNull();
   });

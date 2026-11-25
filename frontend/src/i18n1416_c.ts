@@ -19,7 +19,8 @@ export const DICT_1416_C: Record<string, [string, string]> = {
   "srun.ok": ["Đạt", "Pass"],
   "srun.blocked": ["Chặn", "Blocks"],
   "srun.unchecked": ["Chưa kiểm", "Not checked"],
-  "srun.check.DATE": ["Ngày hợp lệ (không ở tương lai, không cũ hơn 30 ngày)", "Valid day (not in the future, not older than 30 days)"],
+  "srun.check.DATE": ["Ngày chạy là HÔM NAY (giờ Việt Nam; ngày sau hay ngày trước đều bị từ chối)", "The run day is TODAY (Vietnam time; a later or an earlier day is refused)"],
+  "srun.check.BUSY_TODAY": ["Không có việc đánh dấu / làm mới dự báo / học mô hình nào của hôm nay đang chạy hoặc chờ", "No spike-flag / forecast refresh / training job of today running or waiting"],
   "srun.check.SEL2_ENABLED": ["Luồng SEL2 bật", "SEL2 pipeline on"],
   "srun.check.SOURCE": ["Nguồn dữ liệu BIGQUERY", "BIGQUERY data source"],
   "srun.check.CUSTOMER_COLUMN": ["Đã cấu hình cột mã khách hàng", "Customer id column set"],
@@ -47,5 +48,5 @@ export const DICT_1416_C: Record<string, [string, string]> = {
   "srun.done_job": ["Mã việc: {j}", "Job id: {j}"],
   "srun.done_hint": ["Theo dõi tiến độ ở thẻ \"Việc nặng\".", "Follow its progress on the \"Heavy work\" card."],
   "srun.done_refresh": ["Sau khi xong, bấm \"Làm mới\" dự báo nếu muốn số dự báo dùng cờ mới.", "When it is done, press \"Refresh\" for the forecast to use the new flags."],
-  "srun.already": ["Không tạo việc mới: đang có một việc đánh dấu chạy hoặc chờ.", "No new job: a spike-flag step is already running or queued."],
+  "srun.already": ["Không tạo việc mới: một việc đánh dấu tạo từ ngày trước vẫn đang chạy hoặc chờ (việc của hôm nay đang chạy thì nút bị chặn ở điều kiện \"việc của hôm nay\").", "No new job: a spike-flag step created on an earlier day is still running or queued (a job of today under way blocks the button at the \"job of today\" condition)."],
 };

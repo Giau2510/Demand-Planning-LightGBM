@@ -16,7 +16,7 @@ interface HeavyResponse {
   today: string; jobs: Job[]; jobs_total: number; stale_ignored_total: number; waiting: Waiting[];
   resources: { free_ram_mb: number | null; free_commit_mb: number | null; ram_ok: boolean | null; commit_ok: boolean | null };
   window: { active: boolean; name: string | null; windows: string[]; now_vn: string };
-  locks: { ops_lock_checked: boolean; ops_lock_source?: string | null; present: { env: string; path: string }[] };
+  locks: { ops_lock_checked: boolean; ops_lock_source?: string | null; present: { env: string; name: string | null }[] };
   thresholds: { min_free_ram_mb: number; min_free_commit_mb: number };
   banner: { no_login_warning: boolean };
 }
@@ -97,7 +97,7 @@ export default function HeavyWorkCard() {
 
             {!d.locks.ops_lock_checked && <div className="alert info small" data-testid="hv-lock-unchecked">{t("hv.lock_unchecked")}</div>}
             {d.locks.ops_lock_checked && d.locks.present.length === 0 && <div className="small muted" data-testid="hv-lock-ok">{t("hv.lock_ok")}</div>}
-            {d.locks.present.length > 0 && <div className="alert warn small" data-testid="hv-locks">{t("hv.lock_present").replace("{names}", d.locks.present.map((x) => x.env).join(", "))}</div>}
+            {d.locks.present.length > 0 && <div className="alert warn small" data-testid="hv-locks">{t("hv.lock_present").replace("{names}", d.locks.present.map((x) => (x.name ? `${x.env} (${x.name})` : x.env)).join(", "))}</div>}
           </>
         )}
       </div>

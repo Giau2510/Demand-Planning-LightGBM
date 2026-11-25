@@ -10,8 +10,9 @@ POST /api/spike-lines/run/preview  {date?, with_bq_estimate?}   read only: never
 POST /api/spike-lines/run          {date, confirm, reason}   WRITE: the typed text (heavy_guard.check_confirmation,
     CHAY-SPIKE-<today>), every check of the preview again (the screen is not trusted) and ONE job through
     background.submit("SPIKE_LINES", {"business_date": date}), both inside heavy_guard.start_lock() (two presses at the
-    same moment never both pass); a SPIKE_LINES job already under way is returned as it is (already_active, no second
-    job); a ghost row (no thread runs it) is refused with HEAVY_JOB_GHOST_ROW. One audit row SPIKE_RUN
+    same moment never both pass); a SPIKE_LINES job of TODAY under way is refused 409 SPIKE_RUN_BUSY_TODAY (check
+    BUSY_TODAY); only a row created on an EARLIER day and still under way is returned as it is (already_active, no
+    second job); a ghost row (no thread runs it) is refused with HEAVY_JOB_GHOST_ROW. One audit row SPIKE_RUN
     (heavy_guard.note_event; a failure to write it after the job started is answered with audit_logged false, never 500).
 
 Checks (read from the code of spike_lines.py / jobs/scheduler.py, not guessed):
@@ -187,12 +188,16 @@ def _flags_computed_for(c, sk: str):
 
 
 def _busy_today(c) -> list[dict]:
-    """SPIKE_LINES / FORECAST_REFRESH / CANDIDATE_TRAIN rows created today (Vietnam day) and still under way."""
+    """SPIKE_LINES / FORECAST_REFRESH / CANDIDATE_TRAIN rows created today (Vietnam day) and still under way. FIX3: a
+    ghost row (no thread runs it, last mark too old: heavy_guard.active_jobs stale_ignored, the same rule as the heavy
+    guard) does not count, so it never blocks the button until midnight; it stays listed on the heavy-work card."""
+    _blocking, stale = heavy_guard.active_jobs(c, BUSY_TYPES)
+    ghosts = {j["id"] for j in stale}
     rows = db.rows(c, f"SELECT id, job_type, status FROM job_runs WHERE job_type IN ({','.join('?' * len(BUSY_TYPES))}) "
                       f"AND status IN ({','.join('?' * len(ACTIVE_STATUSES))}) AND created_at>=? "
-                      "ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                   (*BUSY_TYPES, *ACTIVE_STATUSES, _vn_day_start_utc(now_vn()), MAX_LISTED))
-    return [{k: r[k] for k in ("id", "job_type", "status")} for r in rows]
+                      "ORDER BY created_at DESC, rowid DESC",
+                   (*BUSY_TYPES, *ACTIVE_STATUSES, _vn_day_start_utc(now_vn())))
+    return [{k: r[k] for k in ("id", "job_type", "status")} for r in rows if r["id"] not in ghosts][:MAX_LISTED]
 
 
 def _need_commit_mb() -> float:
@@ -322,7 +327,8 @@ def _job_out(row: dict) -> dict:
 
 @router.post("/spike-lines/run", status_code=202)
 def run(body: RunBody):
-    """WRITE: starts one SPIKE_LINES job for the day (or returns the one already under way)."""
+    """WRITE: starts one SPIKE_LINES job for the day; a job of today under way is refused (SPIKE_RUN_BUSY_TODAY), one
+    created on an earlier day and still under way is returned as it is (already_active)."""
     d = _day(body.date)
     reason = heavy_guard.check_confirmation(CONFIRM_NAME, body.confirm, body.reason)[:REASON_MAX]
     with heavy_guard.start_lock():                  # the last checks and the submit: one button press at a time

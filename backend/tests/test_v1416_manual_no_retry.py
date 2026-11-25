@@ -99,7 +99,8 @@ def test_manual_training_with_a_retryable_error_ends_failed_not_waiting(env, exc
     assert r["status"] == "FAILED" and r["reason_code"] == exc.code
     assert r["next_attempt_at"] is None and r["finished_at"] and r["attempt"] == 1
     assert env["calls"] == ["CANDIDATE_TRAIN"]
-    assert _alert("RETRIES_EXHAUSTED")
+    # FIX3 (G1): one attempt only - the ERROR alert is named by its cause, not RETRIES_EXHAUSTED
+    assert _alert(exc.code) and not _alert("RETRIES_EXHAUSTED")
     assert r["idempotency_key"] not in _retry_runs([{"next_attempt_at": timeutil.now_iso()}])
 
 
@@ -202,7 +203,12 @@ def test_the_scheduler_never_reruns_a_waiting_manual_training_or_spike_run():
     runs = {a["key"] for a in acts if a["action"] == "run" and a["trigger"] == "RETRY"}
     assert runs >= {k for k, rerun in keys.items() if rerun}
     assert not runs & {k for k, rerun in keys.items() if not rerun}
-    assert not any(a["key"] in ("CANDIDATE_TRAIN:MANUAL:x", "SPIKE_LINES:MANUAL:x") for a in acts)
+    # FIX3: the only action for a waiting manual row is its closing (SKIPPED MANUAL_RUN_NOT_RETRIED), never a run
+    manual = [a for a in acts if a["key"] in ("CANDIDATE_TRAIN:MANUAL:x", "SPIKE_LINES:MANUAL:x")]
+    assert sorted(a["key"] for a in manual) == ["CANDIDATE_TRAIN:MANUAL:x", "SPIKE_LINES:MANUAL:x"]
+    assert all(a["action"] == "close" and a["reason"] == runner.MANUAL_NOT_RETRIED for a in manual)
+    assert not any(a["action"] == "close" for a in acts if a["key"] not in ("CANDIDATE_TRAIN:MANUAL:x",
+                                                                          "SPIKE_LINES:MANUAL:x"))
 
 
 # ---------------------------------------------------------------- (f) regression: other jobs keep retrying
@@ -240,3 +246,93 @@ def test_a_scheduled_spike_run_meeting_the_lock_still_waits_and_is_rerun(env):
     r = _row(key)
     assert r["status"] == "RETRY_WAIT" and r["reason_code"] == "LOCKED" and r["next_attempt_at"]
     assert key in _retry_runs([r])
+
+
+# ---------------------------------------------------------------- FIX3: rows are closed, never left RETRY_WAIT
+def _insert(key, status, attempt, max_attempts, next_attempt_at=None):
+    with db.tx() as c:
+        c.execute("INSERT INTO job_runs(id, job_type, idempotency_key, trigger, status, attempt, max_attempts, "
+                  "created_at, next_attempt_at, reason_code) VALUES (?,?,?,?,?,?,?,?,?, 'LOCKED')",
+                  (f"JOB-FIX3-{key}", key.split(":", 1)[0], key, "MANUAL" if ":MANUAL:" in key else "SCHEDULE",
+                   status, attempt, max_attempts, timeutil.now_iso(), next_attempt_at))
+
+
+def test_recover_interrupted_fails_a_pending_manual_training_or_spike_run_never_retry_wait(env):
+    manual = ["CANDIDATE_TRAIN:MANUAL:p1", "SPIKE_LINES:MANUAL:p1"]
+    others = ["CANDIDATE_TRAIN:2026-11-23", "SPIKE_LINES:2026-11-25", "D1_SYNC:MANUAL:p1"]     # regression
+    for k in manual:
+        _insert(k, "PENDING", 0, 1)                         # the app stopped before the run started
+    for k in others:
+        _insert(k, "PENDING", 0, 1 if ":MANUAL:" in k else 3)
+    assert runner.recover_interrupted() == 5
+    for k in manual:
+        r = _row(k)
+        assert (r["status"], r["reason_code"], r["stage"]) == ("FAILED", "INTERRUPTED", "INTERRUPTED"), k
+        assert r["finished_at"] and r["next_attempt_at"] is None, k
+    for k in others:                                        # unchanged: they wait for their retry
+        r = _row(k)
+        assert (r["status"], r["reason_code"]) == ("RETRY_WAIT", "INTERRUPTED"), k
+        assert r["next_attempt_at"], k
+
+
+def test_a_running_manual_training_is_still_failed_by_recovery(env):
+    _insert("CANDIDATE_TRAIN:MANUAL:r1", "RUNNING", 1, 1)
+    runner.recover_interrupted()
+    assert _row("CANDIDATE_TRAIN:MANUAL:r1")["status"] == "FAILED"
+
+
+def _tick(monkeypatch, now):
+    """One scheduler tick; runner.execute is recorded, never run."""
+    from app.jobs import scheduler as sch
+    calls = []
+    monkeypatch.setattr(runner, "execute", lambda *a, **k: calls.append(a[1]) or {})
+    s = sch.Scheduler()
+    try:
+        s.tick(now, wait=True)
+    finally:
+        s.stop()
+    return calls
+
+
+def _spike_after_planned(monkeypatch, now):
+    """SPIKE_LINES:<today> planned by _plan_spike_lines_after (spike cleaning OFF), D-1 and today's run assumed done."""
+    from app.jobs import scheduler as sch
+    monkeypatch.setattr(sch, "_d1_ok", lambda *a: True)
+    monkeypatch.setattr(sel2_jobs, "published_run", lambda conn, d: {"run_id": "RUN-X"})
+    acts: list = []
+    with db.read() as c:
+        existing = {r["idempotency_key"]: r for r in db.rows(
+            c, "SELECT idempotency_key, status, next_attempt_at, created_at FROM job_runs")}
+        sch._plan_spike_lines_after(now, PLAN_SCHED, c, existing, "D1_SYNC:x", acts)
+    return [a for a in acts if a["action"] == "run" and a["job_type"] == "SPIKE_LINES"]
+
+
+def test_one_tick_closes_waiting_manual_rows_and_spike_planning_no_longer_waits_for_them(monkeypatch):
+    past = (timeutil.now_utc() - timedelta(minutes=5)).isoformat()
+    future = (timeutil.now_utc() + timedelta(hours=2)).isoformat()      # an older version's retry, not due yet
+    _insert("CANDIDATE_TRAIN:MANUAL:w1", "RETRY_WAIT", 0, 1, past)        # left by recover_interrupted (old code)
+    _insert("CANDIDATE_TRAIN:MANUAL:w2", "RETRY_WAIT", 1, 1, future)
+    _insert("SPIKE_LINES:MANUAL:w1", "RETRY_WAIT", 1, 1, past)
+    now = datetime.now(VN_TZ)
+    assert _spike_after_planned(monkeypatch, now) == []                   # before: counted as a training under way
+    calls = _tick(monkeypatch, now)
+    for k in ("CANDIDATE_TRAIN:MANUAL:w1", "CANDIDATE_TRAIN:MANUAL:w2", "SPIKE_LINES:MANUAL:w1"):
+        r = _row(k)
+        assert (r["status"], r["reason_code"]) == ("SKIPPED", runner.MANUAL_NOT_RETRIED), k
+        assert r["next_attempt_at"] is None and r["finished_at"], k
+        assert k not in calls, k
+    planned = _spike_after_planned(monkeypatch, now)
+    assert [a["key"] for a in planned] == [f"SPIKE_LINES:{now.date().isoformat()}"]
+
+
+def test_one_tick_leaves_scheduled_and_other_manual_waiting_rows_as_before(monkeypatch):
+    past = (timeutil.now_utc() - timedelta(minutes=5)).isoformat()
+    keys = ["CANDIDATE_TRAIN:2026-11-23", "SPIKE_LINES:2026-11-01", "D1_SYNC:MANUAL:w1"]
+    for k in keys:
+        _insert(k, "RETRY_WAIT", 1, 1 if ":MANUAL:" in k else 4, past)
+    now = datetime.now(VN_TZ)
+    _tick(monkeypatch, now)
+    for k in keys:                                  # never closed (execute is recorded only: still waiting)
+        r = _row(k)
+        assert (r["status"], r["reason_code"]) == ("RETRY_WAIT", "LOCKED"), k
+    assert _spike_after_planned(monkeypatch, now) == []      # a scheduled training waiting still goes first

@@ -60,6 +60,8 @@ SPIKE_STATUS = REPORT_STATUS
 # <type>:MANUAL:<hex>, max_attempts 1) never wait for a retry: the schedule would start the retry later at any hour,
 # without the checks of the run buttons (production windows, memory, operations lock). Other manual jobs are unchanged.
 MANUAL_NO_RETRY_TYPES = ("CANDIDATE_TRAIN", "SPIKE_LINES")
+# 1.4.16 FIX3: reason of such a manual row found waiting (RETRY_WAIT) by the scheduler - closed SKIPPED, never run
+MANUAL_NOT_RETRIED = "MANUAL_RUN_NOT_RETRIED"
 # jobs whose handler takes the cancel callable
 CANCELLABLE = ("TRAIN_PUBLISH", "FORECAST_EXTEND", "FORECAST_REFRESH", "CANDIDATE_TRAIN")
 _STATUS_STAGE = {"RUNNING": "STARTED", "SUCCEEDED": "DONE", "FAILED": "FAILED", "SKIPPED": "SKIPPED",
@@ -575,7 +577,8 @@ def _fail(row: dict, attempt: int, sched, code: str, detail: str, retry: bool = 
         log.warning("job failed", extra={"ctx": {"job_id": row["id"], "code": code}})
         return _row(row["id"])
     max_attempts = sched.max_attempts
-    if is_manual_heavy_key(row["job_type"], row.get("idempotency_key")):
+    manual_once = is_manual_heavy_key(row["job_type"], row.get("idempotency_key"))
+    if manual_once:
         max_attempts = min(row["max_attempts"] or 1, max_attempts)     # 1.4.16: the row's own limit (manual: 1)
     if retry and attempt < max_attempts:
         delay = min(sched.retry_base_seconds * (2 ** (attempt - 1)), sched.retry_max_seconds)
@@ -586,7 +589,8 @@ def _fail(row: dict, attempt: int, sched, code: str, detail: str, retry: bool = 
         _update(row["id"], status="FAILED", reason_code=code, error=detail[:2000], finished_at=now_iso(),
                 next_attempt_at=None, **extra)
         with db.tx() as c:
-            db.alert(c, "ERROR", "RETRIES_EXHAUSTED" if retry else code,
+            # 1.4.16 FIX3: a manual training (one attempt) is named by its cause, not RETRIES_EXHAUSTED
+            db.alert(c, "ERROR", "RETRIES_EXHAUSTED" if retry and not manual_once else code,
                      {"job_id": row["id"], "job_type": row["job_type"], "cause": code}, "job", row["id"])
         log.error("job failed", extra={"ctx": {"job_id": row["id"], "code": code}})
     return _row(row["id"])
@@ -608,7 +612,9 @@ def recover_interrupted() -> int:
             hist = json.loads(r.get("stage_history_json") or "[]")
             hist.append({"stage": "INTERRUPTED", "at": now_iso(), "message": f"was {r.get('stage') or r['status']}"})
             limit = min(r["max_attempts"] or 1, sched.max_attempts)   # manual jobs (max 1) are never re-run
-            if r["attempt"] < limit:
+            # 1.4.16 FIX3: a manual training / SPIKE_LINES run never waits for a retry, also one still PENDING
+            # (attempt 0) when the app stopped: FAILED INTERRUPTED (the button is pressed again later)
+            if r["attempt"] < limit and not is_manual_heavy_key(r["job_type"], r.get("idempotency_key")):
                 c.execute("UPDATE job_runs SET status='RETRY_WAIT', reason_code='INTERRUPTED', next_attempt_at=?, "
                           "stage='INTERRUPTED', stage_updated_at=?, stage_history_json=? WHERE id=?",
                           (now_iso(), now_iso(), json.dumps(hist), r["id"]))

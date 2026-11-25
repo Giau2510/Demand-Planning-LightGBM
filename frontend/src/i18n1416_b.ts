@@ -3,6 +3,8 @@ export const DICT_1416_B: Record<string, [string, string]> = {
   "tw.title": ["Học bù / học tuần mô hình", "Catch-up / weekly model training"],
   "tw.intro": ["Học 3 mô hình LightGBM của một mốc tuần bị lỡ (ví dụ thứ Hai lịch không học được). Xem trước không ghi gì; chạy học là một việc nặng chạy nền qua bộ chạy của ứng dụng. Học KHÔNG đổi số dự báo đã công bố.",
     "Train the 3 LightGBM models of a missed weekly origin (e.g. a Monday the schedule could not train). The preview writes nothing; the run is a heavy job in the background through the app's job runner. Training does NOT change published forecasts."],
+  "tw.today_rule": ["Mốc = HÔM NAY: lịch tự học mốc này, nên nút chỉ mở khi cùng lúc dòng học tuần của hôm nay đã FAILED, bước dòng đơn SO (SPIKE_LINES) hôm nay đã kết thúc và đã có Excel hôm nay. Khi lịch học (train_enabled) tắt hoặc làm sạch đột biến (spike_cleaning) tắt, nút thường bị chặn với mốc hôm nay: hãy chọn mốc thứ Hai trước đó hoặc để lịch chạy.",
+    "Origin = TODAY: the schedule trains this origin itself, so the button opens only when, at the same time, today's weekly training row has FAILED, today's SO-line step (SPIKE_LINES) has ended and today's Excel exists. With the training schedule (train_enabled) or spike cleaning (spike_cleaning) OFF the button is usually blocked for today's origin: choose an earlier Monday origin or let the schedule run."],
   "tw.reload": ["Tải lại", "Reload"],
   "tw.no_login": ["Ứng dụng không có đăng nhập: ai có link đều bấm được.", "The app has no login: anyone who has the link can press this button."],
   "tw.lock_unchecked": ["Khóa vận hành không được kiểm trên máy này — bạn tự kiểm.", "The operations lock is not checked on this machine — check it yourself."],

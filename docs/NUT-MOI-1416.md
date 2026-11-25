@@ -1,0 +1,242 @@
+# Các nút và thẻ mới của bản 1.4.16: chạy bù, điều chỉnh, theo dõi
+
+Tài liệu cho người dùng ứng dụng Demand Forecasting. Bản 1.4.16 đang chuẩn bị, CHƯA cài. Tại thời điểm viết (25/11/2026 tối):
+mã đã viết xong, test đã viết NHƯNG CHƯA CHẠY; kết quả thật sẽ ghi ở Phần 3 (không có số test nào trong tài liệu này).
+Nội dung dưới đây lấy từ chính mã đã viết (tệp route, giao diện, bảng thông báo lỗi), không phải từ thử nghiệm trên máy thật.
+Chỗ nào chưa đọc thấy trong mã thì ghi "chưa kiểm". Chưa có ảnh chụp màn hình: mọi chỗ ghi "ảnh: bổ sung ở Phần 3".
+
+## Kết luận trước
+
+* Bản này thêm 2 thẻ chỉ xem ("Việc nặng", "Mô hình học theo tuần") và 2 nút MỚI chạy việc nặng: **học bù / học tuần mô hình**
+  và **đánh dấu đơn đột biến (SPIKE_LINES)**, cả hai ở trang **Job & Scheduler** (`/jobs`). Thêm hộp xác nhận cho nút "Lưu"
+  ở trang **Kết nối BigQuery** (`/bigquery`), nhãn tiếng Việt cho các loại việc, và 14 cài đặt mới (mục 7).
+* Học xong KHÔNG đổi số đã phát hành. Muốn số mua hàng dùng mô hình mới, bạn phải bấm "Làm mới" ở trang Dự báo hằng ngày.
+* Không có nút hủy giữa chừng và không có nút hoàn tác cho hai nút mới.
+* Ứng dụng KHÔNG có đăng nhập: ai có đường dẫn đều bấm được. Chữ xác nhận chỉ chống bấm nhầm.
+
+## Ba cảnh báo cần đọc trước khi bấm (nổi bật)
+
+1. **SPIKE_LINES bị dừng giữa chừng có thể để cờ đột biến ghi dở, và hệ thống hiện KHÔNG báo điều đó.**
+   Quá giới hạn thời gian, tiến trình con bị dừng: việc ghi FAILED và có một cảnh báo `SPIKE_LINES_FAILED`, các khối 7 ngày đã
+   ghi xong được giữ, phần còn lại giữ cờ cũ, bảng lượng vượt (`demand_excess_daily`) không cập nhật. Nhưng không có dấu hiệu
+   nào nói "cờ đang ở trạng thái nửa mới nửa cũ". Lần làm mới sau dùng cờ đang lưu (cờ của lần chạy trước tối đa 7 ngày vẫn
+   dùng, cũ hơn thì không làm sạch). Ảnh hưởng thật của cờ ghi dở lên số dự báo: chưa kiểm (đúng như thông báo trong mã).
+   Nguồn: data-reviewer 25/11/2026; lời ghi trong `settings_registry.py` (khóa `spike_timeout_seconds`) và
+   `messages.py` (`SPIKE_RUN_EFFECT_TIMEOUT`, `SPIKE_RUN_EFFECT_PARTIAL_FIX`). Đề xuất sửa (báo khi cờ ghi dở) nằm ở danh sách
+   chờ chủ dự án quyết; chưa làm trong bản này.
+2. **Hai nút mới đổi mô hình / cờ, nên ảnh hưởng số mua hàng ở lần "Làm mới" sau.** Bản thân nút không đổi số đã công bố hay
+   file Excel đã xuất. Nhưng mô hình học bù thay thế mô hình tuần trước cho các ngày của mốc đó (và 7 ngày kế tiếp khi tuần
+   sau thiếu mô hình), cờ đột biến mới đổi số được làm sạch nếu `spike_cleaning` đang bật. Lần "Làm mới" kế tiếp (bạn tự bấm,
+   hoặc lịch tự chạy ở ngày hôm sau) sẽ dùng chúng.
+3. **Chưa quyết: hai nút này có cần công tắc cấu hình mặc định TẮT hay được miễn?** Quy tắc §16 (CLAUDE.md): tính năng đổi
+   dữ liệu học hoặc số dự báo phải có công tắc, mặc định tắt. Hai tệp route của hai nút không đọc công tắc nào; chúng
+   chỉ có các chốt ở mục 3. Quyết định tắt / miễn là của chủ dự án, CHƯA quyết.
+
+## 1. Chốt chung của hai nút chạy việc nặng
+
+Cùng khung với các nút ghi của bản 1.4.15 (xem [CAI-DAT-NANG-CAO.md](CAI-DAT-NANG-CAO.md) mục 1), cộng thêm:
+
+1. **Xem trước không ghi gì** (không tạo dòng việc, không ghi nhật ký). Chỉ khi mọi điều kiện chặn đạt mới hiện phần xác nhận.
+2. **Gõ chữ xác nhận của hôm nay** (ngày Việt Nam): học bù = `HOC-BU-<ngày>`, đánh dấu đột biến = `CHAY-SPIKE-<ngày>`; cộng
+   **lý do từ 10 ký tự** (nhật ký giữ tối đa 500 ký tự). Sai chữ / lý do ngắn: `CONFIRM_REQUIRED_1416`, kèm chữ đúng, chưa làm gì.
+3. **Máy chủ kiểm lại mọi điều kiện lúc bấm** (không tin màn hình), trong một khóa "mỗi lần một nút": hai lần bấm cùng lúc
+   không bao giờ cùng qua. Không lấy được khóa trong 5 giây: `HEAVY_JOB_RUNNING`.
+4. **Khóa vận hành** (`OPS_LOCK` / `HEAVY_LOCK`): có tệp khóa thì từ chối (`OPS_LOCK_PRESENT`). Trên máy KHÔNG đặt biến môi
+   trường `DF_OPS_LOCK` / `DF_HEAVY_LOCK` / `DF_RUN_DIR` và không có thư mục `run` suy ra từ thư mục dữ liệu, khóa KHÔNG được kiểm:
+   màn hình hiện dòng "Khóa vận hành không được kiểm trên máy này — bạn tự kiểm" (ví dụ chạy `scripts\ops\trang_thai.py`).
+   Nếu không có biến nhưng có thư mục `run` suy ra được thì vẫn kiểm (nguồn "derived").
+5. **Banner "Ứng dụng không có đăng nhập"** hiện ở mọi thẻ có nút ghi.
+6. **Mỗi lúc một việc nặng** (`HEAVY_JOB_RUNNING`): đang có việc nặng (học, làm mới dự báo, huấn luyện cũ, bổ sung khoảng dự
+   báo, SPIKE_LINES) chạy hoặc chờ chạy lại thì từ chối. Một dòng việc cũ còn ghi "đang chạy" mà không tiến trình nào chạy nó
+   (dòng ma, sau khi ứng dụng dừng) không chặn ở bước kiểm, nhưng nếu hệ thống trả về chính dòng đó thì từ chối
+   `HEAVY_JOB_GHOST_ROW` (khởi động lại ứng dụng để dọn dòng, rồi thử lại).
+7. **Chặn khung giờ vận hành 23:45–00:15 và 00:45–03:45** (giờ Việt Nam, giờ cuối không tính): `FORBIDDEN_WINDOW`.
+8. **Kiểm bộ nhớ**: RAM vật lý trống phải đạt `schedule.ops_min_free_ram_mb` (mặc định **3072** MB) và commit trống phải đạt
+   `schedule.ops_min_free_commit_mb` (mặc định **5120** MB): `LOW_FREE_RAM`, `LOW_FREE_COMMIT`. Riêng nút SPIKE_LINES, ngưỡng
+   commit là số lớn hơn giữa `ops_min_free_commit_mb` và `sel2_pipeline.min_commit_mb` (mặc định 3072). Số đo không đọc được
+   thì KHÔNG chặn, hiện "Không đo được (không chặn)": bạn tự xem bộ nhớ trước khi bấm. Gốc của hai mức mặc định: quy tắc chủ dự án
+   30/10/2026 (commit trống ≥ 5 GB, RAM trống ≥ 3 GB trước khi chạy việc nặng).
+9. **Bộ chạy còn kiểm riêng** sau khi bạn bấm (đo bộ nhớ theo các lần chạy trước của chính loại việc đó, nhân 1,25) và khóa
+   loại việc: việc không bắt đầu được thì kết thúc FAILED / SKIPPED, KHÔNG chờ chạy lại (sửa lỗi của bản này; lịch tự động
+   cũng không chạy lại việc tay). Bạn bấm lại sau. Đọc từ `runner.py`; chạy thật: chưa kiểm.
+10. **Nhật ký**: mỗi lần bấm ghi một dòng (`TRAIN_WEEK_RUN` hoặc `SPIKE_RUN`) vào nhật ký kiểm toán của ứng dụng. Nếu việc đã
+    chạy mà dòng nhật ký không ghi được, câu trả lời nói rõ "không ghi được dòng nhật ký" (việc vẫn chạy, không bấm lại).
+
+## 2. Hai thẻ chỉ xem (trang Job & Scheduler, `/jobs`)
+
+Thứ tự các thẻ trên trang: Việc nặng, Học bù / học tuần mô hình, Mô hình học theo tuần, Ước lượng SPIKE_LINES (có từ 1.4.15),
+Đánh dấu đơn đột biến. Ảnh: bổ sung ở Phần 3.
+
+### 2.1 Thẻ "Việc nặng"
+
+* **Để làm gì**: một chỗ xem "máy đang bận gì, việc hôm nay đang chờ gì, bộ nhớ có đủ không". Chỉ đọc, không tự tải lại: bấm
+  "Tải lại". (Dữ liệu: `GET /api/heavy-work`.)
+* **Gồm**: việc nặng đang chạy / chờ (loại, trạng thái, đã chạy bao lâu, bước, lý do, lần thử lại); các dòng việc cũ bị bỏ qua
+  vì không tiến trình nào chạy chúng; việc hôm nay đang chờ gì (học tuần / học bù và làm mới dự báo, theo đúng điều kiện của
+  lịch: chờ D-1, chờ SPIKE_LINES tới mốc chờ, chờ lượt học tuần, chờ Excel, quãng nghỉ giữa hai lần thử làm mới; hoặc "lịch
+  sẽ KHÔNG chạy lại hôm nay"); RAM vật lý trống và commit trống so với ngưỡng; khung giờ vận hành; trạng thái tệp khóa.
+* **Không làm gì**: không bắt đầu, không dừng, không lên lịch việc nào.
+
+### 2.2 Thẻ "Mô hình học theo tuần"
+
+* **Để làm gì**: trả lời "mốc học tuần này đã học đủ 3 mô hình LightGBM (MOC, V33_L112, V36_two_stage) chưa, và học bằng cách
+  nào". Mặc định 8 mốc gần nhất (`GET /api/training/weekly-models?weeks=8`, cho phép 1–26).
+* **Gồm**: mỗi mốc (thứ học tuần trong cài đặt `retrain_weekday`, mặc định thứ Hai): Đủ / Thiếu / Lỗi / Đang học; từng mô hình
+  với trạng thái, giờ xong, thời lượng, RAM đỉnh, số lần thử, dấu "có thể đã dừng giữa chừng" (dòng "đang học" quá lâu); nguồn:
+  Lịch tuần / Lịch học bù / Tay trên giao diện / Dòng lệnh / Không rõ; cột cuối: những ngày trong tuần của mốc mà bản dự báo đã
+  công bố mang cờ `MODEL_PREV_WEEK`, tức hôm đó mô hình của mốc CHƯA có nên dùng mô hình tuần trước (ngày đã chạy lại sau
+  khi học xong thì không tính).
+* **Chú ý**: một mô hình đã có lần học THÀNH CÔNG thì hiện "Xong" dù lần thử sau lỗi. Chưa có nguồn dữ liệu đang dùng /
+  SEL2 tắt: thẻ nói rõ (không có mốc để hiện).
+
+## 3. Nút "Học bù / học tuần mô hình" (trang Job & Scheduler, `/jobs`)
+
+* **Để làm gì**: học 3 mô hình LightGBM của một mốc tuần mà lịch bỏ lỡ (ví dụ thứ Hai máy ngủ hoặc việc lỗi). Chạy như một
+  việc nặng ở nền qua bộ chạy việc của ứng dụng: một dòng việc loại `CANDIDATE_TRAIN`, mã `CANDIDATE_TRAIN:MANUAL:<mã>`.
+* **Các bước bấm**:
+  1. Chọn mốc trong danh sách 8 mốc gần nhất (mặc định: mốc mới nhất chưa đủ). Bấm **Xem trước**.
+  2. Đọc bảng điều kiện (Đạt / Chặn / Không đo được / Thông tin), danh sách mô hình của mốc (đã xong sẽ bỏ qua, thiếu, lần
+     cuối lỗi), ước tính (trung vị thời gian học và RAM đỉnh của tối đa 6 lần học thành công gần nhất của từng mô hình thiếu, trên
+     máy này; chưa đo được thì ghi "chưa có số đo", không đoán; CHƯA gồm thời gian nạp dữ liệu), giới hạn thời gian của việc.
+  3. Đọc phần "Điều gì xảy ra / không xảy ra". Nếu "Đủ điều kiện", gõ `HOC-BU-<ngày>` và lý do, bấm **Chạy học**.
+  4. Theo dõi ở thẻ "Việc nặng" và bảng "Mô hình học theo tuần" (bấm Tải lại của chúng). Học xong: bấm "Làm mới" ở Dự báo hằng
+     ngày nếu muốn dùng mô hình mới (có đường dẫn sẵn trên thẻ).
+* **Điều kiện bị chặn và mã lỗi bạn sẽ thấy** (kèm câu tiếng Việt):
+
+| Mã | Khi nào |
+|---|---|
+| `TRAIN_WEEK_ORIGIN_INVALID` / `_WRONG_WEEKDAY` / `_IN_FUTURE` / `_TOO_OLD` | Ngày mốc sai dạng, không đúng thứ học tuần, ở tương lai, hoặc cũ hơn 8 mốc gần nhất |
+| `TRAIN_WEEK_SEL2_OFF`, `TRAIN_WEEK_SOURCE_NOT_BIGQUERY`, `TRAIN_WEEK_NO_ACTIVE_SCOPE` | SEL2 tắt; nguồn đang dùng không phải BIGQUERY; chưa có phạm vi dữ liệu đang dùng |
+| `TRAIN_WEEK_NOTHING_TO_DO` | Mốc đã học đủ cả 3 mô hình: không có gì để bù |
+| `TRAIN_WEEK_WAITS_FOR_D1` | Mốc là HÔM NAY và D-1 hôm nay chưa thành công |
+| `TRAIN_WEEK_TODAY_LEFT_TO_SCHEDULE` | Mốc là HÔM NAY: lịch tự học. Nút chỉ mở khi đồng thời lượt học tuần của lịch hôm nay đã LỖI, SPIKE_LINES hôm nay đã kết thúc và Excel hôm nay đã có |
+| `TRAIN_WEEK_WAITS_FOR_EXCEL` | Mốc trước hôm nay: chưa có Excel hôm nay và chưa tới `export_deadline` (lượt làm mới buổi sáng đi trước) |
+| `TRAIN_WEEK_WAITS_FOR_SPIKE` | Mốc trước hôm nay: hôm nay chưa có dự báo công bố và SPIKE_LINES hôm nay đang chạy / chờ chưa quá mốc chờ (`spike_wait_max_minutes`) |
+| `OPS_LOCK_PRESENT`, `HEAVY_JOB_RUNNING`, `FORBIDDEN_WINDOW`, `LOW_FREE_RAM`, `LOW_FREE_COMMIT`, `HEAVY_JOB_GHOST_ROW` | Chốt chung ở mục 1 |
+| `CONFIRM_REQUIRED_1416` | Sai chữ xác nhận hoặc lý do dưới 10 ký tự |
+| `TRAIN_WEEK_ALREADY_ACTIVE` | (không phải lỗi) đang có một lần học chờ / chạy: không tạo lần thứ hai, hiện mã việc và mốc của nó |
+
+* **Điều xảy ra**: một việc nền học các mô hình còn thiếu của mốc (mô hình ghi vào `models\sel2\<mã phạm vi>\<ngày mốc>`).
+  Mô hình đã học xong của mốc được BỎ QUA nên bấm lại là an toàn. Giới hạn thời gian của việc = `sel2_pipeline.train_timeout_seconds`
+  (kiểm kê ghi mặc định 10.800 giây) + `sel2_pipeline.job_margin_seconds` (120 giây); thẻ hiện số thật trên máy bạn.
+  Mô hình của mốc dùng cho 7 ngày từ ngày mốc, và thay cho 7 ngày sau đó khi tuần kế tiếp còn thiếu mô hình; xem trước cho biết
+  những ngày đó đã qua hết (học bù không đổi dự báo các ngày tới) hay còn tới.
+* **Điều KHÔNG xảy ra**:
+  * Không đổi số dự báo đã công bố và file Excel đã xuất.
+  * Học tay KHÔNG tự kích hoạt lần chạy lại hôm nay của lịch (lịch chỉ nhận ra lần học theo mã của chính nó): phải bấm "Làm mới".
+  * Không có nút hủy giữa chừng (ứng dụng chưa có lệnh hủy việc): việc dừng khi xong, khi lỗi, hoặc khi hết giới hạn thời gian.
+  * Không có nút xóa mô hình / hoàn tác. Mô hình học thêm không đổi số đã công bố; mô hình thừa chỉ được dùng khi bạn "Làm mới".
+  * Luồng học của lịch (`schedule.train_enabled`) đang tắt không ngăn nút này chạy (như mọi việc chạy tay); thẻ ghi
+    "Thông tin" ở dòng đó.
+* **Với mốc của tuần hiện tại**: lịch tự học / học bù mốc này; bấm tay chỉ cần khi lịch không làm (thẻ hiện trạng thái lịch).
+
+## 4. Nút "Đánh dấu đơn đột biến (SPIKE_LINES)" (trang Job & Scheduler, `/jobs`)
+
+* **Để làm gì**: chạy bước đọc dòng đơn SO và đánh dấu đơn đột biến (theo từng khách, từng dòng đơn) cho **HÔM NAY**, để bù
+  lượt đêm bị lỡ hoặc bị dừng. Chạy như một việc nền loại `SPIKE_LINES`, mã `SPIKE_LINES:MANUAL:<mã>` (lịch tự động không thấy
+  mã này; nếu hôm nay lịch chưa có dòng SPIKE_LINES của nó, lịch vẫn tự chạy lần của nó sau D-1).
+* **Các bước bấm**:
+  1. Để trống ngày (= hôm nay, giờ Việt Nam). Có thể tích "Kèm ước lượng BigQuery" (một lần chạy thử, không đọc dòng nào,
+     không tính tiền). Bấm **Xem trước**.
+  2. Đọc bảng điều kiện, các lần chạy đã có của ngày, ước tính thời lượng (trung vị các lần thành công gần nhất, chưa có thì
+     "chưa có số đo"), giới hạn thời gian, ước lượng BigQuery nếu có (vượt trần byte thì lần chạy thật sẽ bị BigQuery từ chối).
+  3. Đọc "Điều gì xảy ra / không xảy ra". Nếu không còn dòng chặn, gõ `CHAY-SPIKE-<ngày>` và lý do, bấm **Chạy đánh dấu**.
+  4. Theo dõi ở thẻ "Việc nặng". Xong: bấm "Làm mới" ở Dự báo hằng ngày nếu muốn số dự báo dùng cờ mới.
+* **Điều kiện bị chặn và mã lỗi**:
+
+| Mã | Khi nào |
+|---|---|
+| `SPIKE_RUN_INVALID_DATE`, `SPIKE_RUN_DATE_IN_FUTURE`, `SPIKE_RUN_DATE_TOO_OLD` | Chỉ chạy cho HÔM NAY: ngày khác bị từ chối (chạy cho ngày cũ sẽ ghi đè cờ và bảng lượng vượt bằng số liệu cũ hơn) |
+| `SPIKE_RUN_SEL2_OFF`, `SPIKE_RUN_SOURCE_NOT_BIGQUERY`, `SPIKE_LINES_NO_CUSTOMER` | SEL2 tắt; nguồn không phải BIGQUERY; chưa cấu hình cột mã khách hàng |
+| `SPIKE_RUN_D1_NOT_DONE` | D-1 của ngày này chưa thành công |
+| `SPIKE_RUN_NO_FULL_RUN` | Phạm vi chưa có lần đánh dấu đủ toàn lịch sử; chế độ `--initial` KHÔNG có trên giao diện (làm bằng dòng lệnh / bộ chạy) |
+| `SPIKE_RUN_NEWER_FLAGS`, `SPIKE_RUN_FLAGS_UNREADABLE` | Cờ đã được tính cho một ngày SAU ngày chọn, hoặc không đọc được mốc ngày của cờ đã lưu (chặn cho chắc) |
+| `SPIKE_RUN_BUSY_TODAY` | Hôm nay đang có việc SPIKE_LINES, làm mới dự báo hoặc học mô hình chờ / đang chạy: chạy chen sẽ đảo thứ tự của lịch |
+| `OPS_LOCK_PRESENT`, `HEAVY_JOB_RUNNING`, `FORBIDDEN_WINDOW`, `LOW_FREE_RAM`, `LOW_FREE_COMMIT`, `HEAVY_JOB_GHOST_ROW` | Chốt chung ở mục 1 |
+| `CONFIRM_REQUIRED_1416` | Sai chữ xác nhận hoặc lý do dưới 10 ký tự |
+| `SPIKE_RUN_ALREADY_ACTIVE` | (không phải lỗi) đã có một việc SPIKE_LINES chạy / chờ: không tạo việc thứ hai |
+
+* **Điều xảy ra** (theo bảng "Điều gì xảy ra" của chính nút): đọc lại dòng đơn SO từ BigQuery (chỉ đọc, chạy thử trước, có trần
+  byte) từ ngày cuối trong bộ đệm trừ số ngày dữ liệu trễ tới hôm qua và thay các ngày đó trong bộ đệm; tính lại cờ đột biến
+  của 30 ngày gần nhất (thay thế, không cộng dồn); thay toàn bộ bảng lượng vượt theo ngày chọn. Chạy lại cùng ngày: ghi lại,
+  không cộng dồn; cùng dữ liệu nguồn thì cùng kết quả (chưa kiểm bằng phép đo). Chạy đủ cho hôm nay tự sửa cờ ghi dở của lần
+  trước bị dừng giữa chừng. Giới hạn thời gian: `sel2_pipeline.spike_timeout_seconds` (mặc định 2700 giây) cộng
+  `job_margin_seconds` (120 giây); thẻ hiện số thật.
+* **Điều KHÔNG xảy ra**:
+  * Không đổi số dự báo và file Excel đã công bố (bước này không ghi bảng dự báo). Nếu `spike_cleaning` đang TẮT thì cờ chỉ được
+    lưu, số dự báo không dùng chúng.
+  * Không có nút hủy giữa chừng, không có nút hoàn tác. Nếu lần này bị dừng giữa chừng: xem cảnh báo số 1 ở đầu tài liệu.
+  * Không có chế độ chạy đủ toàn lịch sử (`--initial`).
+  * Mỗi lúc một việc nặng: trong lúc chạy, việc nặng khác (học, làm mới dự báo) phải chờ.
+
+## 5. Hộp xác nhận nút "Lưu" trang "Kết nối BigQuery" (`/bigquery`)
+
+* **Để làm gì**: nút "Lưu" ghi cả phần cài đặt kết nối BigQuery của máy này, nên giờ phải xác nhận.
+* **Các bước**: sửa trường, bấm **Lưu** → hộp xác nhận liệt kê CHỈ các trường đã đổi (giá trị hiện tại → giá trị sẽ lưu) → gõ
+  `LUU-KET-NOI-<ngày>` → **Xác nhận lưu**. Không gõ đúng thì nút xác nhận bị khóa.
+* **Cảnh báo "tắt chế độ sản xuất"**: nếu chế độ sản xuất BigQuery đang BẬT và bạn đổi một trường kết nối (dự án, dataset, vị
+  trí, bảng nguồn, ánh xạ cột, cách đăng nhập, tệp service account, múi giờ cột tạo, cột phân vùng, ngày bắt đầu lịch sử,
+  chính sách dòng trùng, ...), hộp hiện khung đỏ: máy chủ tự TẮT chế độ sản xuất (quy tắc có từ trước, `PUT /api/settings/bigquery`).
+  Khi đó các luồng dùng BigQuery (D-1, D-0, làm mới dự báo, học mô hình khi nguồn đang dùng là BigQuery) báo `SOURCE_NOT_READY`
+  và không chạy thật cho tới khi bạn chạy "Kiểm tra dữ liệu toàn kỳ" rồi "Kích hoạt chế độ sản xuất". Nguồn dữ liệu đang
+  dùng được giữ nguyên.
+* **Bấm "Lưu" khi không đổi gì**: KHÔNG gửi gì lên máy chủ; màn hình ghi "Không có thay đổi".
+* **Chú ý**: chữ xác nhận chỉ được kiểm ở màn hình (đọc từ `BigQuery.tsx`); yêu cầu gửi lên vẫn như cũ. Ứng dụng không có đăng
+  nhập nên hộp này chỉ chống bấm nhầm. Ảnh: bổ sung ở Phần 3.
+
+## 6. Nhãn loại việc ở danh sách việc
+
+Danh sách việc (trang Job & Scheduler) có nhãn tiếng Việt cho `CANDIDATE_TRAIN` ("Học mô hình theo tuần (học tuần / học bù)");
+bộ lọc loại việc có thêm `CANDIDATE_TRAIN`, `SPIKE_LINES`, `FORECAST_REFRESH`, `FORECAST_EXPORT`, `ACCURACY_REPORT`.
+Sửa lỗi bộ chạy / lịch: việc tay `CANDIDATE_TRAIN` / `SPIKE_LINES` không bao giờ chờ chạy lại và lịch không chạy lại chúng; các việc
+tay khác không đổi.
+
+## 7. Cài đặt mới (chỉnh ở Cài đặt nâng cao)
+
+14 cài đặt trước đây là hằng số trong mã. Mặc định bằng đúng hằng số cũ: không đổi gì cho tới khi bạn lưu giá trị khác.
+Cả 14 ở mức HIGH: lưu cần chữ `DOI-CAI-DAT-AN-<ngày>` + lý do (xem CAI-DAT-NANG-CAO.md mục 2). Khóa dưới `schedule` / `sel2_pipeline`.
+
+| Khóa | Mặc định | Khoảng | Dùng để |
+|---|---|---|---|
+| `schedule.ops_min_free_ram_mb` | 3072 | 512–262144 | RAM trống tối thiểu để nút việc nặng bắt đầu (MB) |
+| `schedule.ops_min_free_commit_mb` | 5120 | 512–262144 | Commit trống tối thiểu để nút việc nặng bắt đầu (MB) |
+| `schedule.ops_held_max_lines` | 450 | 1–50000 | Số dòng tối đa mỗi lần "Nhả dòng bị giữ" |
+| `schedule.ops_held_max_units` | 6000 | 1–5.000.000 | Số đơn vị tối đa mỗi lần nhả |
+| `schedule.ops_held_daily_max_releases` | 3 | 1–50 | Số lần nhả tối đa mỗi ngày (giờ Việt Nam) |
+| `schedule.ops_held_daily_max_lines` | 1350 | 1–500000 | Số dòng nhả tối đa mỗi ngày |
+| `schedule.ops_open_hours_max_days` | 60 | 1–365 | Số ngày tối đa mỗi lần "Đọc lại giờ mở bán" |
+| `schedule.ops_rollback_max_entries` | 20000 | 100–200000 | Số mục nhật ký tối đa của một lần đồng bộ để "Quay lại lần đồng bộ" |
+| `sel2_pipeline.spike_timeout_seconds` | 2700 | 300–14400 | Giới hạn thời gian bước SPIKE_LINES hằng đêm / nút tay (giây) |
+| `sel2_pipeline.spike_first_run_timeout_seconds` | 7200 | 600–43200 | Giới hạn lần SPIKE_LINES đầu tiên của một phạm vi (giây); không được nhỏ hơn `spike_timeout_seconds` khi lưu |
+| `sel2_pipeline.spike_wait_max_minutes` | 45 | 5–720 | Làm mới dự báo / học chờ SPIKE_LINES tối đa bao lâu (phút) |
+| `sel2_pipeline.min_commit_mb` | 3072 | 512–65536 | Commit trống tối thiểu: một giá trị cho ba chốt (trước mỗi lần học, trước SPIKE_LINES, chạy dự báo trong ngày song song lúc đang học) |
+| `sel2_pipeline.day_min_commit_mb` | 1500 | 256–65536 | Commit trống tối thiểu để lượt dự báo SEL2 hằng ngày bắt đầu |
+| `sel2_pipeline.job_margin_seconds` | 120 | 30–1800 | Số giây bộ chạy cộng vào giới hạn của việc học và SPIKE_LINES trước khi tự ghi TIMEOUT |
+
+Đặt cao hay thấp có hậu quả riêng (mô tả đầy đủ tiếng Việt / tiếng Anh nằm ngay trên trang Cài đặt nâng cao). Đáng chú ý:
+đặt `spike_timeout_seconds` THẤP làm đêm chậm bị dừng GIỮA CHỪNG (xem cảnh báo số 1); đặt ngưỡng bộ nhớ CAO làm việc không bao giờ bắt đầu;
+đặt THẤP làm máy dễ hết bộ nhớ và việc hỏng giữa chừng.
+
+## 8. Việc HOÃN (không có trong bản 1.4.16)
+
+| Mục | Làm tạm bằng cách |
+|---|---|
+| H1 `sel2-bootstrap` (học nhiều ngày) từ giao diện | Dòng lệnh `app.cli sel2-bootstrap --days N` qua bộ chạy / tech |
+| H2 Các lệnh CLI ghi dữ liệu: `attest-training-data`, `history-reconcile`, `eod-retention`, `actual-finalize`, `sel2-replay`, `sel2-published-backfill`, `product-names-refresh`, `sel2-avg-read` | Dòng lệnh như hiện nay |
+| H3 `history-check` | Dòng lệnh |
+| H4 SPIKE_LINES `--initial` (chạy đủ toàn lịch sử) | Dòng lệnh / bộ chạy |
+| H5 Mở ô `window_start_date` | Ô vẫn KHÓA (xem CAI-DAT-NANG-CAO.md mục 3) |
+| H6 `runner_alarm` gia hạn D-0 | Giữ hạn 8 giờ (đổi hạn D-0 cần chủ dự án duyệt riêng) |
+| H7 Hệ số bộ nhớ nội bộ (`MEMORY_MARGIN` 1,25, `MEMORY_HISTORY_RUNS` 10) | Giữ hằng cứng |
+| H8 Khóa vận hành trên máy không đặt biến môi trường | Dòng "Khóa vận hành không được kiểm trên máy này"; bạn tự kiểm bằng `trang_thai.py` |
+| H9 Bước xuất Excel trong chuỗi cài (`cai_1416`) | ExcelGuard đã đăng ký |
+
+Nguồn: `reports\bao-cao\KIEM_KE_UI_1416_20261125.md` mục 0 (có thể giảm khi làm; chốt cuối ở báo cáo Phần 3).
+
+## 9. Lưu ý bảo mật
+
+* Ứng dụng KHÔNG có đăng nhập: ai mở được ứng dụng là bấm được hai nút mới. Không chia sẻ đường dẫn có quyền ghi.
+* Agent (Claude Code và các agent khác) KHÔNG gọi hai API ghi mới trên ứng dụng hoặc CSDL thật: `POST /api/training/week/run`,
+  `POST /api/spike-lines/run`. Đề xuất sửa quy tắc nằm ở `docs\DE_XUAT_SUA_QUY_TAC_1416.md` (chưa áp dụng; chờ chủ dự án duyệt).
+  Hai API xem trước (`/api/training/week/preview`, `/api/spike-lines/run/preview`) và hai API GET không ghi gì; xem trước SPIKE_LINES
+  gọi BigQuery chỉ khi tích "Kèm ước lượng" (chạy thử, có trần byte).

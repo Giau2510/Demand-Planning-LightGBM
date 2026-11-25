@@ -833,8 +833,8 @@ CATALOG: dict[str, tuple[str, str]] = {
                                   "The BigQuery estimate (dry run) failed unexpectedly; the rest of the preview still holds."),
     "SPIKE_RUN_STARTED": ("Đã gửi việc đánh dấu đơn đột biến cho bộ chạy (mã việc kèm theo); theo dõi ở thẻ \"Việc nặng\". Khi xong, bấm \"Làm mới\" dự báo nếu muốn số dự báo dùng cờ mới.",
                           "The spike-flag step was handed to the runner (job id attached); follow it on the \"Heavy work\" card. When it is done, press \"Refresh\" for the forecast to use the new flags."),
-    "SPIKE_RUN_ALREADY_ACTIVE": ("Đang có một việc đánh dấu đơn đột biến chạy hoặc chờ (mã việc kèm theo) — không tạo việc thứ hai.",
-                                 "A spike-flag step is already running or queued (job id attached) — no second job was created."),
+    "SPIKE_RUN_ALREADY_ACTIVE": ("Một việc đánh dấu đơn đột biến tạo từ ngày trước vẫn đang chạy hoặc chờ (mã việc kèm theo) — không tạo việc thứ hai.",
+                                 "A spike-flag step created on an earlier day is still running or queued (job id attached) — no second job was created."),
     "SPIKE_RUN_EFFECT_PUBLISHED_UNCHANGED": ("Số dự báo và file Excel ĐÃ công bố không đổi: bước này không ghi bảng dự báo.",
                                              "The forecast numbers and the Excel file ALREADY published do not change: this step writes no forecast table."),
     "SPIKE_RUN_EFFECT_WRITES": ("Bước này: đọc lại dòng đơn SO từ BigQuery (chỉ đọc, chạy thử trước, có trần byte) từ ngày cuối trong bộ đệm trừ số ngày dữ liệu trễ tới ngày trước ngày chọn và thay các ngày đó trong bộ đệm; tính lại cờ đột biến theo từng khách / từng dòng đơn của 30 ngày gần nhất (thay thế, không cộng dồn); cập nhật ngày mua kế tiếp của các dòng cũ hơn; thay toàn bộ bảng lượng vượt (demand_excess_daily) theo ngày chọn.",
@@ -905,6 +905,9 @@ CATALOG: dict[str, tuple[str, str]] = {
                                     "The origin's models serve the 7 days from the origin, and the 7 days after while the next week's models are missing: the coming refreshes of those days use them."),
     "TRAIN_WEEK_EFFECT_PAST_DAYS_ONLY": ("Mọi ngày dùng mô hình của mốc này đều đã qua: học bù không đổi dự báo các ngày tới.",
                                        "Every day that uses this origin's models has passed: the catch-up does not change the coming forecasts."),
+    # 1.4.16 FIX3: a manual training / SPIKE_LINES row found waiting for a retry is closed, never re-run by the schedule
+    "MANUAL_RUN_NOT_RETRIED": ("Lần chạy tay (học mô hình / đánh dấu dòng SO) này không được chạy lại tự động: được đóng lại là bỏ qua. Muốn chạy thì bấm nút chạy lại.",
+                               "This manual run (training / SO-line flags) is never re-run automatically: closed as skipped. Press the run button again to run it."),
 }
 
 

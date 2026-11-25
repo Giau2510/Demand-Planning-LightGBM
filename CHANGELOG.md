@@ -5,6 +5,78 @@ are in the report named in brackets (folder `reports/`). "Changed defaults" list
 they take effect without any data change for every section/key that was never saved (see
 [docs/data/DATA-MODEL.md](docs/data/DATA-MODEL.md) section 9).
 
+## 1.4.16 (UI to run, catch up, adjust and watch the weekly training and the spike-flag step - in preparation, not installed)
+
+Owner 25/11/2026 (inventory `reports/bao-cao/KIEM_KE_UI_1416_20261125.md`; user guide [docs/NUT-MOI-1416.md](docs/NUT-MOI-1416.md)).
+No schema change, no change of any default value, no change of the forecast calculation. Two new buttons start heavy work
+(they change models / flags, hence the numbers of the NEXT "Refresh"; the owner has not yet decided whether a switch that
+is OFF by default or an exemption applies to them: see the user guide, section "Warnings").
+Status at the time of writing (25/11/2026 evening): the tests are WRITTEN but NOT RUN; real results will be recorded in
+Part 3. Lint is not configured.
+
+* Page "Job & Scheduler" (`/jobs`), card "Heavy work" (read only, `GET /api/heavy-work`): heavy jobs running / waiting,
+  what today's weekly training and forecast refresh wait for (the scheduler's own conditions, read only), free physical RAM
+  and free commit against the thresholds, the production windows, the operations lock files, the "no login" banner.
+* Same page, card "Weekly trained models" (read only, `GET /api/training/weekly-models?weeks=8`, 1..26): per weekly origin
+  and per model (MOC, V33_L112, V36_two_stage) the status, finish time, duration, peak RAM, source (weekly schedule /
+  catch-up schedule / by hand in the UI / command line) and the days of the origin's week that used the previous week's
+  models (flag `MODEL_PREV_WEEK`).
+* Same page, card "Catch-up / weekly model training" (`POST /api/training/week/preview` reads only; `POST
+  /api/training/week/run` WRITES): chooses one of the last 8 weekly origins, preview of every check, the missing models
+  and a measured estimate, then the typed text `HOC-BU-<day>` + a reason of at least 10 characters; starts ONE manual
+  `CANDIDATE_TRAIN` job (key `CANDIDATE_TRAIN:MANUAL:<id>`) through the application's job runner. A model already trained
+  for the origin is skipped. It does not change the published numbers; the new models are used by the next "Refresh".
+* Same page, card "Spike-order flags (SPIKE_LINES)" (`POST /api/spike-lines/run/preview` reads only, BigQuery dry run only
+  when asked; `POST /api/spike-lines/run` WRITES): runs the nightly SO-line step for TODAY only (Vietnam day), with the
+  typed text `CHAY-SPIKE-<day>` + a reason; refused when the scope has no finished full flag run (`--initial` is not in the
+  UI), when flags for a later day exist, or when a SPIKE_LINES / refresh / training job of today is under way.
+* Shared gate of both buttons (`api/heavy_guard.py`): operations lock files, one heavy job at a time, the production
+  windows 23:45-00:15 and 00:45-03:45 (Vietnam time), free physical RAM and free commit against the settings below
+  (a reading that cannot be taken never blocks and is shown as "not measured"), one press at a time (a process-wide lock
+  around "check again + submit"), a ghost row (a job row nobody runs) is refused with `HEAVY_JOB_GHOST_ROW`, one audit
+  row per press (`TRAIN_WEEK_RUN`, `SPIKE_RUN`). No cancel button and no undo: stated on the screen.
+* 14 new settings (Advanced settings, risk HIGH, `DOI-CAI-DAT-AN-<day>`), constants of their modules before; the default
+  equals the old constant, so nothing changes until a value is saved (`settings_service.tunable`):
+
+  | Key | Default | Range |
+  |---|---|---|
+  | `schedule.ops_min_free_ram_mb` | 3072 | 512 - 262144 |
+  | `schedule.ops_min_free_commit_mb` | 5120 | 512 - 262144 |
+  | `schedule.ops_held_max_lines` | 450 | 1 - 50000 |
+  | `schedule.ops_held_max_units` | 6000 | 1 - 5000000 |
+  | `schedule.ops_held_daily_max_releases` | 3 | 1 - 50 |
+  | `schedule.ops_held_daily_max_lines` | 1350 | 1 - 500000 |
+  | `schedule.ops_open_hours_max_days` | 60 | 1 - 365 |
+  | `schedule.ops_rollback_max_entries` | 20000 | 100 - 200000 |
+  | `sel2_pipeline.spike_timeout_seconds` | 2700 | 300 - 14400 |
+  | `sel2_pipeline.spike_first_run_timeout_seconds` | 7200 | 600 - 43200 (not below `spike_timeout_seconds` when saved) |
+  | `sel2_pipeline.spike_wait_max_minutes` | 45 | 5 - 720 |
+  | `sel2_pipeline.min_commit_mb` | 3072 | 512 - 65536 |
+  | `sel2_pipeline.day_min_commit_mb` | 1500 | 256 - 65536 |
+  | `sel2_pipeline.job_margin_seconds` | 120 | 30 - 1800 |
+
+* Page "BigQuery connection" (`/bigquery`): the "Save" button of the connection card asks for the typed text
+  `LUU-KET-NOI-<day>`, lists the changed fields (current -> new) and, when production mode is ON and a connection field
+  changes, warns that the server switches production mode OFF (existing rule of `PUT /api/settings/bigquery`, unchanged).
+  "Save" with nothing changed no longer sends the `PUT` (the screen says so). The typed text is checked on the screen only;
+  the request sent is the same as before.
+* Job labels: the job list of the page "Job & Scheduler" has a label for `CANDIDATE_TRAIN` and its type filter lists
+  `CANDIDATE_TRAIN`, `SPIKE_LINES`, `FORECAST_REFRESH`, `FORECAST_EXPORT`, `ACCURACY_REPORT`.
+* Runner / scheduler fix: a manual `CANDIDATE_TRAIN` / `SPIKE_LINES` job (key with `:MANUAL:`) is never left waiting for a
+  retry (it ends FAILED / SKIPPED) and the scheduler never retries it, because a retry would start later, at any hour,
+  without the checks of the buttons. Other manual jobs are unchanged.
+* New API: GET `/api/training/weekly-models`, `/api/heavy-work`; preview (reads only): POST `/api/training/week/preview`,
+  `/api/spike-lines/run/preview`; WRITE: POST `/api/training/week/run`, `/api/spike-lines/run`.
+
+Not done / postponed (inventory section 0): H1 `sel2-bootstrap` from the UI; H2 the CLI commands that write
+(`attest-training-data`, `history-reconcile`, `eod-retention`, `actual-finalize`, `sel2-replay`,
+`sel2-published-backfill`, `product-names-refresh`, `sel2-avg-read`); H3 `history-check`; H4 SPIKE_LINES `--initial`;
+H5 opening `window_start_date`; H6 `runner_alarm` extension of the D-0 pause beyond 8 hours; H7 the internal memory
+estimate factors (`MEMORY_MARGIN`, `MEMORY_HISTORY_RUNS`); H8 operations locks on a machine without the lock variables;
+H9 the Excel export step inside the install chain (`cai_1416`).
+
+Tests: written, NOT run at the time of writing (25/11/2026 evening); the real results will be recorded in Part 3.
+
 ## 1.4.15 (cleanup script: plan lock and master keep list; advanced settings and guarded data tools - in preparation, not installed)
 
 Owner 18/11/2026 (master keep list) and 19/11/2026 (plan lock), with the fixes approved 22/11/2026. Only the cleanup

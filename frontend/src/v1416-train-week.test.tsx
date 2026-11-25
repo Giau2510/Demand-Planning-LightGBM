@@ -66,6 +66,9 @@ describe("1.4.16 train week card", () => {
     expect(sel.options[0].textContent).toContain("Đủ");
     expect(sel.options[1].textContent).toContain("Thiếu");
     expect(screen.getByTestId("tw-no-login").textContent).toContain("ai có link đều bấm được");
+    // FIX3 G4: the card states when the button opens for today's origin and what to do with a switch OFF
+    const rule = screen.getByTestId("tw-today-rule").textContent ?? "";
+    for (const s of ["HÔM NAY", "FAILED", "SPIKE_LINES", "Excel hôm nay", "train_enabled", "spike_cleaning", "thứ Hai trước đó"]) expect(rule).toContain(s);
     // FIX1 Q3: shown up front, before any preview
     expect(screen.getByTestId("tw-no-number-change").textContent).toContain("Học xong KHÔNG tự đổi số đã phát hành");
     expect(screen.getByTestId("tw-no-number-change").textContent).toContain("cần bạn tự quyết");
