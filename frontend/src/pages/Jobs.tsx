@@ -5,6 +5,10 @@ import { useI18n } from "../i18n";
 import { Card, Code, Empty, ErrorBox, Field, FilterBar, Loading, OkBox, PageHeader, Pill, Term, fmtDatesInText, fmtDuration, fmtTime, jobOutcome, useAction, useAsync } from "../components/ui";
 import { Icon } from "../components/icons";
 import SpikeEstimateCard from "../components/SpikeEstimateCard";
+import HeavyWorkCard from "../components/HeavyWorkCard";
+import SpikeRunCard from "../components/SpikeRunCard";
+import TrainWeekCard from "../components/TrainWeekCard";
+import WeeklyModelsCard from "../components/WeeklyModelsCard";
 
 const TYPES = ["D1_SYNC", "D0_SYNC", "TRAIN_PUBLISH"];
 /** Pill tone per effective flow state (same as the schedule page). */
@@ -104,7 +108,11 @@ export default function Jobs() {
           {TYPES.map((jt) => <button key={jt} className="prod" title={t("common.prod_action")} onClick={() => run(jt)} disabled={act.busy}><Icon name="run" />{t("job.run_now")}: {t(`job.${jt}`)}</button>)}
         </div>
       </Card>
+      <HeavyWorkCard />
+      <TrainWeekCard />
+      <WeeklyModelsCard />
       <SpikeEstimateCard />
+      <SpikeRunCard />
 
       <Card icon="jobs" title={t("job.list")}>
         <FilterBar active={[type, status].filter(Boolean).length} onClear={() => { setType(""); setStatus(""); }}

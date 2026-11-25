@@ -17,7 +17,8 @@ from . import __version__, db, paths
 from .api import (bq_routes, daily_routes, data_policy_routes, data_routes, explainer_routes, forecast_routes,
                   held_lines_routes, history_routes, open_hours_routes, ops_routes, ops_tools_routes, schedule_routes,
                   sel2_routes,
-                  settings_advanced_routes, settings_portable_routes, sync_rollback_routes)
+                  settings_advanced_routes, settings_portable_routes, spike_run_routes, sync_rollback_routes,
+                  train_week_routes, weekly_training_routes)
 from .jobs import scheduler as sched_mod
 from .logging_setup import setup_logging
 from .messages import AppError
@@ -140,6 +141,9 @@ def create_app() -> FastAPI:
     app.include_router(open_hours_routes.router)     # 1.4.15 lot 4: read missing open-hours days again (background)
     app.include_router(sync_rollback_routes.router)  # 1.4.15 lot 5: undo of one history-sync run (preview, background)
     app.include_router(ops_tools_routes.router)      # 1.4.15 lot 6: presets (guarded apply), spike-lines estimate
+    app.include_router(weekly_training_routes.router)   # 1.4.16 lot A: weekly model table, heavy-work card
+    app.include_router(train_week_routes.router)        # 1.4.16 lot B: weekly / catch-up training (preview, run)
+    app.include_router(spike_run_routes.router)         # 1.4.16 lot C: SPIKE_LINES run (preview, run)
 
     dist = paths.frontend_dist()
     if (dist / "index.html").exists():

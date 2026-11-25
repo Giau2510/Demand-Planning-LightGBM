@@ -1,5 +1,9 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 
+import { DICT_1416_A } from "./i18n1416_a";
+import { DICT_1416_B } from "./i18n1416_b";
+import { DICT_1416_C } from "./i18n1416_c";
+import { DICT_1416_D } from "./i18n1416_d";
 export type Lang = "vi" | "en";
 
 // [Tiếng Việt, English]
@@ -2249,6 +2253,8 @@ function initialLang(): Lang {
 // Number display follows the UI language (vi: 7,2 · en: 7.2). Kept here (not in components/ui) to avoid an import cycle.
 let _numberLocale = "vi-VN";
 export const numberLocale = () => _numberLocale;
+// 1.4.16: texts of the new cards live in i18n1416_*.ts
+Object.assign(DICT, DICT_1416_A, DICT_1416_B, DICT_1416_C, DICT_1416_D);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang);
