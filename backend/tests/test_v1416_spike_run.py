@@ -76,7 +76,7 @@ def ready(client, monkeypatch, tmp_path):
     monkeypatch.setenv(hl.RUN_DIR_ENV, str(run))
     monkeypatch.setattr(hg, "read_resources", lambda: {"free_ram_mb": 8000.0, "free_commit_mb": 20000.0})
     ss.update("sel2_pipeline", {"enabled": True}, note="test")
-    ss.update("bigquery", {"project_id": "p", "dataset_id": "sales", "source_table": "orders",
+    ss.update("bigquery", {"project_id": "proj-x", "dataset_id": "sales", "source_table": "orders",
                            "customer_id_column": "customer"}, note="test")
     ss.update("general", {"active_source": "BIGQUERY"}, note="test")
     scope = bigquery_scope_key(ss.get("bigquery"))

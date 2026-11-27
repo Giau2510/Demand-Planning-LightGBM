@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { get } from "../api";
 import { useI18n } from "../i18n";
 import { Card, ErrorBox, Loading, Pill, fmtDate, fmtDuration, fmtNum, fmtTime, useAsync } from "./ui";
 import { Icon } from "./icons";
 import { useTr } from "./guardedShared";
+import ModelAgeWarning from "./ModelAgeWarning";
 
 // 1.4.16 (lot A): card "Mô hình học theo tuần" of the page "Job & Scheduler": per weekly origin, whether the 3 LightGBM models are
 // trained (GET /api/training/weekly-models, read only), how each was trained and which days of the origin's own week (origin .. origin + 6)
@@ -49,11 +51,13 @@ export default function WeeklyModelsCard() {
   const d = data.data;
   const models = d?.origins[0]?.models.map((m) => m.model) ?? [];
   const noteText = (n: string) => { const [code, num] = n.split(":"); return tr("wk.note", code).replace("{n}", num ?? ""); };
+  const [ageKey, setAgeKey] = useState(0);        // 1.4.16 lot J: the refresh button also re-reads the model-age line
 
   return (
-    <Card icon="model" title={t("wk.title")} actions={<button onClick={() => void data.reload()} disabled={data.loading} data-testid="wk-reload"><Icon name="refresh" />{t("wk.refresh")}</button>}>
+    <Card icon="model" title={t("wk.title")} actions={<button onClick={() => { setAgeKey((k) => k + 1); void data.reload(); }} disabled={data.loading} data-testid="wk-reload"><Icon name="refresh" />{t("wk.refresh")}</button>}>
       <div className="stack">
         <p className="small muted">{t("wk.intro")}</p>
+        <ModelAgeWarning reloadKey={ageKey} />
         {data.error ? <ErrorBox error={data.error} /> : !d ? <Loading /> : (
           <>
             {d.latest

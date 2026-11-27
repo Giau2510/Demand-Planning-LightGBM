@@ -519,8 +519,8 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
     rows in temp._nd_r, both on the staging connection), then ONE transaction on it: the current-set check
     (SPIKE_LINES_SUPERSEDED when the stored day is later than d), the flag rows of [w0, d-1] replaced by the staged ones,
     the next-purchase updates, the marker. The final rows, computed_for
-    values and marker JSON are those of the 1.4.15 sequence (chunk writes, refresh, marker, excess); computed_at is the
-    time of the write as before. c. comes after the commit in its own transaction (derived table, never read by SEL2:
+    values and marker JSON are those of the 1.4.15 sequence (chunk writes, refresh, marker, excess); computed_at of the
+    flag rows is the time they were STAGED (just before the swap), not of the commit (nothing reads it). c. comes after the commit in its own transaction (derived table, never read by SEL2:
     a run killed between the two leaves it one run behind until the next success). meter: _Phases (None = not
     measured)."""
     from .ml.sel2 import spike
@@ -635,6 +635,10 @@ def run(d: date | None = None, initial: bool = False, dry_run: bool = False, ref
     stored flags of the cache days are replaced)."""
     from .bq import connector
     d = d or today_vn()
+    if d > today_vn() and not dry_run:
+        # 1.4.16: flags of a day after today would make every later night SUPERSEDED until that day (the button already
+        # refuses it: SPIKE_RUN_DATE_IN_FUTURE); the command line did not
+        raise AppError("SPIKE_LINES_DATE_IN_FUTURE", 409, detail=f"{d} is after today {today_vn()}")
     if not ss.get("sel2_pipeline").enabled:
         return {"status": "SKIPPED", "reason_code": "SEL2_DISABLED", "business_date": str(d)}
     bq = ss.get("bigquery")

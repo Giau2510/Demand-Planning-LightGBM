@@ -16,7 +16,7 @@ from app import db, timeutil
 from app import settings_service as ss
 from app.timeutil import VN_TZ
 
-SCOPE = "BIGQUERY:p.d.t"
+SCOPE = "BIGQUERY:proj-x.d.t"
 MODELS = ["MOC", "V33_L112", "V36_two_stage"]
 TODAY = "2026-11-25"                    # a Wednesday: the latest origin is Monday 2026-11-23
 
@@ -30,7 +30,7 @@ def _frozen():
 @pytest.fixture
 def bq(client):
     ss.update("general", {"active_source": "BIGQUERY"}, note="test")
-    ss.update("bigquery", {"project_id": "p", "dataset_id": "d", "source_table": "t"}, note="test")
+    ss.update("bigquery", {"project_id": "proj-x", "dataset_id": "d", "source_table": "t"}, note="test")
     return client
 
 
@@ -203,6 +203,17 @@ def test_the_source_is_read_from_the_job_key(bq):
     assert a["sources"] == ["CLI", "MANUAL_UI", "SCHEDULE_WEEKLY"]
     assert [m["source"] for m in b["models"]] == ["SCHEDULE_CATCHUP", "UNKNOWN", "UNKNOWN"]
     assert _model(c, "MOC")["source"] == "UNKNOWN" and _model(c, "V33_L112")["source"] is None
+
+
+def test_the_catchup_retries_of_lot_g_are_catchup_sources(bq):
+    retry2 = _job("CANDIDATE_TRAIN:2026-11-16:CATCHUP2")
+    retry3 = _job("CANDIDATE_TRAIN:2026-11-16:CATCHUP3")
+    odd = _job("CANDIDATE_TRAIN:2026-11-16:CATCHUP4")                          # not a key of the scheduler
+    _train("2026-11-16", "MOC", job_id=retry2)
+    _train("2026-11-16", "V33_L112", job_id=retry3)
+    _train("2026-11-16", "V36_two_stage", job_id=odd)
+    b = _origin(_get(bq), "2026-11-16")
+    assert [m["source"] for m in b["models"]] == ["SCHEDULE_CATCHUP", "SCHEDULE_CATCHUP", "UNKNOWN"]
 
 
 def test_a_retried_weekly_job_keeps_its_weekly_source(bq):

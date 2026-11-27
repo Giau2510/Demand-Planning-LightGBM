@@ -476,40 +476,42 @@ def open_hours_ready(conn, origin: date, lag_days: int | None = None, scope_key:
     filled = {(str(a["business_date"])[:10], a["sku_id"], a["fc_id"]): float(a["selected_hours"])
               for a in ovr.get("applied") or []}
     first_lag = end - timedelta(days=lag - 1) if lag else end + timedelta(days=1)
-    # rows without open hours before the lag days (an override row has its value): at most len(filled) + 1 read; NOT
-    # INDEXED = one sequential scan, as data.demand.load_demand (the key index would fetch every row again)
+    if lag:
+        # demand rows without open hours on the last L days: each one MISSING with a value of its SKU x FC within the L
+        # days before it. Two range reads whatever the number of rows: the demand rows of the last 2 x L days of the
+        # data window (a stored value or an override value = known) and the source calendar of those days up to its
+        # last day (load_inputs reads the calendar from the data window start, never before DAY0)
+        lag_lo = max(start, str(first_lag))
+        rows, known = [], set()
+        for s, f, d, h, st in conn.execute(
+                "SELECT sku_id, fc_id, order_date, open_hours, open_hours_status FROM demand_daily WHERE scope_key=? "
+                "AND order_date>=? AND order_date<=?",
+                (scope_key, max(start, str(first_lag - timedelta(days=lag))), str(end))).fetchall():
+            k = (str(d)[:10], s, f)
+            if h is not None or k in filled:
+                known.add(k)
+            elif k[0] >= lag_lo:
+                rows.append((k, st))
+        if rows:
+            lo = max(date.fromisoformat(start), OPEN_HOURS_DAY0, first_lag - timedelta(days=lag))
+            cal = {(str(d)[:10], s, f) for s, f, d in conn.execute(
+                "SELECT sku_code, fc_code, open_date FROM open_hours_daily WHERE source_table=? AND seller_code=? AND "
+                "open_date>=? AND open_date<=? AND total_open_hours IS NOT NULL",
+                (tbl, seller, str(lo), str(min(last, end)))).fetchall()}
+            for (d, s, f), st in rows:
+                if st != "MISSING":
+                    return False
+                t = date.fromisoformat(d)
+                if not any((str(p), s, f) in known or (lo <= p <= last and (str(p), s, f) in cal)
+                           for p in (t - timedelta(days=j) for j in range(1, lag + 1))):
+                    return False
+    # rows without open hours before the lag days (an override row has its value), last because it scans the window:
+    # at most len(filled) + 1 read; NOT INDEXED = one sequential scan, as data.demand.load_demand (the key index would
+    # fetch every row again)
     early = conn.execute("SELECT sku_id, fc_id, order_date FROM demand_daily NOT INDEXED WHERE scope_key=? AND "
                          "order_date>=? AND order_date<? AND open_hours IS NULL LIMIT ?",
                          (scope_key, start, str(first_lag), len(filled) + 1)).fetchall()
-    if any((str(d)[:10], s, f) not in filled for s, f, d in early):
-        return False
-    lo = max(date.fromisoformat(start), OPEN_HOURS_DAY0)     # first day of the calendar load_inputs reads
-    for s, f, d, st in conn.execute(
-            "SELECT sku_id, fc_id, order_date, open_hours_status FROM demand_daily WHERE scope_key=? AND order_date>=? "
-            "AND order_date<=? AND open_hours IS NULL", (scope_key, max(start, str(first_lag)), str(end))).fetchall():
-        if (str(d)[:10], s, f) in filled:
-            continue
-        if st != "MISSING":
-            return False
-        t = date.fromisoformat(str(d)[:10])
-        v = None
-        for j in range(1, lag + 1):
-            p = t - timedelta(days=j)
-            if str(p) >= start:                     # the frame holds the days of the data window only
-                r = conn.execute("SELECT open_hours FROM demand_daily WHERE scope_key=? AND sku_id=? AND fc_id=? AND "
-                                 "order_date>=? AND order_date<? LIMIT 1",
-                                 (scope_key, s, f, str(p), str(p + timedelta(days=1)))).fetchone()
-                v = float(r[0]) if r is not None and r[0] is not None else filled.get((str(p), s, f))
-            if v is None and lo <= p <= last:
-                r = conn.execute("SELECT total_open_hours FROM open_hours_daily WHERE source_table=? AND seller_code=? "
-                                 "AND sku_code=? AND fc_code=? AND open_date>=? AND open_date<? LIMIT 1",
-                                 (tbl, seller, s, f, str(p), str(p + timedelta(days=1)))).fetchone()
-                v = None if r is None or r[0] is None else float(r[0])
-            if v is not None:
-                break
-        if v is None:
-            return False
-    return True
+    return not any((str(d)[:10], s, f) not in filled for s, f, d in early)
 
 
 def latest_export(conn, d: date) -> dict | None:

@@ -35,7 +35,7 @@ Part 3. Lint is not configured.
   (a reading that cannot be taken never blocks and is shown as "not measured"), one press at a time (a process-wide lock
   around "check again + submit"), a ghost row (a job row nobody runs) is refused with `HEAVY_JOB_GHOST_ROW`, one audit
   row per press (`TRAIN_WEEK_RUN`, `SPIKE_RUN`). No cancel button and no undo: stated on the screen.
-* 14 new settings (Advanced settings, risk HIGH, `DOI-CAI-DAT-AN-<day>`), constants of their modules before; the default
+* 15 new settings (Advanced settings, risk HIGH, `DOI-CAI-DAT-AN-<day>`), constants of their modules before; the default
   equals the old constant, so nothing changes until a value is saved (`settings_service.tunable`):
 
   | Key | Default | Range |
@@ -54,12 +54,27 @@ Part 3. Lint is not configured.
   | `sel2_pipeline.min_commit_mb` | 3072 | 512 - 65536 |
   | `sel2_pipeline.day_min_commit_mb` | 1500 | 256 - 65536 |
   | `sel2_pipeline.job_margin_seconds` | 120 | 30 - 1800 |
+  | `sel2_pipeline.model_max_age_days` (lot J) | 7 | 7, 14, 21, 28 (whole weeks) |
+
+* Lot J (27/11/2026): `model_max_age_days` = oldest LightGBM training origin a SEL2 day may use, in days before the day's
+  own origin (`ml/sel2/pipeline.usable_origins` / `find_train`); default 7 = this week, else last week with
+  `MODEL_PREV_WEEK`, else `SEL2_NO_MODEL` (the 1.4.15 rule, same error detail); any older model keeps the same flag. Card
+  "Weekly trained models" gets a read-only line (`GET /api/model-age-status`): a warning when a model has no usable
+  training, an info line when only this week's is missing. Texts of `spike_timeout_seconds` corrected: since lot S a run
+  stopped at its limit leaves the stored flags unchanged (older flags used, `SPIKE_FLAGS_STALE`; partial flags of 1.4.15 or
+  older reported as `SPIKE_FLAGS_PARTIAL`).
 
 * Page "BigQuery connection" (`/bigquery`): the "Save" button of the connection card asks for the typed text
   `LUU-KET-NOI-<day>`, lists the changed fields (current -> new) and, when production mode is ON and a connection field
   changes, warns that the server switches production mode OFF (existing rule of `PUT /api/settings/bigquery`, unchanged).
   "Save" with nothing changed no longer sends the `PUT` (the screen says so). The typed text is checked on the screen only;
   the request sent is the same as before.
+* Lot H (27/11/2026, UI only, no data read or written beyond what the page already reads): the job list of the page "Job &
+  Scheduler" opens on "Failures only" (FAILED, a job whose own result is FAILED / REJECTED, stale rows; running / pending /
+  retry-wait rows are always shown; not persisted; one click to "All") with the line "Hiding N succeeded / skipped rows";
+  ADJACENT rows of the same job type + status + reason are collapsed into one row "x N times" with the first and last time,
+  expandable to the raw rows (`frontend/src/lib/jobGroups.ts`, texts `jobsgrp.*`). Context: on the technician's server >100
+  skipped "Refresh" rows every 10 minutes buried two failed weekly trainings.
 * Job labels: the job list of the page "Job & Scheduler" has a label for `CANDIDATE_TRAIN` and its type filter lists
   `CANDIDATE_TRAIN`, `SPIKE_LINES`, `FORECAST_REFRESH`, `FORECAST_EXPORT`, `ACCURACY_REPORT`.
 * Runner / scheduler fix: a manual `CANDIDATE_TRAIN` / `SPIKE_LINES` job (key with `:MANUAL:`) is never left waiting for a
@@ -75,24 +90,37 @@ Part 3. Lint is not configured.
   retried. The job's params record `retry_of`, `retry_n`, `reason_was`. A SUCCEEDED retry counts for the forced re-run of
   the day. Constants only, no new setting.
 * Lot S (27/11/2026, owner rule "current set"): SPIKE_LINES flags written ATOMICALLY (`spike_lines.py`). The flags are
-  computed first, then ONE write transaction replaces the flags of the run's days, applies the next-purchase updates and
-  writes the marker. A run that fails, is stopped at its time limit or is refused leaves the stored flags exactly as they
+  computed first and their rows staged in a temporary table, then ONE write transaction (SQL only: delete + insert from
+  the staged rows, next-purchase updates, marker) replaces the flags of the run's days. A run that fails, is stopped at its time limit or is refused leaves the stored flags exactly as they
   were (1.4.15 left a mix of new and old rows under the new day). `demand_excess_daily` (derived, not read by the
   forecast) is written after it; a run stopped in between leaves it one run behind until the next success. The write
-  transaction is longer than before (measured as `swap_seconds`; another writer waits up to 30 s). The final contents of
+  transaction is longer than before (measured as `swap_seconds`, WARNING log above 20 s; another writer waits up to
+  30 s). The final contents of
   a normal run are unchanged (identity test with the old order); forecast numbers are unchanged.
 * Lot S: flags already stored for a LATER day -> the run writes nothing and the job ends SKIPPED
   `SPIKE_LINES_SUPERSEDED` (no failure alert); the same day -> the later success replaces the earlier one. One run per
   scope at a time: OS lock `spike.lock` in the scope's model folder, a second run -> `SPIKE_LINES_BUSY` (nothing read or
   written).
-* Lot S: SPIKE_LINES measured per phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N, stage next-day,
-  swap, excess): seconds, CPU seconds, process private MB + peak, peak working set, free physical MB; result `phases` + one
+* Lot S: SPIKE_LINES measured per phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N,
+  flags / next-day staging, swap, excess): seconds, CPU seconds, process private MB + peak, peak working set, free physical MB; result `phases` + one
   INFO line each in `spike-lines.log`. No default and no time limit changed.
 * Lot S: flags partly written by an interrupted 1.4.15 (or older) run are detected (`flags_state`: MAX(computed_for)
-  after the marker's last day): ONE WARNING alert `SPIKE_FLAGS_PARTIAL` per day + `partial_before` in the result; the next
-  successful run recomputes those days (the replaced old values cannot be restored).
+  after the marker's last day): ONE WARNING alert `SPIKE_FLAGS_PARTIAL` per day + `partial_before` in the result. The
+  next successful run makes the set consistent again: a run of the stopped run's own day recomputes every day it wrote;
+  a run of a later day (its window starts one day later) does NOT recompute the oldest day(s) the stopped run wrote: those
+  keep whole flags computed for the stopped run's day (each 7-day write chunk of 1.4.15 was atomic) and only get their
+  next purchase day refreshed. The replaced old values cannot be restored.
 * New API: GET `/api/training/weekly-models`, `/api/heavy-work`; preview (reads only): POST `/api/training/week/preview`,
   `/api/spike-lines/run/preview`; WRITE: POST `/api/training/week/run`, `/api/spike-lines/run`.
+* Lot I (read only, `GET /api/spike-coverage`, card "Spike flag coverage" on the page "Job & Scheduler" next to the SPIKE_LINES
+  card; no button that writes, no BigQuery call): the model's data window against the stored flags (marker `spike_flags_full:<scope>`,
+  `spike_flag_lines`, `so_lines_cache`, `flags_state` of lot S) with counts and dates only, and warnings `NO_MARKER`, `NO_FLAGS`,
+  `PARTIAL`, `STALE` (newest flags older than 2 days), `SHORT_HISTORY` (flags start later than the 210-day design explains by more
+  than 7 days, or the cache span is under 80 % of the design), `LOW_SKU_COVERAGE` (under 5 % of the cached SKU x warehouse have a
+  flag, judged from 100 cached SKU x warehouse). The thresholds are starting points (constants of `api/spike_coverage_routes.py`).
+  Made to catch the case of a SPIKE_LINES run that was short (2 min 42 s on the technician's server) because the historical flags
+  were missing. Not a BigQuery scope: "not applicable". New files: `api/spike_coverage_routes.py`, `components/SpikeCoverageCard.tsx`,
+  `i18n1416_f.ts` (prefix `spkcov.`), tests `test_v1416_spike_coverage.py`, `v1416-spike-coverage.test.tsx` (written, not run).
 
 Not done / postponed (inventory section 0): H1 `sel2-bootstrap` from the UI; H2 the CLI commands that write
 (`attest-training-data`, `history-reconcile`, `eod-retention`, `actual-finalize`, `sel2-replay`,

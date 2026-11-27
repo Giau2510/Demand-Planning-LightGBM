@@ -16,14 +16,17 @@ Chỗ nào chưa đọc thấy trong mã thì ghi "chưa kiểm". Chưa có ản
 
 ## Ba cảnh báo cần đọc trước khi bấm (nổi bật)
 
-1. **SPIKE_LINES bị dừng giữa chừng có thể để cờ đột biến ghi dở, và hệ thống hiện KHÔNG báo điều đó.**
-   Quá giới hạn thời gian, tiến trình con bị dừng: việc ghi FAILED và có một cảnh báo `SPIKE_LINES_FAILED`, các khối 7 ngày đã
-   ghi xong được giữ, phần còn lại giữ cờ cũ, bảng lượng vượt (`demand_excess_daily`) không cập nhật. Nhưng không có dấu hiệu
-   nào nói "cờ đang ở trạng thái nửa mới nửa cũ". Lần làm mới sau dùng cờ đang lưu (cờ của lần chạy trước tối đa 7 ngày vẫn
-   dùng, cũ hơn thì không làm sạch). Ảnh hưởng thật của cờ ghi dở lên số dự báo: chưa kiểm (đúng như thông báo trong mã).
-   Nguồn: data-reviewer 25/11/2026; lời ghi trong `settings_registry.py` (khóa `spike_timeout_seconds`) và
-   `messages.py` (`SPIKE_RUN_EFFECT_TIMEOUT`, `SPIKE_RUN_EFFECT_PARTIAL_FIX`). Đề xuất sửa (báo khi cờ ghi dở) nằm ở danh sách
-   chờ chủ dự án quyết; chưa làm trong bản này.
+1. **SPIKE_LINES bị dừng giữa chừng hoặc lỗi KHÔNG làm đổi bộ cờ đột biến hiện hành (sửa ở lô S, 27/11/2026).**
+   Cờ được tính xong trong bộ nhớ rồi thay MỘT lần, trọn vẹn, trong một giao dịch ghi (cờ của các ngày chạy, ngày mua
+   kế tiếp, mốc `spike_flags_full`). Quá giới hạn thời gian hay lỗi: việc ghi FAILED và một cảnh báo `SPIKE_LINES_FAILED`,
+   bộ cờ đang lưu giữ nguyên như của lần chạy thành công trước; nếu bị dừng ngay sau bước thay cờ thì chỉ bảng lượng vượt
+   (`demand_excess_daily`, bảng dẫn xuất, SEL2 không đọc) chậm một lần chạy. Lần làm mới sau dùng cờ đang lưu (cờ của lần
+   chạy trước tối đa 7 ngày vẫn dùng, cũ hơn thì không làm sạch). Cờ ghi dở do bản 1.4.15 trở về trước để lại được phát
+   hiện (cảnh báo `SPIKE_FLAGS_PARTIAL`, một lần mỗi ngày); lần chạy thành công kế tiếp đưa bộ cờ về nhất quán (chạy lại
+   đúng ngày đó thì tính lại mọi ngày đã bị ghi; chạy cho ngày sau thì vài ngày cũ nhất đã bị ghi giữ cờ đầy đủ tính cho
+   ngày của lần bị dừng, chỉ được làm mới ngày mua kế tiếp). Bước thay cờ giữ khóa ghi của CSDL trong một khoảng chưa đo
+   (ghi trong kết quả: `swap_seconds`; quá 20 giây có cảnh báo trong nhật ký); việc ghi khác chờ tối đa 30 giây.
+   Nguồn: data-reviewer 25/11/2026; quy tắc "bộ cờ hiện hành" của chủ dự án 27/11/2026; `spike_lines.py`.
 2. **Hai nút mới đổi mô hình / cờ, nên ảnh hưởng số mua hàng ở lần "Làm mới" sau.** Bản thân nút không đổi số đã công bố hay
    file Excel đã xuất. Nhưng mô hình học bù thay thế mô hình tuần trước cho các ngày của mốc đó (và 7 ngày kế tiếp khi tuần
    sau thiếu mô hình), cờ đột biến mới đổi số được làm sạch nếu `spike_cleaning` đang bật. Lần "Làm mới" kế tiếp (bạn tự bấm,
@@ -88,6 +91,10 @@ Thứ tự các thẻ trên trang: Việc nặng, Học bù / học tuần mô h
   khi học xong thì không tính).
 * **Chú ý**: một mô hình đã có lần học THÀNH CÔNG thì hiện "Xong" dù lần thử sau lỗi. Chưa có nguồn dữ liệu đang dùng /
   SEL2 tắt: thẻ nói rõ (không có mốc để hiện).
+* **Dòng tuổi mô hình (lô J, chỉ xem, `GET /api/model-age-status`)**: ngay dưới lời giới thiệu của thẻ. CẢNH BÁO khi một mô
+  hình thiếu cả bản của tuần này lẫn các tuần cũ hơn được phép dùng (lượt dự báo hôm nay đã / sẽ lỗi `SEL2_NO_MODEL`); dòng
+  THÔNG TIN khi chỉ thiếu bản tuần này (dự báo dùng mô hình cũ hơn, cờ `MODEL_PREV_WEEK`). Không hiện gì khi đủ, khi SEL2 tắt
+  hoặc nguồn không phải BigQuery. Tuổi tối đa là cài đặt `sel2_pipeline.model_max_age_days` (mục 7).
 
 ## 3. Nút "Học bù / học tuần mô hình" (trang Job & Scheduler, `/jobs`)
 
@@ -159,8 +166,8 @@ Thứ tự các thẻ trên trang: Việc nặng, Học bù / học tuần mô h
 * **Điều xảy ra** (theo bảng "Điều gì xảy ra" của chính nút): đọc lại dòng đơn SO từ BigQuery (chỉ đọc, chạy thử trước, có trần
   byte) từ ngày cuối trong bộ đệm trừ số ngày dữ liệu trễ tới hôm qua và thay các ngày đó trong bộ đệm; tính lại cờ đột biến
   của 30 ngày gần nhất (thay thế, không cộng dồn); thay toàn bộ bảng lượng vượt theo ngày chọn. Chạy lại cùng ngày: ghi lại,
-  không cộng dồn; cùng dữ liệu nguồn thì cùng kết quả (chưa kiểm bằng phép đo). Chạy đủ cho hôm nay tự sửa cờ ghi dở của lần
-  trước bị dừng giữa chừng. Giới hạn thời gian: `sel2_pipeline.spike_timeout_seconds` (mặc định 2700 giây) cộng
+  không cộng dồn; cùng dữ liệu nguồn thì cùng kết quả (chưa kiểm bằng phép đo). Chạy đủ cho hôm nay tự sửa cờ ghi dở do
+  bản 1.4.15 trở về trước để lại; từ 1.4.16 lần bị dừng giữa chừng không đổi bộ cờ hiện hành. Giới hạn thời gian: `sel2_pipeline.spike_timeout_seconds` (mặc định 2700 giây) cộng
   `job_margin_seconds` (120 giây); thẻ hiện số thật.
 * **Điều KHÔNG xảy ra**:
   * Không đổi số dự báo và file Excel đã công bố (bước này không ghi bảng dự báo). Nếu `spike_cleaning` đang TẮT thì cờ chỉ được
@@ -168,6 +175,21 @@ Thứ tự các thẻ trên trang: Việc nặng, Học bù / học tuần mô h
   * Không có nút hủy giữa chừng, không có nút hoàn tác. Nếu lần này bị dừng giữa chừng: xem cảnh báo số 1 ở đầu tài liệu.
   * Không có chế độ chạy đủ toàn lịch sử (`--initial`).
   * Mỗi lúc một việc nặng: trong lúc chạy, việc nặng khác (học, làm mới dự báo) phải chờ.
+
+### 4b. Thẻ "Độ phủ cờ đơn đột biến" (chỉ xem, ngay trên nút ở mục 4)
+
+* **Để làm gì**: cho biết cờ đột biến đã lưu có phủ đủ cửa sổ dữ liệu của mô hình không, để phát hiện trường hợp bước SPIKE_LINES
+  chạy rất ngắn (ví dụ 2 phút 42 giây trên máy chủ của kỹ thuật) vì thiếu cờ lịch sử. Không ghi gì, không gọi BigQuery, không có nút ghi.
+* **Số liệu** (chỉ ngày và số đếm): cửa sổ dữ liệu; dòng đơn lưu tạm (ngày đầu / cuối, số ngày, số SKU x kho); cờ đã lưu (ngày đầu / cuối,
+  số ngày có cờ, số SKU x kho, số dòng); dấu "đã đánh dấu đủ lịch sử"; tuổi của cờ mới nhất; các tỷ lệ phủ. Ngày không có dòng cờ là
+  BÌNH THƯỜNG (chỉ dòng đơn bất thường mới có cờ), nên tỷ lệ tính theo KHOẢNG NGÀY của dấu, không theo số ngày có dòng cờ. "Phủ cửa sổ dữ
+  liệu" thấp hơn 100 % là do thiết kế (bộ nhớ đệm chỉ giữ 210 ngày), không phải lỗi.
+* **Cảnh báo** (ngưỡng là điểm xuất phát, chưa chỉnh theo dữ liệu): thiếu dấu (`NO_MARKER`); chưa có cờ nào (`NO_FLAGS`); cờ bị ghi dở
+  (`PARTIAL`); cờ mới nhất cũ quá 2 ngày (`STALE`); lịch sử ngắn hơn thiết kế (`SHORT_HISTORY`: cờ bắt đầu muộn hơn 7 ngày so với thiết kế,
+  hoặc bộ nhớ đệm ngắn dưới 80 % thiết kế); quá ít SKU x kho có cờ (`LOW_SKU_COVERAGE`: dưới 5 %, chỉ xét khi có từ 100 SKU x kho). Mỗi
+  cảnh báo ghi việc cần làm. Thiếu dấu hoặc thiếu lịch sử thì nút ở mục 4 KHÔNG bù được: báo kỹ thuật.
+* Nguồn dữ liệu không phải BigQuery: thẻ ghi "Không áp dụng".
+* API: `GET /api/spike-coverage` (agent được phép gọi vì chỉ đọc).
 
 ## 5. Hộp xác nhận nút "Lưu" trang "Kết nối BigQuery" (`/bigquery`)
 
@@ -193,8 +215,8 @@ tay khác không đổi.
 
 ## 7. Cài đặt mới (chỉnh ở Cài đặt nâng cao)
 
-14 cài đặt trước đây là hằng số trong mã. Mặc định bằng đúng hằng số cũ: không đổi gì cho tới khi bạn lưu giá trị khác.
-Cả 14 ở mức HIGH: lưu cần chữ `DOI-CAI-DAT-AN-<ngày>` + lý do (xem CAI-DAT-NANG-CAO.md mục 2). Khóa dưới `schedule` / `sel2_pipeline`.
+15 cài đặt trước đây là hằng số trong mã. Mặc định bằng đúng hằng số cũ: không đổi gì cho tới khi bạn lưu giá trị khác.
+Cả 15 ở mức HIGH: lưu cần chữ `DOI-CAI-DAT-AN-<ngày>` + lý do (xem CAI-DAT-NANG-CAO.md mục 2). Khóa dưới `schedule` / `sel2_pipeline`.
 
 | Khóa | Mặc định | Khoảng | Dùng để |
 |---|---|---|---|
@@ -212,6 +234,7 @@ Cả 14 ở mức HIGH: lưu cần chữ `DOI-CAI-DAT-AN-<ngày>` + lý do (xem 
 | `sel2_pipeline.min_commit_mb` | 3072 | 512–65536 | Commit trống tối thiểu: một giá trị cho ba chốt (trước mỗi lần học, trước SPIKE_LINES, chạy dự báo trong ngày song song lúc đang học) |
 | `sel2_pipeline.day_min_commit_mb` | 1500 | 256–65536 | Commit trống tối thiểu để lượt dự báo SEL2 hằng ngày bắt đầu |
 | `sel2_pipeline.job_margin_seconds` | 120 | 30–1800 | Số giây bộ chạy cộng vào giới hạn của việc học và SPIKE_LINES trước khi tự ghi TIMEOUT |
+| `sel2_pipeline.model_max_age_days` (lô J) | 7 | 7, 14, 21, 28 | Tuổi tối đa (ngày, tính từ ngày học lại của tuần) của mô hình LightGBM được dùng khi mô hình tuần này chưa có. 7 = chỉ mô hình tuần trước (như trước giờ). Tăng = ít lỗi `SEL2_NO_MODEL` hơn nhưng số dự báo có thể lấy từ dữ liệu cũ tới 4 tuần (vẫn gắn `MODEL_PREV_WEEK`); trên 28 không cho vì mô hình quá cũ |
 
 Đặt cao hay thấp có hậu quả riêng (mô tả đầy đủ tiếng Việt / tiếng Anh nằm ngay trên trang Cài đặt nâng cao). Đáng chú ý:
 đặt `spike_timeout_seconds` THẤP làm đêm chậm bị dừng GIỮA CHỪNG (xem cảnh báo số 1); đặt ngưỡng bộ nhớ CAO làm việc không bao giờ bắt đầu;

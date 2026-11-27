@@ -332,11 +332,17 @@ ENTRIES: tuple[Entry, ...] = (
     _e("sel2_pipeline", "spike_timeout_seconds", "HIGH", "Giới hạn thời gian bước SPIKE_LINES (giây)",
        "SPIKE_LINES time limit (seconds)",
        "Bước đánh dấu đơn đột biến hằng đêm bị dừng sau thời gian này (mặc định 2700 = 45 phút). Đặt thấp = đêm chậm "
-       "sẽ bị dừng GIỮA CHỪNG: cờ đột biến có thể chỉ được ghi một phần (các ngày cũ đã mới, ngày gần nhất còn cờ cũ) "
-       "cho tới lần chạy đủ kế tiếp, và hệ thống hiện không báo điều này; đặt cao = bước treo chiếm máy lâu hơn. " + _NEXT,
+       "bị dừng GIỮA CHỪNG: từ 1.4.16 lần chạy bị dừng KHÔNG đổi bộ cờ đang lưu, nhưng mất toàn bộ phần việc của lần "
+       "đó; dự báo (khi làm sạch đột biến bật) dùng cờ của lần chạy thành công trước (gắn SPIKE_FLAGS_STALE, tối đa 7 "
+       "ngày) cho tới lần chạy xong kế tiếp. Cờ bị "
+       "ghi dở do bản 1.4.15 trở về trước để lại được phát hiện và báo SPIKE_FLAGS_PARTIAL. Đặt cao = bước treo chiếm "
+       "máy lâu hơn. " + _NEXT,
        "The nightly spike-flag step is stopped after this (default 2700 = 45 min). Lower = a slow night is stopped "
-       "MID-WAY: the spike flags may be only partly written (older days new, the latest day still old) until the next "
-       "full run, and the system does not report this today; higher = a stuck step holds the PC longer. " + _NEXT_EN),
+       "MID-WAY: since 1.4.16 a stopped run does NOT change the stored flag set, but all the work of that run is lost; "
+       "the forecast (spike cleaning on) uses the flags of the previous successful run (flag SPIKE_FLAGS_STALE, at most "
+       "7 days) until the next run that "
+       "finishes. Flags left partly written by 1.4.15 or older are detected and reported (SPIKE_FLAGS_PARTIAL). Higher "
+       "= a stuck step holds the PC longer. " + _NEXT_EN),
     _e("sel2_pipeline", "spike_first_run_timeout_seconds", "HIGH", "Giới hạn lần SPIKE_LINES đầu tiên (giây)",
        "First SPIKE_LINES run time limit (seconds)",
        "Lần đánh dấu đầy đủ đầu tiên của phạm vi dữ liệu (khoảng 50 phút) bị dừng sau thời gian này (mặc định 7200 = 120 "
@@ -369,6 +375,21 @@ ENTRIES: tuple[Entry, ...] = (
        "Đặt thấp = bộ chạy có thể dừng việc trước khi tiến trình con tự kết thúc gọn.",
        "The job runner adds these seconds to the limit of the training and SPIKE_LINES before its own TIMEOUT (default "
        "120). Lower = the runner may stop a job before its child process ends cleanly."),
+    # 1.4.16 (lot J): the age rule of the LightGBM models that was a constant of ml/sel2/pipeline.py (same default)
+    _e("sel2_pipeline", "model_max_age_days", "HIGH", "Tuổi tối đa của mô hình LightGBM được dùng (ngày)",
+       "Maximum age of a usable LightGBM model (days)",
+       "Khi mô hình của tuần này chưa học xong, dự báo hằng ngày được dùng mô hình học cũ hơn tối đa bằng số ngày này, "
+       "tính từ ngày học lại của tuần (mặc định 7 = chỉ mô hình tuần trước, như trước giờ; nhận 7, 14, 21 hoặc 28 vì mô "
+       "hình chỉ học vào thứ học lại). Mô hình cũ hơn được dùng thì dự báo vẫn có gắn MODEL_PREV_WEEK, nhưng số dự báo "
+       "lấy từ dữ liệu cũ hơn (không thấy các tuần bán gần nhất), nên có thể lệch hơn. Không có mô hình nào trong khoảng "
+       "này thì lượt dự báo lỗi SEL2_NO_MODEL và file Excel theo quy tắc khi lần chạy lỗi (số của lần chạy thành công "
+       "gần nhất trong 3 ngày, không có thì Avg). " + _NEXT,
+       "When this week's models are not trained yet, the daily forecast may use an older training at most this many "
+       "days before the week's retraining day (default 7 = last week's models only, as before; 7, 14, 21 or 28 since "
+       "models are trained on the retraining weekday only). An older model still flags the forecast MODEL_PREV_WEEK, "
+       "but its numbers come from older data (the latest weeks of sales unseen) and may be further off. No model in "
+       "that range = the run fails with SEL2_NO_MODEL and the Excel follows the failed-run rule (numbers of the latest "
+       "successful run within 3 days, else Avg). " + _NEXT_EN),
     _e("sel2_pipeline", "avg_demand_table", "OWN_PATH", "Bảng Avg Demand", "Avg Demand table",
        "Bảng nguồn; đổi qua ô Bảng nguồn có nút Kiểm tra (quy tắc 19).", "Source table; changed in Source tables with its check (rule 19).",
        reason_code="REG_SOURCE_TABLE_CHECK", own_path=_SRC_TABLES),
@@ -528,7 +549,7 @@ def constraints(section: str, key: str) -> dict:
     fi = ss.SECTIONS[section].model_fields[key]
     out: dict = {"type": _type_name(fi.annotation)}
     for m in fi.metadata:
-        for attr in ("ge", "gt", "le", "lt", "max_length", "min_length"):
+        for attr in ("ge", "gt", "le", "lt", "max_length", "min_length", "multiple_of"):
             v = getattr(m, attr, None)
             if v is not None:
                 out[attr] = v

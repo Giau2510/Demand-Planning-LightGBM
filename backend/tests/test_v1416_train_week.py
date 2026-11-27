@@ -23,7 +23,7 @@ from app.jobs import runner
 from app.messages import CATALOG
 from app.timeutil import VN_TZ
 
-SCOPE = "BIGQUERY:p.d.t"
+SCOPE = "BIGQUERY:proj-x.d.t"
 MODELS = ["MOC", "V33_L112", "V36_two_stage"]
 TODAY = "2026-11-25"                    # Wednesday
 ORIGIN = "2026-11-23"                   # Monday: the latest weekly origin
@@ -65,7 +65,7 @@ def env(client, monkeypatch, tmp_path, calls):
     _res(monkeypatch, 8000.0, 20000.0)
     ss.update("sel2_pipeline", {"enabled": True}, note="test")
     ss.update("general", {"active_source": "BIGQUERY"}, note="test")
-    ss.update("bigquery", {"project_id": "p", "dataset_id": "d", "source_table": "t"}, note="test")
+    ss.update("bigquery", {"project_id": "proj-x", "dataset_id": "d", "source_table": "t"}, note="test")
     return run
 
 

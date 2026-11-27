@@ -6,9 +6,11 @@ import { Card, Code, Empty, ErrorBox, Field, FilterBar, Loading, OkBox, PageHead
 import { Icon } from "../components/icons";
 import SpikeEstimateCard from "../components/SpikeEstimateCard";
 import HeavyWorkCard from "../components/HeavyWorkCard";
+import SpikeCoverageCard from "../components/SpikeCoverageCard";
 import SpikeRunCard from "../components/SpikeRunCard";
 import TrainWeekCard from "../components/TrainWeekCard";
 import WeeklyModelsCard from "../components/WeeklyModelsCard";
+import { filterGroups, groupJobs } from "../lib/jobGroups";
 
 const TYPES = ["D1_SYNC", "D0_SYNC", "TRAIN_PUBLISH"];
 /** Pill tone per effective flow state (same as the schedule page). */
@@ -27,6 +29,13 @@ export default function Jobs() {
   const act = useAction();
   const [params] = useSearchParams();
   const [open, setOpen] = useState<string | null>(params.get("job"));
+  // 1.4.16 (lot H): repeated rows of the same kind are collapsed; "failures only" is the default view (not persisted).
+  // An explicit status chosen in the filter above wins over it (the list was already narrowed by the server).
+  const [failuresOnly, setFailuresOnly] = useState(true);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const view = failuresOnly && !status;
+  const { shown, hiddenRows } = filterGroups(groupJobs(jobs.data ?? []), view, params.get("job"));
+  const toggleGroup = (k: string) => setExpanded((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const run = async (jt: string) => {
     const r = await act.run(() => post("/api/jobs/run", { job_type: jt }));
     if (r) act.setOk(`${t(`job.${jt}`)}: ${t(`status.${r.status}`)}`);
@@ -47,6 +56,30 @@ export default function Jobs() {
     sched.reload();
   };
   const s = sched.data;
+  // one raw job row with its detail line (also used for the rows inside an expanded group)
+  const jobRow = (j: any, nested: boolean) => (
+    <Fragment key={j.id}>
+      <tr data-testid={`job-row-${j.id}`} className={nested ? "job-nested" : undefined} onClick={() => setOpen(open === j.id ? null : j.id)}>
+        <td className="small nowrap" style={nested ? { paddingLeft: 28 } : undefined}>{fmtTime(j.created_at)}</td><td>{t(`job.${j.job_type}`)}</td><td>{t(`job.trigger.${j.trigger}`)}</td>
+        <td className="small nowrap">{fmtTime(j.scheduled_for)}</td><td><Pill status={j.status} />{["bad", "warn"].includes(jobOutcome(j)) && j.status === "SUCCEEDED" && <span className={`pill ${jobOutcome(j)}`}>{t(`job.outcome.${jobOutcome(j)}`)}</span>}{j.stale && <span className="pill warn">{t("job.outcome.unknown")}</span>}</td>
+        <td className="small">{t(`stage.${j.stage ?? "QUEUED"}`)}</td><td className="small nowrap">{j.elapsed_seconds != null ? fmtDuration(j.elapsed_seconds) : ""}</td><td className="num">{j.attempt}/{j.max_attempts}</td>
+        <td className="small reason"><Code code={j.reason_code} /></td><td className="small nowrap">{fmtTime(j.next_attempt_at)}</td>
+      </tr>
+      {open === j.id && (
+        <tr id={`job-${j.id}`}><td colSpan={10}>
+          <div className="small mono">{j.id} · {j.idempotency_key}</div>
+          {j.error && <div className="alert bad small">{fmtDatesInText(j.error)}</div>}
+          {j.stage_history?.length > 0 && (<>
+            <div className="small"><b>{t("job.stage_history")}</b></div>
+            <ol className="stages small">
+              {j.stage_history.map((h: any, i: number) => <li key={i}><b>{t(`stage.${h.stage}`)}</b> · {fmtTime(h.at)}{h.message ? ` · ${fmtDatesInText(h.message)}` : ""}</li>)}
+            </ol>
+          </>)}
+          {j.result && <pre className="pre">{fmtDatesInText(JSON.stringify(j.result, null, 2))}</pre>}
+        </td></tr>
+      )}
+    </Fragment>
+  );
   return (
     <div className="stack">
       <PageHeader icon="jobs" title={t("nav.jobs")} desc={t("page.jobs.desc")} />
@@ -112,6 +145,7 @@ export default function Jobs() {
       <TrainWeekCard />
       <WeeklyModelsCard />
       <SpikeEstimateCard />
+      <SpikeCoverageCard />
       <SpikeRunCard />
 
       <Card icon="jobs" title={t("job.list")}>
@@ -129,35 +163,40 @@ export default function Jobs() {
               {["SUCCEEDED", "FAILED", "RUNNING", "RETRY_WAIT", "SKIPPED", "PENDING"].map((x) => <option key={x} value={x}>{t(`status.${x}`)}</option>)}
             </select>
           </Field>
+          <div className="field" data-testid="jobs-view">
+            <span className="field-l">{t("jobsgrp.view")}</span>
+            <div className="chips" title={status ? t("jobsgrp.view_off") : undefined}>
+              <button type="button" className={`chip${view ? " on" : ""}`} aria-pressed={view} disabled={!!status} onClick={() => setFailuresOnly(true)}>{t("jobsgrp.failures")}</button>
+              <button type="button" className={`chip${!view ? " on" : ""}`} aria-pressed={!view} disabled={!!status} onClick={() => setFailuresOnly(false)}>{t("jobsgrp.all")}</button>
+            </div>
+          </div>
         </FilterBar>
-        {jobs.loading ? <Loading /> : !jobs.data?.length ? <Empty text={t("common.none")} hint={type || status ? t("fc.no_results_filter") : undefined} /> : (
+        {view && hiddenRows > 0 && (
+          <p className="small muted" data-testid="jobs-hidden">{t("jobsgrp.hidden").replace("{n}", String(hiddenRows))} <button type="button" className="small" onClick={() => setFailuresOnly(false)}>{t("jobsgrp.show_all")}</button></p>
+        )}
+        {jobs.loading ? <Loading /> : !jobs.data?.length ? <Empty text={t("common.none")} hint={type || status ? t("fc.no_results_filter") : undefined} /> : !shown.length ? <Empty text={t("jobsgrp.none_failed")} /> : (
           <div className="scroll">
             <table className="tbl click">
               <thead><tr><th>{t("common.created")}</th><th>{t("job.type")}</th><th>{t("job.trigger")}</th><th>{t("job.scheduled_for")}</th><th>{t("common.status")}</th><th>{t("job.stage")}</th><th>{t("job.elapsed")}</th><th>{t("job.attempt")}</th><th>{t("job.reason")}</th><th>{t("job.next_attempt")}</th></tr></thead>
               <tbody>
-                {jobs.data.map((j: any) => (
-                  <Fragment key={j.id}>
-                    <tr onClick={() => setOpen(open === j.id ? null : j.id)}>
-                      <td className="small nowrap">{fmtTime(j.created_at)}</td><td>{t(`job.${j.job_type}`)}</td><td>{t(`job.trigger.${j.trigger}`)}</td>
-                      <td className="small nowrap">{fmtTime(j.scheduled_for)}</td><td><Pill status={j.status} />{["bad", "warn"].includes(jobOutcome(j)) && j.status === "SUCCEEDED" && <span className={`pill ${jobOutcome(j)}`}>{t(`job.outcome.${jobOutcome(j)}`)}</span>}{j.stale && <span className="pill warn">{t("job.outcome.unknown")}</span>}</td>
-                      <td className="small">{t(`stage.${j.stage ?? "QUEUED"}`)}</td><td className="small nowrap">{j.elapsed_seconds != null ? fmtDuration(j.elapsed_seconds) : ""}</td><td className="num">{j.attempt}/{j.max_attempts}</td>
-                      <td className="small reason"><Code code={j.reason_code} /></td><td className="small nowrap">{fmtTime(j.next_attempt_at)}</td>
-                    </tr>
-                    {open === j.id && (
-                      <tr id={`job-${j.id}`}><td colSpan={10}>
-                        <div className="small mono">{j.id} · {j.idempotency_key}</div>
-                        {j.error && <div className="alert bad small">{fmtDatesInText(j.error)}</div>}
-                        {j.stage_history?.length > 0 && (<>
-                          <div className="small"><b>{t("job.stage_history")}</b></div>
-                          <ol className="stages small">
-                            {j.stage_history.map((h: any, i: number) => <li key={i}><b>{t(`stage.${h.stage}`)}</b> · {fmtTime(h.at)}{h.message ? ` · ${fmtDatesInText(h.message)}` : ""}</li>)}
-                          </ol>
-                        </>)}
-                        {j.result && <pre className="pre">{fmtDatesInText(JSON.stringify(j.result, null, 2))}</pre>}
-                      </td></tr>
-                    )}
-                  </Fragment>
-                ))}
+                {shown.map((g) => {
+                  if (g.count === 1) return jobRow(g.rows[0], false);
+                  const j = g.rows[0];
+                  const isOpen = expanded.has(g.key) || g.rows.some((x) => x.id === open);
+                  return (
+                    <Fragment key={g.key}>
+                      <tr data-testid="job-group" aria-expanded={isOpen} title={t(isOpen ? "jobsgrp.collapse" : "jobsgrp.expand")} onClick={() => toggleGroup(g.key)}>
+                        <td className="small nowrap">{isOpen ? "▾" : "▸"} {t("jobsgrp.range").replace("{a}", fmtTime(g.earliest)).replace("{b}", fmtTime(g.latest))}</td>
+                        <td>{t(`job.${j.job_type}`)} <span className="badge" data-testid="job-group-count">{t("jobsgrp.times").replace("{n}", String(g.count))}</span></td>
+                        <td></td><td></td>
+                        <td><Pill status={j.status} />{["bad", "warn"].includes(jobOutcome(j)) && j.status === "SUCCEEDED" && <span className={`pill ${jobOutcome(j)}`}>{t(`job.outcome.${jobOutcome(j)}`)}</span>}{j.stale && <span className="pill warn">{t("job.outcome.unknown")}</span>}</td>
+                        <td></td><td></td><td></td>
+                        <td className="small reason"><Code code={j.reason_code} /></td><td></td>
+                      </tr>
+                      {isOpen && g.rows.map((x: any) => jobRow(x, true))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

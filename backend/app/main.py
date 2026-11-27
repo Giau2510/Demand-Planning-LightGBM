@@ -15,9 +15,11 @@ from pydantic import ValidationError
 
 from . import __version__, db, paths
 from .api import (bq_routes, daily_routes, data_policy_routes, data_routes, explainer_routes, forecast_routes,
-                  held_lines_routes, history_routes, open_hours_routes, ops_routes, ops_tools_routes, schedule_routes,
+                  held_lines_routes, history_routes, model_age_routes, open_hours_routes, ops_routes, ops_tools_routes,
+                  schedule_routes,
                   sel2_routes,
-                  settings_advanced_routes, settings_portable_routes, spike_run_routes, sync_rollback_routes,
+                  settings_advanced_routes, settings_portable_routes, spike_coverage_routes, spike_run_routes,
+                  sync_rollback_routes,
                   train_week_routes, weekly_training_routes)
 from .jobs import scheduler as sched_mod
 from .logging_setup import setup_logging
@@ -144,6 +146,8 @@ def create_app() -> FastAPI:
     app.include_router(weekly_training_routes.router)   # 1.4.16 lot A: weekly model table, heavy-work card
     app.include_router(train_week_routes.router)        # 1.4.16 lot B: weekly / catch-up training (preview, run)
     app.include_router(spike_run_routes.router)         # 1.4.16 lot C: SPIKE_LINES run (preview, run)
+    app.include_router(spike_coverage_routes.router)    # 1.4.16 lot I: spike flag coverage (read only)
+    app.include_router(model_age_routes.router)         # 1.4.16 lot J: models usable by today's SEL2 run (read only)
 
     dist = paths.frontend_dist()
     if (dist / "index.html").exists():

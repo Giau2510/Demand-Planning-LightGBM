@@ -127,7 +127,7 @@ def active_jobs(c, job_types=()) -> tuple[list[dict], list[dict]]:
 
 # ------------------------------------------------------------------ what today's jobs wait for (scheduler logic, read only)
 def _row(c, key: str) -> dict | None:
-    return db.one(c, "SELECT id, status, created_at FROM job_runs WHERE idempotency_key=?", (key,))
+    return db.one(c, "SELECT id, status, created_at, reason_code FROM job_runs WHERE idempotency_key=?", (key,))
 
 
 def _wait_max(c) -> timedelta:
@@ -196,7 +196,12 @@ def waiting(c, now: datetime | None = None) -> list[dict]:
     if item is None:
         origin = today - timedelta(days=(today.isoweekday() - sel2.retrain_weekday) % 7)
         kt = f"CANDIDATE_TRAIN:{origin.isoformat()}"
-        rw, rc = _row(c, kt), _row(c, f"{kt}:CATCHUP")
+        # 1.4.16 lot G: the catch-up chain <kt>:CATCHUP, :CATCHUP2, :CATCHUP3 (jobs/scheduler.catchup_keys); rc = its
+        # latest row, ra = a row of the chain under way
+        from ..jobs import scheduler
+        chain = [r for r in (_row(c, k) for k in scheduler.catchup_keys(kt)) if r is not None]
+        rw, rc = _row(c, kt), (chain[-1] if chain else None)
+        ra = next((r for r in chain if r["status"] in ACTIVE_STATUSES), None)
         if today == origin:
             if rw is not None and rw["status"] in ACTIVE_STATUSES:
                 item = _item("CANDIDATE_TRAIN", "ALREADY_PLANNED", detail="WEEKLY_TRAINING_ROW_EXISTS", job=_job(rw))
@@ -211,13 +216,24 @@ def waiting(c, now: datetime | None = None) -> list[dict]:
                 item = _item("CANDIDATE_TRAIN", "WAIT", "SPIKE_LINES", spike_detail, spike_until)
             else:
                 item = _item("CANDIDATE_TRAIN", "NOT_WAITING", detail="PLANNED_AT_THE_NEXT_SCHEDULER_TICK")
-        elif (rc or {}).get("status") in ACTIVE_STATUSES or (rw or {}).get("status") in ACTIVE_STATUSES:
+        elif ra is not None or (rw or {}).get("status") in ACTIVE_STATUSES:
             item = _item("CANDIDATE_TRAIN", "ALREADY_PLANNED", detail="CATCHUP_OR_WEEKLY_ROW_EXISTS",
-                         job=_job(rc if (rc or {}).get("status") in ACTIVE_STATUSES else rw))
+                         job=_job(ra if ra is not None else rw))
         elif not sel2_jobs.models_missing(c, origin):
             item = _item("CANDIDATE_TRAIN", "DONE", detail="WEEKLY_MODELS_COMPLETE_OR_NO_SCOPE")
-        elif rc is not None:                # one catch-up per origin (scheduler): a finished one is not tried again
+        elif rc is not None and (rc["status"] != "FAILED" or rc.get("reason_code") not in scheduler.CATCHUP_RETRY_REASONS
+                                 or len(chain) >= len(scheduler.catchup_keys(kt))):
+            # one catch-up per origin (scheduler): a finished one is not tried again; 1.4.16 lot G: except up to two
+            # more after OPEN_HOURS_INVALID (here: another reason, or the extra attempts used up)
             item = _item("CANDIDATE_TRAIN", "NOT_PLANNED", detail=f"CATCHUP_{rc['status']}_NOT_RETRIED", job=_job(rc))
+        elif rc is not None and any((parse_iso(r["created_at"]) or now).astimezone(VN_TZ).date() >= today
+                                    for r in chain):
+            item = _item("CANDIDATE_TRAIN", "NOT_PLANNED", detail="CATCHUP_RETRY_NEXT_DAY", job=_job(rc))
+        elif rc is not None and now < vn_slot(today, sel2.export_deadline) and sel2_jobs.latest_export(c, today) is None:
+            item = _item("CANDIDATE_TRAIN", "WAIT", "EXCEL", "CATCHUP_WAITS_FOR_TODAYS_EXCEL",
+                         vn_slot(today, sel2.export_deadline), _job(rc))
+        elif rc is not None:                # the scheduler checks the open hours (and window, locks, RAM) every tick
+            item = _item("CANDIDATE_TRAIN", "WAIT", "OPEN_HOURS", "CATCHUP_RETRY_WAITS_FOR_OPEN_HOURS", job=_job(rc))
         elif spike_wait:
             item = _item("CANDIDATE_TRAIN", "WAIT", "SPIKE_LINES", spike_detail, spike_until)
         elif now < vn_slot(today, sel2.export_deadline) and sel2_jobs.latest_export(c, today) is None:

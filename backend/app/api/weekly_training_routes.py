@@ -6,7 +6,7 @@ GET /api/training/weekly-models?weeks=8   (weeks 1..26)  per weekly origin (the 
     day's run reads the SUCCEEDED training), finished_at, train_seconds, peak_ram_mb, data_as_of, attempts and the source
     read from the job row that started it (candidate_train_runs.job_id -> job_runs.idempotency_key):
       CANDIDATE_TRAIN:<day>            SCHEDULE_WEEKLY
-      CANDIDATE_TRAIN:<day>:CATCHUP    SCHEDULE_CATCHUP
+      CANDIDATE_TRAIN:<day>:CATCHUP    SCHEDULE_CATCHUP (also :CATCHUP2 / :CATCHUP3, 1.4.16 lot G)
       CANDIDATE_TRAIN:MANUAL:<id>      MANUAL_UI
       no job id                        CLI (`app.cli sel2-train` by hand)
       anything else / the row is gone  UNKNOWN
@@ -41,6 +41,7 @@ MAX_WEEKS = 26
 FLAG_PREV_WEEK = "MODEL_PREV_WEEK"          # = ml/sel2/pipeline.FLAG_MODEL_PREV_WEEK (not imported: heavy modules)
 STALE_MARGIN_S = 600                        # a RUNNING row older than train_timeout_seconds + this: possibly_stale
 _WEEKLY_KEY = re.compile(r"^CANDIDATE_TRAIN:\d{4}-\d{2}-\d{2}$")
+_CATCHUP_SUFFIXES = ("CATCHUP", "CATCHUP2", "CATCHUP3")    # = jobs/scheduler.catchup_keys (lot G)
 
 
 def _source(job_id, job: dict | None) -> str:
@@ -51,7 +52,8 @@ def _source(job_id, job: dict | None) -> str:
     key = job["idempotency_key"] or ""
     if key.startswith("CANDIDATE_TRAIN:MANUAL:"):
         return "MANUAL_UI"
-    if key.endswith(":CATCHUP") and _WEEKLY_KEY.match(key[:-len(":CATCHUP")]):
+    base, _sep, suffix = key.rpartition(":")
+    if suffix in _CATCHUP_SUFFIXES and _WEEKLY_KEY.match(base):    # 1.4.16 lot G: CATCHUP2 / CATCHUP3 as well
         return "SCHEDULE_CATCHUP"
     return "SCHEDULE_WEEKLY" if _WEEKLY_KEY.match(key) else "UNKNOWN"
 

@@ -321,6 +321,46 @@ def test_open_hours_ready_agrees_with_load_inputs(case):
     assert loads is (case in expected)                  # the fixture really covers both outcomes
 
 
+def _many_missing(scope, n_keys, prefix):
+    """n_keys series of `scope`: demand rows 28..31/10 (31/10 without open hours, status MISSING), the source calendar
+    up to 30/10 - every row of 31/10 is filled from 30/10 within the lag."""
+    tbl, seller = open_hours_source()
+    dem, cal = [], []
+    for i in range(n_keys):
+        sku = f"{prefix}{i:05d}"
+        for d in ("2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"):
+            last = d == "2026-10-31"
+            dem.append((scope, "BIGQUERY", d, sku, "FC1", 1.0, 1, "x", None if last else 8.0,
+                        "MISSING" if last else "OK"))
+            if not last:
+                cal.append((tbl, seller, "FC1", sku, d, 8.0, 1, "x"))
+    with db.tx() as c:
+        c.executemany("INSERT INTO demand_daily(scope_key, data_source, order_date, sku_id, fc_id, qty, n_orders, "
+                      "loaded_at, open_hours, open_hours_status) VALUES (?,?,?,?,?,?,?,?,?,?)", dem)
+        c.executemany("INSERT INTO open_hours_daily(source_table, seller_code, fc_code, sku_code, open_date, "
+                      "total_open_hours, n_items, loaded_at) VALUES (?,?,?,?,?,?,?,?)", cal)
+
+
+def test_open_hours_ready_query_count_does_not_grow_with_the_missing_rows():
+    """Reviewer (lot G): the check runs on the scheduler's thread - a fixed number of statements, never one per row."""
+    small, large = "BIGQUERY:test.small", "BIGQUERY:test.large"
+    _many_missing(small, 20, "A")
+    _many_missing(large, 20000, "B")
+    counts = {}
+    with db.read() as c:
+        assert sel2_jobs.open_hours_ready(c, D, lag_days=2, scope_key=small) is True       # warm-up (settings reads)
+        for scope in (small, large):
+            seen = []
+            c.set_trace_callback(seen.append)
+            try:
+                assert sel2_jobs.open_hours_ready(c, D, lag_days=2, scope_key=scope) is True
+            finally:
+                c.set_trace_callback(None)
+            counts[scope] = len(seen)
+        assert data.load_inputs(c, large, D, 2).detail["open_hours_lag"]["rows_filled"] == 20000   # same verdict
+    assert counts[small] == counts[large] and counts[large] < 50
+
+
 def test_open_hours_ready_without_scope_or_rows_is_false():
     with db.read() as c:
         assert sel2_jobs.open_hours_ready(c, D, lag_days=2, scope_key=SCOPE) is False   # no demand row

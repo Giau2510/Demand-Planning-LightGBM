@@ -33,6 +33,7 @@ SEL2_KEYS = {
     "min_commit_mb": (3072, 4096, 511),
     "day_min_commit_mb": (1500, 2000, 255),
     "job_margin_seconds": (120, 300, 29),
+    "model_max_age_days": (7, 14, 6),                  # 1.4.16 lot J
 }
 SCHED_KEYS = {
     "ops_min_free_ram_mb": (3072, 4096, 511),
@@ -73,6 +74,7 @@ def _readers() -> dict:
         ("sel2_pipeline", "min_commit_mb"): pipeline.min_commit_mb(),
         ("sel2_pipeline", "day_min_commit_mb"): pipeline.day_min_commit_mb(),
         ("sel2_pipeline", "job_margin_seconds"): runner.train_margin(),
+        ("sel2_pipeline", "model_max_age_days"): pipeline.model_max_age_days(),
         ("schedule", "ops_held_max_lines"): hl._limits()["max_lines"],
         ("schedule", "ops_held_max_units"): hl._limits()["max_units"],
         ("schedule", "ops_held_daily_max_releases"): hl._daily_max()[0],
@@ -89,6 +91,7 @@ def test_defaults_are_the_old_constants():
     assert spike_lines.TIMEOUT_S == 2700 and spike_lines.TIMEOUT_FULL_S == 7200
     assert spike_lines.WAIT_MAX == timedelta(minutes=45) and spike_lines.MIN_COMMIT_MB == 3072
     assert pipeline.MIN_COMMIT_MB == 3072 and pipeline.DAY_MIN_COMMIT_MB == 1500
+    assert pipeline.MODEL_MAX_AGE_DAYS == 7
     assert sel2_jobs.OVERLAP_MIN_COMMIT_MB == 3072 and runner.SEL2_TRAIN_MARGIN == 120
     assert hl.MAX_LINES == 450 and hl.MAX_UNITS == 6000.0
     assert hl.DAILY_MAX_RELEASES == 3 and hl.DAILY_MAX_LINES == 1350

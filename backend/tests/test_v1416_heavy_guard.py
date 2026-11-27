@@ -275,7 +275,7 @@ def test_state_in_the_window_and_with_unreadable_figures(env, monkeypatch):
 def _sel2_bigquery():
     ss.update("sel2_pipeline", {"enabled": True}, note="test")
     ss.update("general", {"active_source": "BIGQUERY"}, note="test")
-    ss.update("bigquery", {"project_id": "p", "dataset_id": "d", "source_table": "t"}, note="test")
+    ss.update("bigquery", {"project_id": "proj-x", "dataset_id": "d", "source_table": "t"}, note="test")
     ss.update("schedule", {"train_enabled": True, "refresh_enabled": True}, note="test")
 
 
@@ -355,6 +355,44 @@ def test_the_catchup_waits_for_todays_excel(env):
         c.execute("UPDATE job_runs SET status='FAILED' WHERE id=?", (cid,))
     w = _waiting("CANDIDATE_TRAIN")
     assert (w["state"], w["detail"], w["job"]) == ("NOT_PLANNED", "CATCHUP_FAILED_NOT_RETRIED", {"id": cid, "status": "FAILED"})
+
+
+def test_the_catchup_retry_chain_of_lot_g(env):
+    """1.4.16 lot G: CATCHUP2 / CATCHUP3 count as the catch-up; after OPEN_HOURS_INVALID the card says the next attempt
+    waits (next day / open hours), NOT_PLANNED only for another reason or once the two extra attempts are used."""
+    _sel2_bigquery()
+    _at(10, 0)                                                        # Wednesday 25/11, after export_deadline
+    kc = "CANDIDATE_TRAIN:2026-11-23:CATCHUP"
+
+    def _reason(jid, status, reason):
+        with db.tx() as c:
+            c.execute("UPDATE job_runs SET status=?, reason_code=? WHERE id=?", (status, reason, jid))
+
+    c1 = _job("CANDIDATE_TRAIN", "FAILED", kc, created="2026-11-23T23:40:00+00:00")       # 24/11 06:40 Vietnam
+    _reason(c1, "FAILED", "SEL2_TRAIN_FAILED")
+    assert _waiting("CANDIDATE_TRAIN")["detail"] == "CATCHUP_FAILED_NOT_RETRIED"           # a training error
+    _reason(c1, "FAILED", "OPEN_HOURS_INVALID")
+    w = _waiting("CANDIDATE_TRAIN")
+    assert (w["state"], w["wait_for"], w["detail"], w["job"]) == (
+        "WAIT", "OPEN_HOURS", "CATCHUP_RETRY_WAITS_FOR_OPEN_HOURS", {"id": c1, "status": "FAILED"})
+    for status in ("PENDING", "RUNNING", "RETRY_WAIT"):
+        c2 = _job("CANDIDATE_TRAIN", status, f"{kc}2")
+        w = _waiting("CANDIDATE_TRAIN")
+        assert (w["state"], w["detail"], w["job"]) == ("ALREADY_PLANNED", "CATCHUP_OR_WEEKLY_ROW_EXISTS",
+                                                       {"id": c2, "status": status})
+        with db.tx() as c:
+            c.execute("DELETE FROM job_runs WHERE id=?", (c2,))
+    c2 = _job("CANDIDATE_TRAIN", "FAILED", f"{kc}2")                                       # created today
+    _reason(c2, "FAILED", "OPEN_HOURS_INVALID")
+    w = _waiting("CANDIDATE_TRAIN")
+    assert (w["state"], w["detail"], w["job"]) == ("NOT_PLANNED", "CATCHUP_RETRY_NEXT_DAY", {"id": c2, "status": "FAILED"})
+    _at(10, 0, day=26)
+    assert _waiting("CANDIDATE_TRAIN")["detail"] == "CATCHUP_RETRY_WAITS_FOR_OPEN_HOURS"
+    c3 = _job("CANDIDATE_TRAIN", "FAILED", f"{kc}3")
+    _reason(c3, "FAILED", "OPEN_HOURS_INVALID")
+    _at(10, 0, day=27)
+    w = _waiting("CANDIDATE_TRAIN")                                                        # two extra attempts used
+    assert (w["state"], w["detail"], w["job"]) == ("NOT_PLANNED", "CATCHUP_FAILED_NOT_RETRIED", {"id": c3, "status": "FAILED"})
 
 
 def test_a_failed_weekly_training_of_today_is_not_planned_again(env):

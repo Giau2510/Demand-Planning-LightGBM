@@ -555,6 +555,8 @@ CATALOG: dict[str, tuple[str, str]] = {
     # 1.4.16 atomic spike-flag write (spike_lines.py, owner 27/11/2026: the current set is replaced only by a whole run)
     "SPIKE_LINES_SUPERSEDED": ("Đã có dấu đột biến tính cho một ngày SAU ngày của lần chạy này — giữ nguyên bộ dấu hiện hành, lần chạy này không ghi gì (bỏ qua, không phải lỗi).",
                                "Spike flags computed for a LATER day than this run's day are already stored — the current set is kept, this run wrote nothing (skipped, not an error)."),
+    "SPIKE_LINES_DATE_IN_FUTURE": ("Ngày chạy nằm SAU hôm nay — SPIKE_LINES không chạy cho ngày tương lai (sẽ làm mọi đêm sau bị bỏ qua cho tới ngày đó).",
+                                   "The run day is AFTER today — SPIKE_LINES does not run for a future day (every later night would be skipped until that day)."),
     "SPIKE_LINES_BUSY": ("Một lần chạy SPIKE_LINES khác của cùng phạm vi dữ liệu đang chạy — lần này không đọc, không ghi gì; bộ dấu hiện hành giữ nguyên.",
                          "Another SPIKE_LINES run of the same data scope is in progress — this run read and wrote nothing; the current flag set is unchanged."),
     "SPIKE_FLAGS_PARTIAL": ("Dấu đột biến đang lưu bị ghi dở bởi một lần chạy bị dừng giữa chừng (bản 1.4.15 trở về trước): ngày tính lớn nhất của dấu sau ngày của lần chạy hoàn tất gần nhất. Lần chạy thành công kế tiếp đưa bộ dấu về trạng thái nhất quán: chạy lại cho đúng ngày của lần bị dừng thì tính lại mọi ngày đã bị ghi; chạy cho một ngày sau thì vài ngày cũ nhất đã bị ghi KHÔNG được tính lại (dấu của chúng đầy đủ, tính cho ngày của lần bị dừng) và chỉ được làm mới ngày mua kế tiếp. Giá trị cũ bị thay không khôi phục được.",

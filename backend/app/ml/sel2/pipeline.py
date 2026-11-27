@@ -8,7 +8,9 @@ or writes, every entry point raises / returns SEL2_DISABLED).
                             across processes (OS lock on <models>/sel2/<scope hash>/train.lock, else SEL2_TRAIN_BUSY,
                             retryable)
   candidates_for_day(D)     the 6 candidates of D for the series in scope(D): the 3 LightGBM with the models of D's week
-                            (or the week before, flag MODEL_PREV_WEEK) + TSB / DOW4 / AVG7; one stored day
+                            (or the week before, flag MODEL_PREV_WEEK; 1.4.16: older weeks up to
+                            sel2_pipeline.model_max_age_days, default 7 = the week before only) + TSB / DOW4 / AVG7;
+                            one stored day
   select_and_publish(D)     SEL2 (select.select_day) on the stored candidates of D and of D-34 .. D-1; publication into
                             forecast_refresh_runs / values (config_version 'SEL2:...'); 1.4.6: run_day then builds
                             the explanation sidecar of the run in a child process (giai_thich.py, sheet GIAI_THICH;
@@ -54,7 +56,8 @@ TRAIN_ORDER = ("MOC", "V33_L112", "V36_two_stage")
 NAME = {"MOC": "MOC", "V33_L112": "V33_L112", "V36_two_stage": "V36_two_stage@0.6"}
 MODELS = select.CANDIDATES
 FLAG_MODEL_PREV_WEEK = "MODEL_PREV_WEEK"
-MIN_COMMIT_MB = 3072            # free commit (RAM + page file) needed before each training
+MODEL_MAX_AGE_DAYS = 7          # 1.4.16 (lot J): oldest usable training origin, days before the day's own origin
+MIN_COMMIT_MB = 3072           # free commit (RAM + page file) needed before each training
 DAY_MIN_COMMIT_MB = 1500        # free commit needed to start a day's run (candidates + SEL2 + publication)
 GIAI_THICH_MIN_COMMIT_MB = MIN_COMMIT_MB   # 1.4.6: free commit needed to start the GIAI_THICH child (else skipped)
 GIAI_THICH_TIMEOUT_S = 1200                # 1.4.6: the GIAI_THICH child is killed after 20 minutes
@@ -108,6 +111,30 @@ def min_commit_mb() -> int:
 def day_min_commit_mb() -> int:
     """1.4.16 (lot D): DAY_MIN_COMMIT_MB = default of sel2_pipeline.day_min_commit_mb (settings_service.tunable)."""
     return int(ss.tunable("sel2_pipeline", "day_min_commit_mb", DAY_MIN_COMMIT_MB))
+
+
+def model_max_age_days(conn=None) -> int:
+    """1.4.16 (lot J): MODEL_MAX_AGE_DAYS = default of sel2_pipeline.model_max_age_days (settings_service.tunable)."""
+    return int(ss.tunable("sel2_pipeline", "model_max_age_days", MODEL_MAX_AGE_DAYS, conn))
+
+
+def usable_origins(origin: date, max_age_days: int | None = None) -> list[date]:
+    """The training origins a forecast day of `origin`'s week may use, newest first: origin, origin - 7, ... down to
+    max_age_days before origin (trainings exist on the retraining weekday only: whole weeks). Default 7 = [origin,
+    origin - 7], the rule of 1.4.0 - 1.4.15."""
+    n = (model_max_age_days() if max_age_days is None else int(max_age_days)) // 7
+    return [origin - timedelta(days=7 * k) for k in range(n + 1)]
+
+
+def find_train(conn, scope_key: str, model: str, origin: date, max_age_days: int | None = None):
+    """(SUCCEEDED training of the newest usable origin, its flags): [] for origin's own training, [MODEL_PREV_WEEK]
+    for any older one (the same flag whatever its age); (None, origins tried) when none is usable (-> SEL2_NO_MODEL)."""
+    origins = usable_origins(origin, max_age_days)
+    for o in origins:
+        run = store.succeeded_train(conn, scope_key, model, o)
+        if run is not None:
+            return run, ([] if o == origin else [FLAG_MODEL_PREV_WEEK])
+    return None, origins
 
 
 def _memory_gate(min_mb: int | None = None) -> None:
@@ -327,15 +354,14 @@ def candidates_for_day(d: date, inputs: data.Inputs | None = None, scope_key=Non
         k_, g_, e_, cells = sp["_clean"]
         frame = spike.clean_frame(inputs.frame, cells, d)
         daily_all = spike.clean_daily(inputs.daily, k_, g_, e_, d)
+    # 1.4.16 (lot J): the origins tried come from sel2_pipeline.model_max_age_days (default 7: this week, then the week
+    # before, flag MODEL_PREV_WEEK - as before)
+    max_age = model_max_age_days()
     for m in TRAIN_ORDER:
-        fl = []
         with db.read() as c:
-            run = store.succeeded_train(c, scope_key, m, origin)
-            if run is None:
-                run = store.succeeded_train(c, scope_key, m, origin - timedelta(days=7))
-                fl = [FLAG_MODEL_PREV_WEEK]
+            run, fl = find_train(c, scope_key, m, origin, max_age)
         if run is None:
-            raise Sel2Error(NO_MODEL, detail=f"{m}: no training of origin {origin} nor {origin - timedelta(days=7)}")
+            raise Sel2Error(NO_MODEL, detail=f"{m}: no training of origin {' nor '.join(str(o) for o in fl)}")
         models, trained = store.load_train(run)
         with mapped(MISSING_FORECAST):
             f = lgbm.forecast(frame, d, keys, models, lgbm.CANDIDATE_SPECS[m], trained)

@@ -380,3 +380,12 @@ def test_a_long_swap_logs_a_warning(sel2_on, monkeypatch):
         r = spike_lines.run(D)
     assert r["status"] == "DONE"
     assert len([x for x in lines if "spike lines swap held the write lock long" in x]) == 1
+
+
+def test_a_run_for_a_future_day_is_refused_before_anything_is_read(monkeypatch):
+    """Review C2 (data-reviewer): flags of a day after today would make every later night SUPERSEDED; the command line
+    had no such check (the button already refuses it). The dry run stays allowed (it writes nothing)."""
+    monkeypatch.setattr(spike_lines, "today_vn", lambda: date(2026, 10, 5))
+    with pytest.raises(AppError) as e:
+        spike_lines.run(date(2026, 10, 6))
+    assert e.value.code == "SPIKE_LINES_DATE_IN_FUTURE"

@@ -806,6 +806,10 @@ class Sel2PipelineSettings(BaseModel):
     min_commit_mb: int = Field(3072, ge=512, le=65536)
     day_min_commit_mb: int = Field(1500, ge=256, le=65536)
     job_margin_seconds: int = Field(120, ge=30, le=1800)
+    # 1.4.16 (lot J): oldest LightGBM training origin a forecast day may use, in days before the day's own origin
+    # (pipeline.MODEL_MAX_AGE_DAYS; whole weeks: trainings exist on the retraining weekday only). 7 = the week before
+    # (the rule of 1.4.0 - 1.4.15); at most 28 = four weeks (a model trained on data a month old)
+    model_max_age_days: int = Field(7, ge=7, le=28, multiple_of=7)
 
     @field_validator("fallback_model")
     @classmethod
