@@ -33,6 +33,7 @@ export const DICT_1416_B: Record<string, [string, string]> = {
   "tw.check.TRAIN_WEEK_NOTHING_TO_DO": ["Còn mô hình thiếu để bù", "A model is still missing"],
   "tw.check.TRAIN_WEEK_WAITS_FOR_D1": ["D-1 hôm nay đã xong (mốc là hôm nay)", "Today's D-1 is done (the origin is today)"],
   "tw.check.TRAIN_WEEK_WAITS_FOR_EXCEL": ["Đã có Excel hôm nay hoặc đã qua giờ chốt xuất", "Today's Excel exists or the export deadline has passed"],
+  "tw.check.TRAIN_WEEK_WAITS_FOR_SPIKE": ["Bước dòng đơn SO (SPIKE_LINES) hôm nay đã kết thúc hoặc đã có dự báo hôm nay", "Today's SO-lines step (SPIKE_LINES) has finished or today's forecast is published"],
   "tw.check.OPS_LOCK_PRESENT": ["Không có tệp khóa vận hành", "No operations lock file"],
   "tw.check.HEAVY_JOB_RUNNING": ["Không có việc nặng đang chạy / chờ", "No heavy job running / waiting"],
   "tw.check.FORBIDDEN_WINDOW": ["Ngoài khung giờ cấm", "Outside the production windows"],

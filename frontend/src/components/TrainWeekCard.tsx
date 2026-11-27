@@ -53,6 +53,8 @@ export default function TrainWeekCard() {
     if (!origin && origins.length) setOrigin((origins.find((o) => !o.complete) ?? origins[0]).origin);
   }, [origins, origin]);
 
+  // codes of the schedule view (api/heavy_guard.py detail codes) inside a detail string -> their texts (hv.w.detail.<code>, lot A / G)
+  const detailText = (d: string) => d.replace(/[A-Z][A-Z0-9_]{5,}/g, (tok) => (`hv.w.detail.${tok}` in DICT ? t(`hv.w.detail.${tok}`) : tok));
   const label = (c: Check) => (`tw.check.${c.code}` in DICT ? t(`tw.check.${c.code}`) : c.code);
   const confirmText = serverText ?? pv?.confirm_phrase ?? "";
   const minReason = pv?.reason_min_length ?? 10;
@@ -116,7 +118,7 @@ export default function TrainWeekCard() {
                   <tr key={c.code} data-testid={`tw-check-${c.code}`}>
                     <td>{label(c)}</td>
                     <td><span className={`pill ${TONE(c)}`} data-testid={`tw-res-${c.code}`}>{t(`tw.res.${RES(c)}`)}</span></td>
-                    <td>{c.ok !== true && <div>{lang === "vi" ? c.vi : c.en}</div>}{c.detail && <div className="mono small muted">{c.detail}</div>}</td>
+                    <td>{c.ok !== true && <div>{lang === "vi" ? c.vi : c.en}</div>}{c.detail && <div className="mono small muted">{detailText(c.detail)}</div>}</td>
                   </tr>
                 ))}</tbody>
               </table>
