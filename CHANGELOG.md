@@ -65,6 +65,32 @@ Part 3. Lint is not configured.
 * Runner / scheduler fix: a manual `CANDIDATE_TRAIN` / `SPIKE_LINES` job (key with `:MANUAL:`) is never left waiting for a
   retry (it ends FAILED / SKIPPED) and the scheduler never retries it, because a retry would start later, at any hour,
   without the checks of the buttons. Other manual jobs are unchanged.
+* Scheduler, lot G (27/11/2026): a catch-up weekly training that FAILED with `OPEN_HOURS_INVALID` (input not ready, not a
+  training error) gets at most two more attempts, keys `CANDIDATE_TRAIN:<origin>:CATCHUP2` / `:CATCHUP3`, at most one
+  attempt of the chain per Vietnam day, under the conditions of the first catch-up (not on the retraining weekday, models
+  of the origin still missing, nothing of the weekly / catch-up chain under way, today's Excel exists or `export_deadline`
+  passed) plus: outside the production windows, no operations lock file, free RAM / commit at the heavy-job thresholds,
+  and a read-only check that the open hours now pass the training's rule (`ml/sel2/jobs.open_hours_ready`, the rule of
+  `data.load_inputs`; checked at most every 30 minutes; an error = not retried). Any other failure reason is never
+  retried. The job's params record `retry_of`, `retry_n`, `reason_was`. A SUCCEEDED retry counts for the forced re-run of
+  the day. Constants only, no new setting.
+* Lot S (27/11/2026, owner rule "current set"): SPIKE_LINES flags written ATOMICALLY (`spike_lines.py`). The flags are
+  computed first, then ONE write transaction replaces the flags of the run's days, applies the next-purchase updates and
+  writes the marker. A run that fails, is stopped at its time limit or is refused leaves the stored flags exactly as they
+  were (1.4.15 left a mix of new and old rows under the new day). `demand_excess_daily` (derived, not read by the
+  forecast) is written after it; a run stopped in between leaves it one run behind until the next success. The write
+  transaction is longer than before (measured as `swap_seconds`; another writer waits up to 30 s). The final contents of
+  a normal run are unchanged (identity test with the old order); forecast numbers are unchanged.
+* Lot S: flags already stored for a LATER day -> the run writes nothing and the job ends SKIPPED
+  `SPIKE_LINES_SUPERSEDED` (no failure alert); the same day -> the later success replaces the earlier one. One run per
+  scope at a time: OS lock `spike.lock` in the scope's model folder, a second run -> `SPIKE_LINES_BUSY` (nothing read or
+  written).
+* Lot S: SPIKE_LINES measured per phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N, stage next-day,
+  swap, excess): seconds, CPU seconds, process private MB + peak, peak working set, free physical MB; result `phases` + one
+  INFO line each in `spike-lines.log`. No default and no time limit changed.
+* Lot S: flags partly written by an interrupted 1.4.15 (or older) run are detected (`flags_state`: MAX(computed_for)
+  after the marker's last day): ONE WARNING alert `SPIKE_FLAGS_PARTIAL` per day + `partial_before` in the result; the next
+  successful run recomputes those days (the replaced old values cannot be restored).
 * New API: GET `/api/training/weekly-models`, `/api/heavy-work`; preview (reads only): POST `/api/training/week/preview`,
   `/api/spike-lines/run/preview`; WRITE: POST `/api/training/week/run`, `/api/spike-lines/run`.
 

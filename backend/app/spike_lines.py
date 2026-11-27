@@ -24,12 +24,45 @@ run(D) (child process `python -m app.cli spike-lines --date D --yes`, the server
   c. demand_excess_daily as of D, level 1, E4 N = sel2_pipeline.spike_e4_n.
 job(...) (runner handler, jobs/runner.py): the free-commit gate, the child (timeout 45 min; 120 min while the scope has
 no finished full flag run: that run flags every cached line, ~50 min) and the alert. Customer ids stay in
-so_lines_cache / spike_flag_lines only (never in logs, results or alerts)."""
+so_lines_cache / spike_flag_lines only (never in logs, results or alerts).
+
+1.4.16 (owner 27/11/2026, "bo co hien hanh" = the CURRENT SET of flags):
+* ATOMIC SWAP. b. computes everything first (the flags in memory, the next-purchase refresh STAGED in TEMP tables of one
+  connection: both vanish with the process, nothing persistent to clean), then ONE write transaction replaces the
+  flags of [w0, D-1], applies the next-purchase updates and upserts the marker, in that order. The current set of the
+  scope (what pipeline._spike reads: MAX(computed_for) + the rows) is therefore always the one of the last run that
+  COMMITTED: a run that fails, is killed (child timeout) or is refused leaves it byte-identical. 1.4.15 and older wrote
+  7-day chunks + 50k-row batches, so a killed run left MAX(computed_for) = D over a mix of new and old rows.
+  c. (demand_excess_daily, a derived table SEL2 never reads) is written AFTER the swap in its own transaction: a run
+  killed between the two leaves it one run behind; the next success replaces it.
+  The swap is ONE long write transaction (its lock time is not known yet: measured as swap_seconds; another writer
+  waits at most its busy_timeout of 30 s and then fails "database is locked"). The flags are still written per
+  WRITE_DAYS chunk INSIDE it (memory per chunk as before; the DELETE + INSERT of the same range give the same rows).
+* CURRENT-SET RULE (rule 4 of the owner): inside the swap, with the write lock held, the stored day (marker
+  last_computed_for and MAX(computed_for) of the scope's flags) is read again: LATER than this run's day -> rollback,
+  SPIKE_LINES_SUPERSEDED (job: SKIPPED, no FAILED row, no alert); the same day -> the later success replaces the earlier.
+  run() also checks it once before reading BigQuery (no read for nothing); the check in the swap is the one that counts.
+* LOCK. run() (not dry_run) holds an exclusive OS lock (<models>/sel2/<scope hash>/spike.lock, msvcrt / fcntl, released
+  by the OS when the process ends) around a. + b.; held elsewhere -> SPIKE_LINES_BUSY before anything is read or written.
+* MEASURE. Every phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N, stage next-day, swap, excess) gives
+  its seconds, the process CPU seconds, the process private MB now and its lifetime peak (Windows: peak pagefile usage;
+  elsewhere None), the peak working set MB and the machine's free physical MB: result "phases" + one INFO log line
+  "spike lines phase" each (logs/runtime/spike-lines.log of the child). No faulthandler dump: jobs.run_child drops the
+  child's stderr when it kills it, so a traceback written there would never be seen.
+* LEGACY PARTIAL FLAGS (left by a killed 1.4.15 run): flags_state() -> partial when MAX(computed_for) > the marker's
+  last_computed_for; run() and job() then write ONE WARNING alert SPIKE_FLAGS_PARTIAL per business day and put
+  "partial_before" in the result. The next successful run (same or later day) repairs it: w0 starts at most at the
+  marker's last_computed_for, so every day the killed run could have rewritten is recomputed, and the older rows get
+  their next purchase day + computed_for again. Limit: the values a killed run replaced cannot be restored, only
+  recomputed (with that run's data end)."""
 from __future__ import annotations
 
 import gc
 import json
 import logging
+import os
+import time
+from contextlib import contextmanager, nullcontext
 from datetime import date, timedelta
 
 import pandas as pd
@@ -53,8 +86,13 @@ WRITE_DAYS = 7                  # days per write transaction (cache replace, fla
 REFRESH_ROWS = 50_000           # flag rows per write transaction of the next-purchase refresh
 FULL_MARK = "spike_flags_full:"     # sync_state name prefix: the first full flag run of the scope finished (+ scope)
 _on_chunk = None                # tests: called between two write transactions
+_on_swap = None                 # tests: fn(step) called INSIDE the swap transaction ("flags" per chunk, "next_day")
 LEVEL = 1
 _child_runner = None            # tests: fn(args, timeout) -> dict (the child's JSON), never a real child
+SUPERSEDED = "SPIKE_LINES_SUPERSEDED"   # 1.4.16: flags of a later day already stored -> this run writes nothing
+BUSY = "SPIKE_LINES_BUSY"               # 1.4.16: another SPIKE_LINES process holds the scope's spike.lock
+PARTIAL = "SPIKE_FLAGS_PARTIAL"         # 1.4.16: flags partly written by an interrupted (1.4.15 or older) run
+LOCK_FILE = "spike.lock"
 
 
 # 1.4.16 (lot D): TIMEOUT_S, TIMEOUT_FULL_S, WAIT_MAX and MIN_COMMIT_MB are the defaults of sel2_pipeline settings,
@@ -121,11 +159,100 @@ def _between_chunks() -> None:
         _on_chunk()
 
 
-def load_lines(scope_key: str, start: date, end: date, first: date) -> dict:
+def _in_swap(step: str) -> None:
+    if _on_swap is not None:
+        _on_swap(step)
+
+
+def _no_meter(name: str, **counts) -> None:
+    return None
+
+
+def _peak_private() -> int | None:
+    """Lifetime peak private bytes of this process (Windows: PeakPagefileUsage, as pipeline._memory_mb); None elsewhere
+    or when the reading fails (never raises)."""
+    from .jobs import resources
+    pmc = getattr(resources, "_PMC", None)          # Windows only
+    if pmc is None:
+        return None
+    try:
+        import ctypes
+        p = pmc()
+        p.cb = ctypes.sizeof(p)
+        if resources._psapi.GetProcessMemoryInfo(resources._k32.GetCurrentProcess(), ctypes.byref(p), p.cb):
+            return int(p.PeakPagefileUsage)
+    except Exception:  # noqa: BLE001 - a reading never fails a run
+        pass
+    return None
+
+
+class _Phases:
+    """1.4.16 measure (layer 1): each call closes ONE phase (seconds and process CPU seconds since the previous call or
+    the start, private MB now + lifetime peak, peak working set MB, machine free physical MB, the given counts; no row
+    value, no customer id), keeps it in .items and logs ONE INFO line "spike lines phase". The peaks are lifetime
+    peaks of the process: the phase where they rise is the one that raised them. A reading never fails the run."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+        self._t, self._cpu = time.monotonic(), time.process_time()
+
+    def __call__(self, name: str, **counts) -> None:
+        try:
+            from .jobs import resources
+            now, cpu = time.monotonic(), time.process_time()
+            s = resources.snapshot()
+            mb = (lambda v: None if v is None else round(v / resources.MB))
+            item = {"phase": name, "seconds": round(now - self._t, 1), "cpu_s": round(cpu - self._cpu, 1),
+                    "private_mb": mb(s.get("private")), "peak_private_mb": mb(_peak_private()),
+                    "ws_peak_mb": mb(s.get("ws_peak_lifetime")), "phys_avail_mb": mb(s.get("phys_avail")), **counts}
+            self.items.append(item)
+            self._t, self._cpu = now, cpu
+            log.info("spike lines phase", extra={"ctx": item})
+        except Exception:  # noqa: BLE001 - measuring never fails the run
+            log.warning("spike lines phase not measured", exc_info=True)
+
+
+@contextmanager
+def spike_lock(scope_key: str):
+    """1.4.16: exclusive OS lock (msvcrt / fcntl, released by the OS when the process ends: no stale lock) on
+    <models>/sel2/<scope hash>/spike.lock (pattern of pipeline.train_lock, its own file) while a process loads the lines
+    and writes the flags of the scope; held elsewhere -> SPIKE_LINES_BUSY (nothing read or written yet)."""
+    from .ml.sel2 import store
+    p = store.scope_dir(scope_key) / LOCK_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    f = open(p, "a+b")
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise AppError(BUSY, 409, detail="another SPIKE_LINES run of this scope is in progress") from None
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+    finally:
+        f.close()
+
+
+def load_lines(scope_key: str, start: date, end: date, first: date, meter=None) -> dict:
     """a. read [start, end] from BigQuery into a TEMP table and group it there (no lock on the database), then replace
     the cache days in short transactions of WRITE_DAYS days, oldest first (a failure leaves whole days, old or new),
-    then prune the days before first in its own transaction."""
+    then prune the days before first in its own transaction. meter (1.4.16, _Phases): phases read_bigquery and
+    replace_cache."""
     from .bq import connector
+    meter = meter or _no_meter
     c = db.connect()
     try:
         c.execute("CREATE TEMP TABLE _slc_stage (order_date TEXT, fc_code TEXT, sku_code TEXT, so_code TEXT, "
@@ -136,6 +263,7 @@ def load_lines(scope_key: str, start: date, end: date, first: date) -> dict:
             c.executemany("INSERT INTO temp._slc_stage VALUES (?,?,?,?,?,?,?)", batch)
             c.execute("COMMIT")
         res = connector.fetch_so_lines(start, end, sink)
+        meter("read_bigquery", lines=res["rows"])
         ws, we = res["window"]["start"], res["window"]["end"]
         at = now_iso()
         # one cache row per line: a line the source returns twice (never expected: GROUP BY) is summed, not lost
@@ -160,6 +288,7 @@ def load_lines(scope_key: str, start: date, end: date, first: date) -> dict:
         c.execute("DROP TABLE temp._slc_lines")
     finally:
         c.close()
+    meter("replace_cache", written=inserted, pruned=pruned)
     return {"window": res["window"], "estimated_bytes": res["estimated_bytes"], "cap_bytes": res["cap_bytes"],
             "lines_read": res["rows"], "source_rows": res["source_rows"], "qty_read": res["qty"],
             "cache_rows_replaced": deleted, "cache_rows_written": inserted, "cache_rows_pruned": pruned}
@@ -235,57 +364,77 @@ def _refresh_next_day(scope_key: str, first: date, before: date, d: date) -> int
     Set-based (C-148P: the correlated form scanned the scope's cache once per row, > 3 h on 5.5 M lines): only the rows
     that can still change (next_day NULL, known customer, computed_for < d) into a TEMP table, the purchase days of
     their customer x SKU x FC from ONE pass over the scope's cache into an indexed TEMP table, the first later day per
-    row by an index seek, then UPDATE ... FROM in transactions of REFRESH_ROWS rows."""
-    from .ml.sel2 import spike
+    row by an index seek, then UPDATE ... FROM in transactions of REFRESH_ROWS rows.
+    1.4.16: = _stage_next_day + _apply_next_day (own transactions); compute_flags runs the same two parts, the apply
+    inside its swap transaction."""
     c = db.connect()
-    at, n = now_iso(), 0
+    at = now_iso()
     try:
-        c.execute("CREATE TEMP TABLE _nd_t AS SELECT d, fc_code, sku_code, so_code, customer_id FROM spike_flag_lines "
-                  "WHERE scope_key = ? AND logic = ? AND history_days = ? AND d < ? AND next_day IS NULL AND "
-                  "customer_id <> '' AND computed_for < ? ORDER BY d",
-                  (scope_key, spike.LOGIC, spike.HISTORY_DAYS, str(before), str(d)))
-        lo = c.execute("SELECT MIN(d) FROM temp._nd_t").fetchone()[0]
-        if lo is None:
-            return 0
-        c.execute("CREATE TEMP TABLE _nd_k (fc_code TEXT, sku_code TEXT, customer_id TEXT, "
-                  "PRIMARY KEY (fc_code, sku_code, customer_id)) WITHOUT ROWID")
-        c.execute("INSERT OR IGNORE INTO temp._nd_k SELECT fc_code, sku_code, customer_id FROM temp._nd_t")
-        c.execute("CREATE TEMP TABLE _nd_p (fc_code TEXT, sku_code TEXT, customer_id TEXT, order_date TEXT, "
-                  "PRIMARY KEY (fc_code, sku_code, customer_id, order_date)) WITHOUT ROWID")
-        # CROSS JOIN: the cache is the outer loop (one range scan of the scope), each line probes the key table
-        c.execute("INSERT OR IGNORE INTO temp._nd_p SELECT l.fc_code, l.sku_code, l.customer_id, l.order_date FROM "
-                  "so_lines_cache l CROSS JOIN temp._nd_k k WHERE l.scope_key = ? AND l.order_date > ? AND "
-                  "l.order_date < ? AND l.qty > 0 AND k.fc_code = l.fc_code AND k.sku_code = l.sku_code AND "
-                  "k.customer_id = l.customer_id", (scope_key, lo, str(d)))
-        c.execute("CREATE TEMP TABLE _nd_r AS SELECT t.d, t.fc_code, t.sku_code, t.so_code, t.customer_id, (SELECT "
-                  "MIN(p.order_date) FROM temp._nd_p p WHERE p.fc_code = t.fc_code AND p.sku_code = t.sku_code AND "
-                  "p.customer_id = t.customer_id AND p.order_date > t.d) AS next_day FROM temp._nd_t t "
-                  "ORDER BY t.rowid")
-        # the UPDATE walks the flag rows of the batch's days (primary key range) and probes this key: without it each
-        # flag row scanned the REFRESH_ROWS rows of the batch
-        c.execute("CREATE INDEX temp._nd_r_k ON _nd_r(d, fc_code, sku_code, so_code, customer_id)")
-        upd = ("UPDATE spike_flag_lines SET next_day = r.next_day, computed_for = ?, computed_at = ? FROM temp._nd_r r "
-               "WHERE r.rowid BETWEEN ? AND ? AND {} AND spike_flag_lines.scope_key = ? AND spike_flag_lines.logic = ? "
-               "AND spike_flag_lines.history_days = ? AND spike_flag_lines.d BETWEEN ? AND ? AND "
-               "spike_flag_lines.d = r.d AND spike_flag_lines.fc_code = "
-               "r.fc_code AND spike_flag_lines.sku_code = r.sku_code AND spike_flag_lines.so_code = r.so_code AND "
-               "spike_flag_lines.customer_id = r.customer_id AND spike_flag_lines.next_day IS NULL AND "
-               "spike_flag_lines.computed_for < ?")
-        top = c.execute("SELECT MAX(rowid) FROM temp._nd_r").fetchone()[0] or 0
-        for a in range(1, top + 1, REFRESH_ROWS):
-            # the rows come ordered by d: a batch covers a short day range (no scan of every flag row of the scope)
-            d_lo, d_hi = c.execute("SELECT MIN(d), MAX(d) FROM temp._nd_r WHERE rowid BETWEEN ? AND ?",
-                                   (a, a + REFRESH_ROWS - 1)).fetchone()
-            p = (str(d), at, a, a + REFRESH_ROWS - 1, str(first), scope_key, spike.LOGIC, spike.HISTORY_DAYS, d_lo,
-                 d_hi, str(d))
-            with db.tx(c):
-                # days first .. before-1: next_day (NULL when none yet) + computed_for
-                n += c.execute(upd.format("r.d >= ?"), p).rowcount
-                # days before the cache: only the rows without a later purchase (next_day stays NULL), computed_for
-                c.execute(upd.format("r.d < ? AND r.next_day IS NULL"), p)
-            _between_chunks()
+        top = _stage_next_day(c, scope_key, before, d)
+        return _apply_next_day(c, scope_key, first, d, top, at, own_tx=True) if top else 0
     finally:
         c.close()       # the TEMP tables go with the connection
+
+
+def _stage_next_day(c, scope_key: str, before: date, d: date) -> int:
+    """STAGE part of _refresh_next_day on connection c (no write to a persistent table, no write lock): the TEMP
+    tables _nd_t / _nd_k / _nd_p / _nd_r (+ index) of c. Returns the staged rows (MAX rowid of _nd_r), 0 = none can
+    change. Only rows of days < before are staged, so the flag writes of [before, d-1] do not change what it stages."""
+    from .ml.sel2 import spike
+    c.execute("CREATE TEMP TABLE _nd_t AS SELECT d, fc_code, sku_code, so_code, customer_id FROM spike_flag_lines "
+              "WHERE scope_key = ? AND logic = ? AND history_days = ? AND d < ? AND next_day IS NULL AND "
+              "customer_id <> '' AND computed_for < ? ORDER BY d",
+              (scope_key, spike.LOGIC, spike.HISTORY_DAYS, str(before), str(d)))
+    lo = c.execute("SELECT MIN(d) FROM temp._nd_t").fetchone()[0]
+    if lo is None:
+        return 0
+    c.execute("CREATE TEMP TABLE _nd_k (fc_code TEXT, sku_code TEXT, customer_id TEXT, "
+              "PRIMARY KEY (fc_code, sku_code, customer_id)) WITHOUT ROWID")
+    c.execute("INSERT OR IGNORE INTO temp._nd_k SELECT fc_code, sku_code, customer_id FROM temp._nd_t")
+    c.execute("CREATE TEMP TABLE _nd_p (fc_code TEXT, sku_code TEXT, customer_id TEXT, order_date TEXT, "
+              "PRIMARY KEY (fc_code, sku_code, customer_id, order_date)) WITHOUT ROWID")
+    # CROSS JOIN: the cache is the outer loop (one range scan of the scope), each line probes the key table
+    c.execute("INSERT OR IGNORE INTO temp._nd_p SELECT l.fc_code, l.sku_code, l.customer_id, l.order_date FROM "
+              "so_lines_cache l CROSS JOIN temp._nd_k k WHERE l.scope_key = ? AND l.order_date > ? AND "
+              "l.order_date < ? AND l.qty > 0 AND k.fc_code = l.fc_code AND k.sku_code = l.sku_code AND "
+              "k.customer_id = l.customer_id", (scope_key, lo, str(d)))
+    c.execute("CREATE TEMP TABLE _nd_r AS SELECT t.d, t.fc_code, t.sku_code, t.so_code, t.customer_id, (SELECT "
+              "MIN(p.order_date) FROM temp._nd_p p WHERE p.fc_code = t.fc_code AND p.sku_code = t.sku_code AND "
+              "p.customer_id = t.customer_id AND p.order_date > t.d) AS next_day FROM temp._nd_t t "
+              "ORDER BY t.rowid")
+    # the UPDATE walks the flag rows of the batch's days (primary key range) and probes this key: without it each
+    # flag row scanned the REFRESH_ROWS rows of the batch
+    c.execute("CREATE INDEX temp._nd_r_k ON _nd_r(d, fc_code, sku_code, so_code, customer_id)")
+    return c.execute("SELECT MAX(rowid) FROM temp._nd_r").fetchone()[0] or 0
+
+
+def _apply_next_day(c, scope_key: str, first: date, d: date, top: int, at: str, own_tx: bool) -> int:
+    """APPLY part of _refresh_next_day: UPDATE ... FROM the staged temp._nd_r of c in batches of REFRESH_ROWS rows.
+    own_tx: each batch its own transaction (+ _between_chunks, 1.4.15 behaviour); else no transaction is opened (the
+    caller's swap transaction holds them all). The guards (next_day IS NULL, computed_for < d) make it exact on the
+    rows as they are when it runs. Returns the next_day updates of days first .. before-1."""
+    from .ml.sel2 import spike
+    upd = ("UPDATE spike_flag_lines SET next_day = r.next_day, computed_for = ?, computed_at = ? FROM temp._nd_r r "
+           "WHERE r.rowid BETWEEN ? AND ? AND {} AND spike_flag_lines.scope_key = ? AND spike_flag_lines.logic = ? "
+           "AND spike_flag_lines.history_days = ? AND spike_flag_lines.d BETWEEN ? AND ? AND "
+           "spike_flag_lines.d = r.d AND spike_flag_lines.fc_code = "
+           "r.fc_code AND spike_flag_lines.sku_code = r.sku_code AND spike_flag_lines.so_code = r.so_code AND "
+           "spike_flag_lines.customer_id = r.customer_id AND spike_flag_lines.next_day IS NULL AND "
+           "spike_flag_lines.computed_for < ?")
+    n = 0
+    for a in range(1, top + 1, REFRESH_ROWS):
+        # the rows come ordered by d: a batch covers a short day range (no scan of every flag row of the scope)
+        d_lo, d_hi = c.execute("SELECT MIN(d), MAX(d) FROM temp._nd_r WHERE rowid BETWEEN ? AND ?",
+                               (a, a + REFRESH_ROWS - 1)).fetchone()
+        p = (str(d), at, a, a + REFRESH_ROWS - 1, str(first), scope_key, spike.LOGIC, spike.HISTORY_DAYS, d_lo,
+             d_hi, str(d))
+        with db.tx(c) if own_tx else nullcontext():
+            # days first .. before-1: next_day (NULL when none yet) + computed_for
+            n += c.execute(upd.format("r.d >= ?"), p).rowcount
+            # days before the cache: only the rows without a later purchase (next_day stays NULL), computed_for
+            c.execute(upd.format("r.d < ? AND r.next_day IS NULL"), p)
+        if own_tx:
+            _between_chunks()
     return n
 
 
@@ -295,14 +444,76 @@ def full_done(conn, scope_key: str) -> dict | None:
     return json.loads(r[0]) if r else None
 
 
-def compute_flags(scope_key: str, d: date, full: bool | None = None) -> dict:
+def flags_state(conn, scope_key: str) -> dict:
+    """1.4.16: the flag state of the scope, read in ONE read snapshot (a BEGIN of its own unless conn is already in a
+    transaction): marker_last = the marker's last_computed_for (computed_for of an older marker), max_computed_for =
+    MAX(computed_for) of the scope's spike_flag_lines (every logic / history, as api/spike_run_routes: never lower than
+    the day pipeline._spike reads). partial = MAX(computed_for) > marker_last: flags written by a run that never
+    reached its marker (a 1.4.15 or older run killed between its write chunks). No marker: never partial (state
+    NO_MARKER: the next run is a full run anyway). state OK / PARTIAL / NO_MARKER."""
+    own = not conn.in_transaction
+    if own:
+        conn.execute("BEGIN")
+    try:
+        mark = full_done(conn, scope_key)
+        mx = conn.execute("SELECT MAX(computed_for) FROM spike_flag_lines WHERE scope_key=?", (scope_key,)).fetchone()[0]
+    finally:
+        if own:
+            conn.execute("COMMIT")
+    if mark is None:
+        return {"state": "NO_MARKER", "marker_last": None, "max_computed_for": mx, "partial": False}
+    ml = mark.get("last_computed_for") or mark.get("computed_for")
+    partial = bool(mx and ml and str(mx)[:10] > str(ml)[:10])
+    return {"state": "PARTIAL" if partial else "OK", "marker_last": ml, "max_computed_for": mx, "partial": partial}
+
+
+def _newer_than(st: dict, d: date) -> str | None:
+    """The stored day (marker last_computed_for / MAX(computed_for)) when it is LATER than d, else None."""
+    days = [str(x)[:10] for x in (st.get("marker_last"), st.get("max_computed_for")) if x]
+    top = max(days) if days else None
+    return top if top is not None and top > str(d) else None
+
+
+def _superseded(stored: str, d: date) -> AppError:
+    return AppError(SUPERSEDED, 409, detail=f"the scope's spike flags are already computed for {stored}, later than "
+                                            f"{d}: the current set is kept, nothing written", stored_day=stored)
+
+
+def _note_partial(st: dict | None, d: date, where: str) -> dict | None:
+    """ONE WARNING alert SPIKE_FLAGS_PARTIAL per business day when st is partial (run() and job() both call it: the
+    second finds the first); returns the "partial_before" of the result (None when not partial). Never raises."""
+    if not st or not st.get("partial"):
+        return None
+    info = {"marker_last": st.get("marker_last"), "max_computed_for": st.get("max_computed_for")}
+    log.warning("spike flags partly written by an interrupted run", extra={"ctx": {"business_date": str(d),
+                                                                                    "where": where, **info}})
+    try:
+        with db.tx() as c:
+            done = c.execute("SELECT 1 FROM alerts WHERE code=? AND params_json LIKE ? LIMIT 1",
+                             (PARTIAL, f'%"business_date": "{d}"%')).fetchone()
+            if not done:
+                db.alert(c, "WARNING", PARTIAL, {"business_date": str(d), **info}, "spike_flags", None)
+    except Exception:  # noqa: BLE001 - the result still says it
+        log.warning("spike flags partial alert not written", exc_info=True)
+    return info
+
+
+def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None) -> dict:
     """b. flags of the cached lines (data up to d-1), day0 = the first cached day. full (None = decided from the FLAG
     state: no finished full run of the scope yet, full_done; True = --reflag): every cached line, written for [first
     cached day, d-1] (the early days with a shorter history, as the research's fixed start), then the marker. Otherwise
     only the lines of [d-RECENT_DAYS, d-1] are recomputed and replaced (they have the full 180-day history in the 210-day
-    cache); the stored lines of the cache days before only get their next purchase day (_refresh_next_day). Writes in
-    transactions of WRITE_DAYS days. c. excess as of d."""
+    cache); the stored lines of the cache days before only get their next purchase day (_refresh_next_day). c. excess
+    as of d.
+    1.4.16 ATOMIC SWAP (module docstring): everything is computed / staged first, then ONE transaction on the staging
+    connection: the current-set check (SPIKE_LINES_SUPERSEDED when the stored day is later than d), the flag writes of
+    [w0, d-1] (per WRITE_DAYS chunk, all inside it), the next-purchase updates, the marker. The final rows, computed_for
+    values and marker JSON are those of the 1.4.15 sequence (chunk writes, refresh, marker, excess); computed_at is the
+    time of the write as before. c. comes after the commit in its own transaction (derived table, never read by SEL2:
+    a run killed between the two leaves it one run behind until the next success). meter: _Phases (None = not
+    measured)."""
     from .ml.sel2 import spike
+    meter = meter or _no_meter
     s = ss.get("sel2_pipeline")
     end = d - timedelta(days=1)
     with db.read() as c:
@@ -316,13 +527,16 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None) -> dict:
             full = mark is None
         chunks = _sku_chunks(c, scope_key)
         od = _open_days(c, first, end)
+    meter("prepare", sku_chunks=len(chunks))
     # a night after a gap (no flag run for > RECENT_DAYS days): from the day of the last flag run, so no cached line is
-    # left without flags (review R-148b)
+    # left without flags (review R-148b). 1.4.16: this also repairs legacy partial flags (flags_state): every day a run
+    # killed after this marker could have rewritten is >= w0 and is written again here.
     last = date.fromisoformat(mark.get("last_computed_for", mark["computed_for"])) if mark else d
     w0 = first if full else max(first, min(d - timedelta(days=RECENT_DAYS), last))
     groups = _groups(scope_key, d, first)
+    meter("groups", weeks=int(groups["computed_for"].nunique()) if len(groups) else 0)
     parts, n_lines = [], 0
-    for lo, hi in chunks:
+    for i, (lo, hi) in enumerate(chunks, 1):
         with db.read() as c:
             rows = c.execute("SELECT order_date, so_code, customer_id, sku_code, fc_code, qty FROM so_lines_cache WHERE "
                              "scope_key=? AND sku_code BETWEEN ? AND ? AND order_date BETWEEN ? AND ?",
@@ -335,24 +549,46 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None) -> dict:
         fl = spike.flag_lines(L, od, groups, pd.Timestamp(w0), pd.Timestamp(end), spike.HISTORY_DAYS,
                               data_end=pd.Timestamp(end), day0=pd.Timestamp(first))
         parts.append(fl[fl["n_signals_raw"] >= 1])
+        n_chunk = len(L)
         del L, fl
         gc.collect()
+        meter(f"flags {i}/{len(chunks)}", lines=n_chunk, flagged=len(parts[-1]))
     fl = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(spike.OUT_COLS))
-    written = next_days = 0
-    for a, b in _day_chunks(w0, end):
-        with db.tx() as c:
-            written += spike.write_flags(c, scope_key, fl, d, a, b)
-        _between_chunks()
+    del parts
     if not full:
         val = {**mark, "last_computed_for": str(max(d, last))}
-        next_days = _refresh_next_day(scope_key, first, w0, d)
     else:
         val = {"computed_for": str(d), "first_day": str(first), "last_computed_for": str(d)}
-    with db.tx() as c:
-        c.execute("INSERT INTO sync_state(name, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(name) DO "
-                  "UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
-                  (FULL_MARK + scope_key, json.dumps(val), now_iso()))
-    del fl, parts
+    c = db.connect()
+    try:
+        # STAGE (TEMP tables of c, no write lock): only rows of days < w0, which the swap's flag writes never touch
+        top = 0 if full else _stage_next_day(c, scope_key, w0, d)
+        meter("stage next-day", staged=top)
+        # SWAP: ONE write transaction. Its lock time was never measured before 1.4.16 (swap_seconds now); another
+        # writer waits at most its busy_timeout (30 s, db.connect) and then fails "database is locked". Any exception
+        # inside (also a kill: the open transaction is never committed) leaves the current set as it was.
+        t0 = time.monotonic()
+        written = next_days = 0
+        with db.tx(c):
+            stored = _newer_than(flags_state(c, scope_key), d)      # write lock held: no run can commit in between
+            if stored:
+                raise _superseded(stored, d)
+            at = now_iso()
+            for a, b in _day_chunks(w0, end):
+                written += spike.write_flags(c, scope_key, fl, d, a, b)
+                _in_swap("flags")
+            if top:
+                next_days = _apply_next_day(c, scope_key, first, d, top, at, own_tx=False)
+            _in_swap("next_day")
+            c.execute("INSERT INTO sync_state(name, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(name) DO "
+                      "UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
+                      (FULL_MARK + scope_key, json.dumps(val), now_iso()))
+        swap_s = round(time.monotonic() - t0, 3)
+    finally:
+        c.close()       # the TEMP tables go with the connection
+    meter("swap", written=written, next_day=next_days)
+    _between_chunks()
+    del fl
     gc.collect()
     with db.read() as c:
         stored = spike.read_flags(c, scope_key)
@@ -360,10 +596,12 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None) -> dict:
     cells = ex.cells_frame(d, LEVEL, s.spike_e4_n)
     with db.tx() as c:
         n_ex = spike.write_excess_daily(c, scope_key, cells, LEVEL, s.spike_e4_n, d)
+    meter("excess", rows=n_ex)
     return {"first_day": str(first), "written_from": str(w0), "full": full, "next_day_refreshed": next_days,
             "end": str(end), "chunks": len(chunks), "lines": n_lines, "flagged_lines": written,
             "stored_flag_rows": len(stored), "excess_rows": n_ex, "excess_total": round(float(cells["excess"].sum()), 3),
-            "level": LEVEL, "e4_n": s.spike_e4_n, "groups_weeks": int(groups["computed_for"].nunique()) if len(groups) else 0}
+            "level": LEVEL, "e4_n": s.spike_e4_n, "groups_weeks": int(groups["computed_for"].nunique()) if len(groups) else 0,
+            "swap_seconds": swap_s}
 
 
 def run(d: date | None = None, initial: bool = False, dry_run: bool = False, reflag: bool = False) -> dict:
@@ -391,8 +629,24 @@ def run(d: date | None = None, initial: bool = False, dry_run: bool = False, ref
         r = connector.fetch_so_lines(start, end, None, dry_run_only=True)
         return {**out, "status": "DRY_RUN", "estimated_bytes": r["estimated_bytes"], "cap_bytes": r["cap_bytes"],
                 "estimated_gb": round(r["estimated_bytes"] / 1e9, 3)}
-    out["lines"] = load_lines(scope_key, start, end, first)
-    out["flags"] = compute_flags(scope_key, d, full=True if reflag else None)
+    # 1.4.16: one SPIKE_LINES process per scope (BUSY before anything is read or written); the flag state is read
+    # under the lock: legacy partial flags -> alert + partial_before; a later stored day -> SUPERSEDED before BigQuery
+    # (the check inside the swap stays the one that counts)
+    meter = _Phases()
+    with spike_lock(scope_key):
+        with db.read() as c:
+            st = flags_state(c, scope_key)
+        partial = _note_partial(st, d, "child")
+        if partial:
+            out["partial_before"] = partial
+        stored = _newer_than(st, d)
+        if stored:
+            raise _superseded(stored, d)
+        try:
+            out["lines"] = load_lines(scope_key, start, end, first, meter=meter)
+            out["flags"] = compute_flags(scope_key, d, full=True if reflag else None, meter=meter)
+        finally:
+            out["phases"] = meter.items
     out["status"] = "DONE"
     return out
 
@@ -422,10 +676,22 @@ def job(job_id, params: dict) -> dict:
     started; else the child `spike-lines --date D --yes` (killed after child_timeout(): TIMEOUT_S, the first full run
     TIMEOUT_FULL_S). Never raises: anything but a DONE / SKIPPED result is {"status": "FAILED"} (the runner records the
     row FAILED, no retry, no ERROR alert) + ONE WARNING alert SPIKE_LINES_FAILED written here (no customer id in it).
-    D-1, the refresh and the export go on."""
+    D-1, the refresh and the export go on.
+    1.4.16: the child refused with SPIKE_LINES_SUPERSEDED (flags of a later day already stored, nothing written) ->
+    {"status": "SKIPPED", "reason_code": SPIKE_LINES_SUPERSEDED}: INFO log, no FAILED row, no alert. SPIKE_LINES_BUSY
+    (another run holds the scope's lock, nothing written) stays a failure whose cause shows the code. Legacy partial
+    flags (flags_state) seen before the child: ONE WARNING alert SPIKE_FLAGS_PARTIAL per day + "partial_before"."""
     from .jobs import resources
     d = date.fromisoformat(str((params or {}).get("business_date") or today_vn())[:10])
     res, code, err = None, None, None
+    partial = None
+    try:
+        sk = _scope_key()
+        with db.read() as c:
+            partial = _note_partial(flags_state(c, sk), d, "server")
+    except Exception:  # noqa: BLE001 - not a BIGQUERY scope / unreadable: the child decides
+        partial = None
+    extra = {"partial_before": partial} if partial else {}
     try:
         avail = resources.snapshot().get("commit_avail")
         need = min_commit_mb()
@@ -441,12 +707,15 @@ def job(job_id, params: dict) -> dict:
     except Exception as e:  # noqa: BLE001 - only a flag: D-1, the refresh and the export go on
         code = getattr(e, "code", None) or type(e).__name__
         err = f"{type(e).__name__}: {e}"[:1000]
+    if code == SUPERSEDED:
+        log.info("spike lines step superseded", extra={"ctx": {"business_date": str(d), "code": code}})
+        return {"status": "SKIPPED", "reason_code": SUPERSEDED, "detail": err, "business_date": str(d), **extra}
     if code is None:
-        return {**res, "business_date": str(d)}
+        return {**extra, **res, "business_date": str(d)}
     with db.tx() as c:
         db.alert(c, "WARNING", ALERT, {"business_date": str(d), "cause": code, "job_id": job_id}, "job", job_id)
     log.warning("spike lines step failed", extra={"ctx": {"business_date": str(d), "code": code}})
-    return {"status": "FAILED", "reason_code": ALERT, "cause": code, "error": err, "business_date": str(d)}
+    return {"status": "FAILED", "reason_code": ALERT, "cause": code, "error": err, "business_date": str(d), **extra}
 
 
 def today_row(conn, d: date) -> dict | None:

@@ -38,6 +38,12 @@ its own switch (1.1.8, see jobs/flows.py) and is planned only when that switch i
                         SUCCEEDED training: ONE catch-up CANDIDATE_TRAIN:<origin>:CATCHUP (same origin, same data
                         before it) once today's Excel exists or from export_deadline; once it SUCCEEDED, ONE forced
                         re-run of today (key FORECAST_REFRESH:<day>:RERUN, until refresh_deadline) as above.
+                        1.4.16 (lot G): a catch-up that FAILED OPEN_HOURS_INVALID (data not ready, not a training error)
+                        gets at most two more attempts, keys <origin key>:CATCHUP2 / :CATCHUP3, at most one attempt
+                        of the chain per Vietnam day, under the same conditions plus: outside the production windows,
+                        no operations lock file, free RAM / commit at the heavy-job thresholds (api/heavy_guard), and
+                        a read-only check that the open hours now pass the training's rule (sel2_jobs.open_hours_ready,
+                        at most every CATCHUP_RETRY_RECHECK; an error = not retried).
   FORECAST_EXPORT       schedule.refresh_enabled: at export_deadline, ONE stale Excel of today when no SEL2 run is
                         published and no export exists (key FORECAST_EXPORT:<day>:STALE); from avg_reexport_time (None =
                         off) ONE job per day re-exporting when the AVG_DEMAND table changed (key FORECAST_EXPORT:<day>:AVG)
@@ -80,11 +86,21 @@ MAX_MISSED_LOOKBACK_DAYS = 14
 PENDING_CLOSE_AFTER = timedelta(minutes=5)
 # 1.2.13: explanation caches (a run's whole panel, SHAP traces) are given back after this long without a request
 IDLE_CACHE_SECONDS = 30 * 60
+# 1.4.16 (lot G): extra catch-up attempts of a weekly origin after a catch-up that FAILED because its input was not ready
+CATCHUP_RETRY_SUFFIXES = ("CATCHUP2", "CATCHUP3")     # at most two more attempts per origin
+CATCHUP_RETRY_REASONS = ("OPEN_HOURS_INVALID",)        # = ml/sel2/errors.OPEN_HOURS_INVALID; never a training error
+CATCHUP_RETRY_RECHECK = timedelta(minutes=30)          # the open-hours check (a scan of the window) at most this often
+_catchup_ready: dict = {}                              # (key, Vietnam day) -> (time checked, result)
 _PKG = __name__.rsplit(".", 2)[0]
 
 
 def d0_key(d: date, hhmm: str) -> str:
     return f"D0_SYNC:{d.isoformat()}T{hhmm}"
+
+
+def catchup_keys(weekly_key: str) -> tuple[str, ...]:
+    """1.4.16: the catch-up keys of a weekly CANDIDATE_TRAIN key, in order (<key>:CATCHUP, :CATCHUP2, :CATCHUP3)."""
+    return (f"{weekly_key}:CATCHUP", *(f"{weekly_key}:{s}" for s in CATCHUP_RETRY_SUFFIXES))
 
 
 DAY_END_FLOWS = (("EOD_FORECAST_SNAPSHOT", "eod"), ("ACTUAL_CLOSE", "close"))     # 1.2.6 (job type, flow)
@@ -98,7 +114,8 @@ def plan(now: datetime, sched, active_source: str, last_heartbeat: datetime | No
     actions: list[dict] = []
     today = now.date()
     existing = {r["idempotency_key"]: r for r in db.rows(
-        conn, "SELECT idempotency_key, status, next_attempt_at, created_at FROM job_runs WHERE created_at>=?",
+        conn, "SELECT idempotency_key, status, next_attempt_at, created_at, reason_code FROM job_runs "
+              "WHERE created_at>=?",
         ((now_utc() - timedelta(days=MAX_MISSED_LOOKBACK_DAYS + 2)).isoformat(),))}
     grace = timedelta(minutes=sched.slot_grace_minutes)
     on = {"D0_SYNC": sched.d0_enabled, "D1_SYNC": sched.d1_enabled, "TRAIN_PUBLISH": sched.train_enabled,
@@ -425,7 +442,7 @@ def _plan_sel2_followups(now: datetime, sched, sel2, conn, existing: dict, actio
     busy = any(k.startswith(runner.refresh_key(day, "")) for k in inflight) or any(
         k.startswith("FORECAST_REFRESH:") and r["status"] in ("PENDING", "RUNNING", "RETRY_WAIT")
         and _refresh_day(k, r.get("created_at")) == day for k, r in existing.items())
-    trained = any(existing.get(k, {}).get("status") == "SUCCEEDED" for k in (kt, f"{kt}:CATCHUP"))
+    trained = any(existing.get(k, {}).get("status") == "SUCCEEDED" for k in (kt, *catchup_keys(kt)))
     if run is not None and kr not in existing and not busy and trained \
             and "MODEL_PREV_WEEK" in sel2_jobs.run_flags(run) and now <= vn_slot(today, sched.refresh_deadline):
         actions.append({"action": "run", "job_type": "FORECAST_REFRESH", "key": kr, "trigger": "SCHEDULE",
@@ -461,9 +478,12 @@ def _plan_candidate_catchup(now: datetime, sel2, active_source: str, conn, exist
     origin = today - timedelta(days=(today.isoweekday() - sel2.retrain_weekday) % 7)
     kw = f"CANDIDATE_TRAIN:{origin.isoformat()}"
     kc = f"{kw}:CATCHUP"
-    if kc in existing or kc in inflight or kw in inflight \
-            or existing.get(kw, {}).get("status") in ("PENDING", "RUNNING", "RETRY_WAIT"):
-        return              # once per origin; the weekly training (or its retry) is still under way
+    if kc in inflight or kw in inflight or existing.get(kw, {}).get("status") in ("PENDING", "RUNNING", "RETRY_WAIT"):
+        return              # the weekly training (or its retry) is still under way
+    if kc in existing:
+        # once per origin; 1.4.16 (lot G): except the retries of a catch-up that FAILED because its input was not ready
+        _plan_catchup_retry(now, sel2, conn, existing, actions, inflight, origin, kw)
+        return
     from ..ml.sel2 import jobs as sel2_jobs
     if now < vn_slot(today, sel2.export_deadline) and sel2_jobs.latest_export(conn, today) is None:
         return
@@ -472,6 +492,78 @@ def _plan_candidate_catchup(now: datetime, sel2, active_source: str, conn, exist
     actions.append({"action": "run", "job_type": "CANDIDATE_TRAIN", "key": kc, "trigger": "SCHEDULE",
                     "scheduled_for": now.replace(second=0, microsecond=0).isoformat(),
                     "params": {"origin": origin.isoformat()}})
+
+
+def _plan_catchup_retry(now: datetime, sel2, conn, existing: dict, actions: list, inflight, origin: date,
+                        kw: str) -> None:
+    """1.4.16 (lot G): the next key of catchup_keys(kw) (CATCHUP2, then CATCHUP3; none after) when the latest attempt
+    of the chain FAILED with a reason of CATCHUP_RETRY_REASONS (a training error, memory, timeout or cancellation is
+    never retried), no attempt of the chain is under way, none was created today (Vietnam day), the models of the origin
+    are still missing, today's Excel exists or export_deadline passed (as the first catch-up), the heavy-job guards
+    allow a start now and the open hours now pass the training's rule. The params carry why and which attempt."""
+    chain = catchup_keys(kw)
+    done = [k for k in chain if k in existing]
+    prev = done[-1]
+    i = chain.index(prev)
+    if i + 1 >= len(chain) or any(k in inflight for k in chain):
+        return              # the extra attempts are used up / one is in the workers
+    if any(existing[k]["status"] in ("PENDING", "RUNNING", "RETRY_WAIT") for k in done):
+        return
+    r = existing[prev]
+    if r["status"] != "FAILED" or r.get("reason_code") not in CATCHUP_RETRY_REASONS:
+        return
+    today = now.date()
+    for k in done:
+        at = parse_iso(existing[k].get("created_at"))
+        if at is None or at.astimezone(VN_TZ).date() >= today:
+            return          # at most one attempt of the chain per day (an unreadable time: not retried)
+    from ..ml.sel2 import jobs as sel2_jobs
+    if now < vn_slot(today, sel2.export_deadline) and sel2_jobs.latest_export(conn, today) is None:
+        return
+    if not sel2_jobs.models_missing(conn, origin):
+        return
+    if not _catchup_retry_guards(now, conn) or not _catchup_open_hours_ready(now, conn, origin, chain[i + 1]):
+        return
+    params = {"origin": origin.isoformat(), "retry_of": prev, "retry_n": i + 2, "reason_was": r["reason_code"]}
+    log.info("catch-up training retry planned", extra={"ctx": {"key": chain[i + 1], **params}})
+    actions.append({"action": "run", "job_type": "CANDIDATE_TRAIN", "key": chain[i + 1], "trigger": "SCHEDULE",
+                    "scheduled_for": now.replace(second=0, microsecond=0).isoformat(), "params": params})
+
+
+def _catchup_retry_guards(now: datetime, conn) -> bool:
+    """1.4.16 (lot G): the checks of the heavy-job buttons (api/heavy_guard) a catch-up retry must pass before it is
+    planned: not inside a production window, no operations lock file (OPS_LOCK / HEAVY_LOCK), free RAM / commit at least
+    the thresholds (a reading the platform cannot take never blocks, as for the buttons). An error = not planned."""
+    try:
+        from ..api import heavy_guard
+        if heavy_guard.forbidden_window(now) or heavy_guard.lock_names(heavy_guard.hl.ops_locks()):
+            return False
+        th, res = heavy_guard.thresholds(conn), heavy_guard.read_resources()
+        return all(res[k] is None or res[k] >= th[n] for k, n in (("free_ram_mb", "min_free_ram_mb"),
+                                                                  ("free_commit_mb", "min_free_commit_mb")))
+    except Exception:  # noqa: BLE001 - fail closed
+        log.warning("catch-up retry guards could not be read: not planned", exc_info=True)
+        return False
+
+
+def _catchup_open_hours_ready(now: datetime, conn, origin: date, key: str) -> bool:
+    """1.4.16 (lot G): sel2_jobs.open_hours_ready(origin), evaluated at most every CATCHUP_RETRY_RECHECK per key and
+    Vietnam day (the result in between is reused). An error = not ready (fail closed)."""
+    day = now.date().isoformat()
+    for k in [k for k in _catchup_ready if k[1] != day]:
+        _catchup_ready.pop(k, None)
+    hit = _catchup_ready.get((key, day))
+    if hit is not None and now - hit[0] < CATCHUP_RETRY_RECHECK:
+        return hit[1]
+    try:
+        from ..ml.sel2 import jobs as sel2_jobs
+        ok = bool(sel2_jobs.open_hours_ready(conn, origin))
+    except Exception:  # noqa: BLE001 - fail closed
+        log.warning("catch-up retry: open-hours check failed, not retried", exc_info=True,
+                    extra={"ctx": {"key": key, "origin": origin.isoformat()}})
+        ok = False
+    _catchup_ready[(key, day)] = (now, ok)
+    return ok
 
 
 def _d1_ok(conn, existing: dict, k1: str, now: datetime) -> bool:

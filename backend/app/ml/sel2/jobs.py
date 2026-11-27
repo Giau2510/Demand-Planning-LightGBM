@@ -8,6 +8,7 @@ sel2_pipeline.enabled is True; with False nothing here is called (exact 1.3.1 be
                     the pipeline's export hook): the heavy memory is given back when the child ends
   CANDIDATE_TRAIN   `python -m app.cli sel2-train --origin <retraining weekday> --yes` in a child process (timeout
                     sel2_pipeline.train_timeout_seconds); the scheduled weekly one or ONE catch-up of the week's origin
+                    (1.4.16: at most two more after a catch-up FAILED OPEN_HOURS_INVALID, see open_hours_ready)
   FORECAST_EXPORT   in this process (light): STALE = the day's Excel without a SEL2 run at export_deadline; AVG = a new
                     version after the AVG_DEMAND table refresh (sel2_pipeline.avg_reexport_time, None = off)
 The child runs with the same interpreter and environment (DF_DATA_DIR, LOCALAPPDATA ... inherited); its JSON result is
@@ -52,6 +53,7 @@ NOT_READY_CODES = ("OPEN_HOURS_INVALID", "REFRESH_WAITS_FOR_D1", "NOT_APPLICABLE
 OVERLAP_MIN_COMMIT_MB = 3072
 # the LightGBM candidates trained per weekly origin (= pipeline.TRAIN_ORDER, not imported for the same reason)
 TRAIN_MODELS = ("MOC", "V33_L112", "V36_two_stage")
+OPEN_HOURS_DAY0 = date(2025, 1, 1)      # 1.4.16: = data.DAY0 (not imported: data.py loads the training modules)
 _PKG = __name__.split(".", 1)[0]
 _BACKEND = Path(__file__).resolve().parents[3]          # folder holding the app package (cwd / PYTHONPATH of the child)
 _child_runner = None                                    # tests: a fake replacing run_child (never a real heavy child)
@@ -437,6 +439,77 @@ def models_missing(conn, origin: date) -> bool:
     done = {r["model"] for r in db.rows(conn, "SELECT DISTINCT model FROM candidate_train_runs WHERE scope_key=? AND "
                                               "origin_date=? AND status='SUCCEEDED'", (sk, origin.isoformat()))}
     return any(m not in done for m in TRAIN_MODELS)
+
+
+def open_hours_ready(conn, origin: date, lag_days: int | None = None, scope_key: str | None = None) -> bool:
+    """1.4.16 (lot G): read only, without loading the demand frame: True when the open-hours checks of data.load_inputs
+    for the training of `origin` (D = origin; active scope, sel2_pipeline.open_hours_lag_days unless given) pass on the
+    stored rows now - the same rules: the configured source's last day at most L days before origin-1; no demand row
+    without open hours before the last L days; each one inside them has status MISSING and a value of the same SKU x FC
+    within the L days before it (its demand row, else the source calendar up to the source's last day). The approved
+    open-hours override counts as a value, as lgbm.load_frame fills it. No active scope / no demand row: False. A read
+    error raises (the scheduler then does not retry)."""
+    from datetime import timedelta
+    from ...bq.aux_sources import open_hours_source
+    from ...data import open_hours_override
+    from ...data.demand import data_window, resolve_scope
+    if scope_key is None:
+        try:
+            scope_key = resolve_scope(conn)["scope_key"]
+        except Exception:  # noqa: BLE001 - no active scope: nothing to train
+            return False
+    lag = ss.get("sel2_pipeline", conn).open_hours_lag_days if lag_days is None else lag_days
+    end = origin - timedelta(days=1)
+    start = str(data_window(conn, today=origin)["start"])[:10]
+    if conn.execute("SELECT 1 FROM demand_daily WHERE scope_key=? AND order_date>=? AND order_date<=? LIMIT 1",
+                    (scope_key, start, str(end))).fetchone() is None:
+        return False
+    tbl, seller = open_hours_source()
+    last = conn.execute("SELECT MAX(open_date) FROM open_hours_daily WHERE source_table=? AND seller_code=? AND "
+                        "open_date <= ?", (tbl, seller, str(end))).fetchone()[0]
+    if last is None:
+        return False
+    last = date.fromisoformat(last[:10])
+    if (end - last).days > lag:
+        return False
+    ovr = open_hours_override.resolve(conn, scope_key, start, str(end)) or {}
+    filled = {(str(a["business_date"])[:10], a["sku_id"], a["fc_id"]): float(a["selected_hours"])
+              for a in ovr.get("applied") or []}
+    first_lag = end - timedelta(days=lag - 1) if lag else end + timedelta(days=1)
+    # rows without open hours before the lag days (an override row has its value): at most len(filled) + 1 read; NOT
+    # INDEXED = one sequential scan, as data.demand.load_demand (the key index would fetch every row again)
+    early = conn.execute("SELECT sku_id, fc_id, order_date FROM demand_daily NOT INDEXED WHERE scope_key=? AND "
+                         "order_date>=? AND order_date<? AND open_hours IS NULL LIMIT ?",
+                         (scope_key, start, str(first_lag), len(filled) + 1)).fetchall()
+    if any((str(d)[:10], s, f) not in filled for s, f, d in early):
+        return False
+    lo = max(date.fromisoformat(start), OPEN_HOURS_DAY0)     # first day of the calendar load_inputs reads
+    for s, f, d, st in conn.execute(
+            "SELECT sku_id, fc_id, order_date, open_hours_status FROM demand_daily WHERE scope_key=? AND order_date>=? "
+            "AND order_date<=? AND open_hours IS NULL", (scope_key, max(start, str(first_lag)), str(end))).fetchall():
+        if (str(d)[:10], s, f) in filled:
+            continue
+        if st != "MISSING":
+            return False
+        t = date.fromisoformat(str(d)[:10])
+        v = None
+        for j in range(1, lag + 1):
+            p = t - timedelta(days=j)
+            if str(p) >= start:                     # the frame holds the days of the data window only
+                r = conn.execute("SELECT open_hours FROM demand_daily WHERE scope_key=? AND sku_id=? AND fc_id=? AND "
+                                 "order_date>=? AND order_date<? LIMIT 1",
+                                 (scope_key, s, f, str(p), str(p + timedelta(days=1)))).fetchone()
+                v = float(r[0]) if r is not None and r[0] is not None else filled.get((str(p), s, f))
+            if v is None and lo <= p <= last:
+                r = conn.execute("SELECT total_open_hours FROM open_hours_daily WHERE source_table=? AND seller_code=? "
+                                 "AND sku_code=? AND fc_code=? AND open_date>=? AND open_date<? LIMIT 1",
+                                 (tbl, seller, s, f, str(p), str(p + timedelta(days=1)))).fetchone()
+                v = None if r is None or r[0] is None else float(r[0])
+            if v is not None:
+                break
+        if v is None:
+            return False
+    return True
 
 
 def latest_export(conn, d: date) -> dict | None:

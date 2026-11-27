@@ -552,6 +552,13 @@ CATALOG: dict[str, tuple[str, str]] = {
                                 "The customer column (bigquery.customer_id_column) is not set — the SO lines for the spike flags are not read."),
     "SPIKE_LINES_REFLAG_REQUIRED": ("Phạm vi này đã có dấu đột biến (dữ liệu học của làm sạch đột biến) — --initial chỉ chạy kèm --reflag (tính lại toàn bộ dấu của các dòng trong bộ nhớ đệm).",
                                     "This scope already has spike flags (training data of the spike cleaning) — --initial runs only with --reflag (derives the flags of every cached line again)."),
+    # 1.4.16 atomic spike-flag write (spike_lines.py, owner 27/11/2026: the current set is replaced only by a whole run)
+    "SPIKE_LINES_SUPERSEDED": ("Đã có dấu đột biến tính cho một ngày SAU ngày của lần chạy này — giữ nguyên bộ dấu hiện hành, lần chạy này không ghi gì (bỏ qua, không phải lỗi).",
+                               "Spike flags computed for a LATER day than this run's day are already stored — the current set is kept, this run wrote nothing (skipped, not an error)."),
+    "SPIKE_LINES_BUSY": ("Một lần chạy SPIKE_LINES khác của cùng phạm vi dữ liệu đang chạy — lần này không đọc, không ghi gì; bộ dấu hiện hành giữ nguyên.",
+                         "Another SPIKE_LINES run of the same data scope is in progress — this run read and wrote nothing; the current flag set is unchanged."),
+    "SPIKE_FLAGS_PARTIAL": ("Dấu đột biến đang lưu bị ghi dở bởi một lần chạy bị dừng giữa chừng (bản 1.4.15 trở về trước): ngày tính lớn nhất của dấu sau ngày của lần chạy hoàn tất gần nhất. Lần chạy thành công kế tiếp tính lại các ngày đó; giá trị cũ bị thay không khôi phục được.",
+                            "The stored spike flags were partly written by a run stopped midway (1.4.15 or older): their latest computed day is after the day of the last finished run. The next successful run recomputes those days; the replaced old values cannot be restored."),
     "SPIKE_CLEANING_SKIPPED": ("Làm sạch đơn đột biến đang bật nhưng chưa có dấu đột biến đủ mới cho ngày này — lần chạy dùng số bán gốc (không làm sạch).",
                                "Spike cleaning is on but no recent enough spike flags exist for this day — the run uses the raw demand (no cleaning)."),
     # 1.4.15 guarded data_policy fields (api/data_policy_routes.py)

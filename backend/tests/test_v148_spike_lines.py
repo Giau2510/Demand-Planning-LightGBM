@@ -351,7 +351,8 @@ def test_writes_are_short_transactions_another_connection_writes_between(sel2_on
         done.append(1)
     monkeypatch.setattr(spike_lines, "_on_chunk", other_writer)
     spike_lines.run(D)
-    assert len(done) == 30 + 30                                # 210 cache days and 210 flag days in 7-day chunks
+    # 210 cache days in 7-day chunks; 1.4.16: the flags are ONE atomic swap transaction (another writer after it)
+    assert len(done) == 30 + 1
     assert _count("SELECT COUNT(*) FROM so_lines_cache") == 210 * 12
 
 
