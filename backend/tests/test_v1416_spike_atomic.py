@@ -508,8 +508,10 @@ def test_a_run_still_busy_at_the_hang_time_leaves_its_stack_in_the_file(sel2_on,
     scope = _configure()
     _seed_db(scope, end=D)
     _fake()
-    monkeypatch.setattr(spike_lines, "child_timeout", lambda: spike_lines.HANG_MARGIN_S + 0.2)
-    monkeypatch.setattr(spike_lines, "_on_swap", lambda step: _time.sleep(1.5) if step == "before_swap" else None)
+    # the timer must fire while the run sits in the (pure Python) hook below, not inside a native pandas call (the stack of
+    # which can be cut at an <invalid frame>): a margin far above the compute time of the tiny data, a hook sleeping longer
+    monkeypatch.setattr(spike_lines, "child_timeout", lambda: spike_lines.HANG_MARGIN_S + 4.0)
+    monkeypatch.setattr(spike_lines, "_on_swap", lambda step: _time.sleep(7.0) if step == "before_swap" else None)
     assert spike_lines.run(D)["status"] == "DONE"
     text = _hang_path().read_text(encoding="utf-8")
     assert "Timeout" in text and "spike_lines.py" in text and "in run" in text
