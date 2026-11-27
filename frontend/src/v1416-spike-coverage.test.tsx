@@ -107,6 +107,23 @@ describe("1.4.16 spike coverage card", () => {
     expect(screen.getByTestId("spkcov-value-marker").textContent).toContain("ghi dở");
   });
 
+  it("partial flags are marked even when there is no marker (the payload says partial)", async () => {
+    backend({ ...FULL, status: "WARN", marker: { present: false, readable: true }, flags_state: { state: "PARTIAL", partial: true } });
+    await act(async () => { render(wrap(<SpikeCoverageCard />)); });
+    await waitFor(() => expect(screen.getByTestId("spkcov-value-marker")).toBeTruthy());
+    expect(screen.getByTestId("spkcov-value-marker").textContent).toBe("Chưa có · Cờ bị ghi dở");
+  });
+
+  it("the raw warning code is not printed next to the translated text (it stays in the tooltip)", async () => {
+    backend(WARN);
+    await act(async () => { render(wrap(<SpikeCoverageCard />)); });
+    await waitFor(() => expect(screen.getByTestId("spkcov-warning-NO_MARKER")).toBeTruthy());
+    const w = screen.getByTestId("spkcov-warning-NO_MARKER");
+    expect(w.textContent).not.toContain("· NO_MARKER");
+    expect(w.querySelector(".mono")).toBeNull();
+    expect(w.querySelector("[title='NO_MARKER']")).toBeTruthy();
+  });
+
   it("not applicable (not BigQuery): a clear answer and no table", async () => {
     backend(NA);
     await act(async () => { render(wrap(<SpikeCoverageCard />)); });

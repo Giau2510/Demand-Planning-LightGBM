@@ -9,8 +9,8 @@ they take effect without any data change for every section/key that was never sa
 
 Owner 25/11/2026 (inventory `reports/bao-cao/KIEM_KE_UI_1416_20261125.md`; user guide [docs/NUT-MOI-1416.md](docs/NUT-MOI-1416.md)).
 No schema change, no change of any default value, no change of the forecast calculation. Two new buttons start heavy work
-(they change models / flags, hence the numbers of the NEXT "Refresh"; the owner has not yet decided whether a switch that
-is OFF by default or an exemption applies to them: see the user guide, section "Warnings").
+(they change models / flags, hence the numbers of the NEXT "Refresh"; the owner waived the "switch OFF by default" rule for
+exactly these two buttons in writing on 25/11/2026: see the user guide, section "Warnings").
 Status at the time of writing (25/11/2026 evening): the tests are WRITTEN but NOT RUN; real results will be recorded in
 Part 3. Lint is not configured.
 
@@ -58,7 +58,8 @@ Part 3. Lint is not configured.
 
 * Lot J (27/11/2026): `model_max_age_days` = oldest LightGBM training origin a SEL2 day may use, in days before the day's
   own origin (`ml/sel2/pipeline.usable_origins` / `find_train`); default 7 = this week, else last week with
-  `MODEL_PREV_WEEK`, else `SEL2_NO_MODEL` (the 1.4.15 rule, same error detail); any older model keeps the same flag. Card
+  `MODEL_PREV_WEEK`, else `SEL2_NO_MODEL` (the 1.4.15 rule, same error detail; its text now names the allowed age and the
+  setting instead of "this week or the week before"); any older model keeps the same flag. Card
   "Weekly trained models" gets a read-only line (`GET /api/model-age-status`): a warning when a model has no usable
   training, an info line when only this week's is missing. Texts of `spike_timeout_seconds` corrected: since lot S a run
   stopped at its limit leaves the stored flags unchanged (older flags used, `SPIKE_FLAGS_STALE`; partial flags of 1.4.15 or
@@ -118,6 +119,9 @@ Part 3. Lint is not configured.
   `PARTIAL`, `STALE` (newest flags older than 2 days), `SHORT_HISTORY` (flags start later than the 210-day design explains by more
   than 7 days, or the cache span is under 80 % of the design), `LOW_SKU_COVERAGE` (under 5 % of the cached SKU x warehouse have a
   flag, judged from 100 cached SKU x warehouse). The thresholds are starting points (constants of `api/spike_coverage_routes.py`).
+  The flag figures count only the logic / history the model reads (`spike.LOGIC`, `spike.HISTORY_DAYS`, as `spike.read_flags`);
+  the cached SKU x warehouse count covers at most 1000 warehouses (`MAX_FC`): beyond, `cache.truncated` is true, the SKU share is
+  not given and `LOW_SKU_COVERAGE` is not judged.
   Made to catch the case of a SPIKE_LINES run that was short (2 min 42 s on the technician's server) because the historical flags
   were missing. Not a BigQuery scope: "not applicable". New files: `api/spike_coverage_routes.py`, `components/SpikeCoverageCard.tsx`,
   `i18n1416_f.ts` (prefix `spkcov.`), tests `test_v1416_spike_coverage.py`, `v1416-spike-coverage.test.tsx` (written, not run).

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, post, put, qs } from "../api";
 import { useI18n } from "../i18n";
@@ -34,7 +34,18 @@ export default function Jobs() {
   const [failuresOnly, setFailuresOnly] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const view = failuresOnly && !status;
-  const { shown, hiddenRows } = filterGroups(groupJobs(jobs.data ?? []), view, params.get("job"));
+  const deepId = params.get("job");
+  const { shown, hiddenRows } = filterGroups(groupJobs(jobs.data ?? []), view, deepId);
+  // The open state of a group comes from `expanded` ONLY (a header click always toggles; closing a row never collapses its
+  // group). The group of the deep-linked row is added once, as soon as the list holds that row.
+  const seededFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepId || seededFor.current === deepId) return;
+    const g = groupJobs(jobs.data ?? []).find((x) => x.count > 1 && x.rows.some((r) => r.id === deepId));
+    if (!g) return;
+    seededFor.current = deepId;
+    setExpanded((p) => new Set(p).add(g.key));
+  }, [jobs.data, deepId]);
   const toggleGroup = (k: string) => setExpanded((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const run = async (jt: string) => {
     const r = await act.run(() => post("/api/jobs/run", { job_type: jt }));
@@ -182,7 +193,7 @@ export default function Jobs() {
                 {shown.map((g) => {
                   if (g.count === 1) return jobRow(g.rows[0], false);
                   const j = g.rows[0];
-                  const isOpen = expanded.has(g.key) || g.rows.some((x) => x.id === open);
+                  const isOpen = expanded.has(g.key);
                   return (
                     <Fragment key={g.key}>
                       <tr data-testid="job-group" aria-expanded={isOpen} title={t(isOpen ? "jobsgrp.collapse" : "jobsgrp.expand")} onClick={() => toggleGroup(g.key)}>

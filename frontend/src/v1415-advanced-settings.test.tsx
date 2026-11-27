@@ -304,6 +304,23 @@ describe("1.4.15 advanced settings page", () => {
     ]);
   });
 
+  it("1.4.16: a field with multiple_of gets step = multiple_of and a value that is not a multiple is explained and blocks the preview; other fields keep their step", async () => {
+    const age = e("sel2_pipeline", "model_max_age_days", "LOW", "Tuổi tối đa của mô hình", 7, { type: "int", ge: 7, le: 28, multiple_of: 7 });
+    backend({ state: state({ entries: [...ENTRIES, age] }) });
+    await mount();
+    const btn = screen.getByTestId("adv-preview") as HTMLButtonElement;
+    expect(input("sel2_pipeline.model_max_age_days").step).toBe("7");
+    expect(input("schedule.report_weekday").step).toBe("1");                              // unchanged for the other fields
+    fireEvent.change(input("sel2_pipeline.model_max_age_days"), { target: { value: "10" } });
+    expect(screen.getByTestId("adv-bad-sel2_pipeline.model_max_age_days").textContent).toContain("bội số của 7");
+    expect(btn.disabled).toBe(true);
+    fireEvent.change(input("sel2_pipeline.model_max_age_days"), { target: { value: "30" } });   // out of range wins its own message
+    expect(screen.getByTestId("adv-bad-sel2_pipeline.model_max_age_days").textContent).toBe("Ngoài khoảng cho phép.");
+    fireEvent.change(input("sel2_pipeline.model_max_age_days"), { target: { value: "14" } });
+    expect(screen.queryByTestId("adv-bad-sel2_pipeline.model_max_age_days")).toBeNull();
+    expect(btn.disabled).toBe(false);
+  });
+
   it("recent changes: undo goes through the preview (values before the change), the confirmation and POST /undo by audit_id; an undone row has no button", async () => {
     const calls = backend();
     await mount();

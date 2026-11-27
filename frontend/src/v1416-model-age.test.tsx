@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "./i18n";
 import WeeklyModelsCard from "./components/WeeklyModelsCard";
 
@@ -24,13 +24,15 @@ const NONE = { ...base, status: "NO_MODEL", models: ["MOC", "V33_L112", "V36_two
 const NA = { applicable: false, status: "NOT_APPLICABLE", reason: "SEL2_OFF", today: "2026-11-25", models: [] };
 
 let calls: { url: string; method: string }[] = [];
+let ageAnswered = 0;      // number of /api/model-age-status answers handed back by the fake
 function backend(age: unknown, ageStatus = 200) {
   calls = [];
+  ageAnswered = 0;
   globalThis.fetch = vi.fn(async (url: any, init?: any) => {
     const u = String(url);
     calls.push({ url: u, method: init?.method ?? "GET" });
     if (u.startsWith("/api/training/weekly-models")) return json(WEEKLY);
-    if (u === "/api/model-age-status") return json(age, ageStatus);
+    if (u === "/api/model-age-status") { ageAnswered += 1; return json(age, ageStatus); }
     return json({ code: "TEST_UNAVAILABLE" }, 503);
   }) as any;
 }
@@ -68,6 +70,10 @@ describe("1.4.16 model age line", () => {
       backend(body, st);
       await mount();
       await screen.findByTestId("wk-answer");
+      // the age line must have been requested AND answered before "nothing shown" means anything
+      await waitFor(() => expect(ageAnswered).toBe(1));
+      await act(async () => { await new Promise((r) => setTimeout(r, 25)); });   // let the response be read and the state settle
+      expect(calls.filter((c) => c.url === "/api/model-age-status")).toHaveLength(1);
       expect(screen.queryByTestId("modage-warning")).toBeNull();
       expect(screen.queryByTestId("modage-info")).toBeNull();
     }

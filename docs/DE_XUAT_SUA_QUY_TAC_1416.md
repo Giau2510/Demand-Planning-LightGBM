@@ -37,7 +37,7 @@ CAI-DAT-NANG-CAO): chưa kiểm cách đồng bộ hai bản; nếu cần thêm 
  | Web UI design system (tokens, icons, components) | [docs/02_kien_truc_du_lieu/UI-DESIGN-SYSTEM.md](docs/02_kien_truc_du_lieu/UI-DESIGN-SYSTEM.md) |
  | Forecast & actual history (D+1 storage, session choice, actual status, KPI) | [docs/02_kien_truc_du_lieu/LICH-SU-FORECAST.md](docs/02_kien_truc_du_lieu/LICH-SU-FORECAST.md) |
  | Advanced settings and guarded write buttons (1.4.15, user guide) | [docs/CAI-DAT-NANG-CAO.md](docs/CAI-DAT-NANG-CAO.md) |
-+| New buttons and cards of 1.4.16: catch-up training, SPIKE_LINES run, heavy-work card, BigQuery Save confirmation (user guide) | [docs/NUT-MOI-1416.md](docs/NUT-MOI-1416.md) |
++| New buttons and cards of 1.4.16: catch-up training, SPIKE_LINES run, heavy-work card, spike flag coverage card, model age line, BigQuery Save confirmation (user guide) | [docs/NUT-MOI-1416.md](docs/NUT-MOI-1416.md) |
  | Version history | [CHANGELOG.md](CHANGELOG.md) |
 ```
 

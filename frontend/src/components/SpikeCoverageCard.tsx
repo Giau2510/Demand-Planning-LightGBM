@@ -37,8 +37,8 @@ export default function SpikeCoverageCard() {
       : t("spkcov.cache").replace("{a}", fmtDate(a.cache.first)).replace("{b}", fmtDate(a.cache.last)).replace("{d}", fmtNum(a.cache.days_cached)).replace("{s}", fmtNum(a.cache.series))],
     ["flags", t("spkcov.row.flags"), a.flags.rows === 0 ? t("spkcov.flags_none")
       : t("spkcov.flags").replace("{a}", fmtDate(a.flags.first_day)).replace("{b}", fmtDate(a.flags.last_day)).replace("{d}", fmtNum(a.flags.days_with_flags)).replace("{s}", fmtNum(a.flags.series)).replace("{r}", fmtNum(a.flags.rows))],
-    ["marker", t("spkcov.row.marker"), !a.marker.present ? t("spkcov.marker_none")
-      : t("spkcov.marker").replace("{c}", fmtDate(a.marker.computed_for)).replace("{f}", fmtDate(a.marker.first_day)).replace("{l}", fmtDate(a.marker.last_computed_for)) + (a.flags_state.partial ? ` · ${t("spkcov.partial_yes")}` : "")],
+    ["marker", t("spkcov.row.marker"), (!a.marker.present ? t("spkcov.marker_none")
+      : t("spkcov.marker").replace("{c}", fmtDate(a.marker.computed_for)).replace("{f}", fmtDate(a.marker.first_day)).replace("{l}", fmtDate(a.marker.last_computed_for))) + (a.flags_state.partial ? ` · ${t("spkcov.partial_yes")}` : "")],
     ["range", t("spkcov.row.range"), t("spkcov.range").replace("{a}", fmtDate(a.coverage.first_day)).replace("{b}", fmtDate(a.coverage.last_day))],
     ["age", t("spkcov.row.age"), a.flags.age_days === null ? "—" : t("spkcov.age").replace("{n}", fmtNum(a.flags.age_days))],
     ["window-pct", t("spkcov.row.window_pct"), pct(a.coverage.window_pct)],
@@ -60,7 +60,7 @@ export default function SpikeCoverageCard() {
               : <div className="alert warn small" data-testid="spkcov-answer"><b>{t("spkcov.warn").replace("{n}", String(d.warnings.length))}</b></div>}
             {d.warnings.map((w) => (
               <div key={w.code} className={`alert ${w.severity === "critical" ? "bad" : "warn"} small`} data-testid={`spkcov-warning-${w.code}`} data-severity={w.severity}>
-                <div><b>{t(`spkcov.sev.${w.severity}`)}</b> · <span className="mono">{w.code}</span></div>
+                <div title={w.code}><b>{t(`spkcov.sev.${w.severity}`)}</b></div>
                 <div data-testid={`spkcov-warning-text-${w.code}`}>{say(w.message)}</div>
                 <div data-testid={`spkcov-todo-${w.code}`}><b>{t("spkcov.todo")}</b>{lang === "vi" ? w.todo.vi : w.todo.en}</div>
               </div>

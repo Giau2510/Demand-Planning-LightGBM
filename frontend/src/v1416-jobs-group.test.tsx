@@ -10,7 +10,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const wrap = (el: React.ReactNode, at = "/jobs") => <I18nProvider><MemoryRouter initialEntries={[at]}>{el}</MemoryRouter></I18nProvider>;
 beforeEach(() => { localStorage.clear(); window.confirm = vi.fn(() => true); document.getElementById("df-remote-banner")?.remove(); });
 
-const row = (id: string, job_type: string, status: string, reason_code: string | null, minute: number, extra: Partial<JobRow> = {}): JobRow & Record<string, any> => ({
+const row = (id: string, job_type: string, status: string, reason_code: string | null, minute: number, extra: Record<string, any> = {}): JobRow & Record<string, any> => ({
   id, job_type, status, reason_code, created_at: `2026-11-26T10:${String(59 - minute).padStart(2, "0")}:00Z`, trigger: "SCHEDULED",
   attempt: 1, max_attempts: 1, stage: "DONE", ...extra,
 });
@@ -157,6 +157,35 @@ describe("1.4.16 Jobs page list", () => {
     await screen.findByTestId("job-row-S3");
     expect(screen.getByTestId("job-row-S1")).toBeTruthy();                              // its group is expanded
     expect(document.getElementById("job-S3")).toBeTruthy();                             // and the detail line is open
+  });
+
+  it("a group opened only by the deep link still toggles on a header click; closing the open row never collapses its group", async () => {
+    backend();
+    await act(async () => { render(wrap(<Jobs />, "/jobs?job=S3")); });
+    await screen.findByTestId("job-row-S3");
+    // closing the open row: the detail goes away, the group stays expanded
+    await act(async () => { fireEvent.click(screen.getByTestId("job-row-S3")); });
+    expect(document.getElementById("job-S3")).toBeNull();
+    expect(screen.getByTestId("job-row-S1")).toBeTruthy();
+    expect(screen.getByTestId("job-row-S3")).toBeTruthy();
+    // the header click collapses it, a second click opens it again
+    const header = screen.getAllByTestId("job-group")[0];
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { fireEvent.click(header); });
+    expect(screen.queryByTestId("job-row-S1")).toBeNull();
+    expect(screen.getAllByTestId("job-group")[0].getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fireEvent.click(screen.getAllByTestId("job-group")[0]); });
+    expect(screen.getByTestId("job-row-S1")).toBeTruthy();
+  });
+
+  it("with the deep-linked row's detail still open, a header click collapses the group (the open row does not force it open)", async () => {
+    backend();
+    await act(async () => { render(wrap(<Jobs />, "/jobs?job=S3")); });
+    await screen.findByTestId("job-row-S3");
+    expect(document.getElementById("job-S3")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getAllByTestId("job-group")[0]); });
+    expect(screen.queryByTestId("job-row-S3")).toBeNull();
+    expect(screen.getAllByTestId("job-group")[0].getAttribute("aria-expanded")).toBe("false");
   });
 
   it("no active row is ever hidden, whatever the number of successes; the list still comes from /api/jobs?...limit=300", async () => {

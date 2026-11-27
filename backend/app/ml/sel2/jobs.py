@@ -472,6 +472,9 @@ def open_hours_ready(conn, origin: date, lag_days: int | None = None, scope_key:
     last = date.fromisoformat(last[:10])
     if (end - last).days > lag:
         return False
+    # an applied key always has its stored demand row (resolve: ROW_NOT_FOUND is never applied; fill gives a value to
+    # that row only), so `known` below takes the override keys through their demand rows, exactly as load_inputs reads
+    # them from the filled frame: an override never stands for a day without a demand row
     ovr = open_hours_override.resolve(conn, scope_key, start, str(end)) or {}
     filled = {(str(a["business_date"])[:10], a["sku_id"], a["fc_id"]): float(a["selected_hours"])
               for a in ovr.get("applied") or []}

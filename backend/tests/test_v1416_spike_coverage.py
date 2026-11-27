@@ -254,6 +254,40 @@ def test_several_fc_are_counted_as_separate_series(bq):
     assert _get(bq)["cache"]["series"] == 6
 
 
+def test_series_count_capped_by_max_fc_is_flagged_truncated_and_not_judged(bq, monkeypatch):
+    """Review (lot I): more fc_code than MAX_FC -> the cached SKU x kho number is a lower bound: truncated, no sku_pct and
+    no LOW_SKU_COVERAGE judged on it (it would compare the flags of every FC with the cache of some)."""
+    _fresh(cache=False, flag_days=("2026-11-20",))
+    _cache(skus=tuple(f"S{i:03d}" for i in range(120)), fcs=("F0", "F1", "F2"))     # 360 cached, 1 flagged (< 5 %)
+    b = _get(bq)
+    assert b["cache"]["truncated"] is False and b["cache"]["series"] == 360 and "LOW_SKU_COVERAGE" in _codes(b)
+    monkeypatch.setattr(sc, "MAX_FC", 2)
+    b = _get(bq)
+    assert b["cache"]["truncated"] is True and b["cache"]["series"] == 240
+    assert b["coverage"]["sku_pct"] is None and "LOW_SKU_COVERAGE" not in _codes(b)
+    monkeypatch.setattr(sc, "MAX_FC", 3)                                            # exactly MAX_FC fc_code: complete
+    b = _get(bq)
+    assert b["cache"]["truncated"] is False and b["cache"]["series"] == 360 and "LOW_SKU_COVERAGE" in _codes(b)
+
+
+def test_flag_counts_keep_only_the_logic_and_history_the_model_reads(bq):
+    """Review (lot I): rows of another logic / history_days (not read by spike.read_flags) are not counted."""
+    from app.ml.sel2 import spike
+    assert (spike.LOGIC, spike.HISTORY_DAYS) == ("v3", 180)                         # what _flags writes
+    _fresh(flag_days=("2026-11-20",))
+    cols = ("fc_code, so_code, customer_id, qty, group_code, min_qty, n_prev, cust_med, gap_med, n_gaps, next_day, kept, T1, "
+            "T2, T4, T7, n_signals_raw, exc_wholesale, exc_periodic, exc_demand, is_regular, computed_at")
+    with db.tx() as c:
+        for logic, hist in (("v2", 180), ("v3", 90)):
+            c.execute(f"INSERT INTO spike_flag_lines(scope_key, logic, history_days, d, sku_code, computed_for, {cols}) "
+                      f"SELECT scope_key, ?, ?, '2026-03-01', 'OLD', '2026-03-02', {cols} FROM spike_flag_lines "
+                      "WHERE scope_key=? AND logic='v3' AND history_days=180", (logic, hist, SCOPE))
+    b = _get(bq)
+    assert b["flags"] == {"first_day": "2026-11-20", "last_day": "2026-11-20", "days_with_flags": 1, "series": 1, "rows": 1,
+                          "max_computed_for": "2026-11-27", "age_days": 0}
+    assert b["warnings"] == []
+
+
 def test_flags_and_cache_of_another_scope_are_ignored(bq):
     _fresh()
     _flags(scope=OTHER, days=("2026-01-05",), computed_for="2026-05-01", skus=("X1", "X2"))

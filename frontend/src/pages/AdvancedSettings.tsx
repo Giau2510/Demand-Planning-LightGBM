@@ -10,7 +10,7 @@ import { normReason, reasonLen, BusyNotice, RiskBadge, errParams, stable, useFmt
 // by section: label, consequence, current value, code default, risk. Edit several fields -> preview (writes nothing) ->
 // the confirmation of the highest risk -> apply (compare-and-set with the values read here) -> recent changes with undo.
 
-interface Constraints { type?: string; ge?: number; gt?: number; le?: number; lt?: number; max_length?: number; min_length?: number; choices?: unknown[] }
+interface Constraints { type?: string; ge?: number; gt?: number; le?: number; lt?: number; max_length?: number; min_length?: number; multiple_of?: number; choices?: unknown[] }
 interface AdvEntry {
   section: string; key: string; risk: Risk; editable: boolean; label_vi: string; label_en: string; desc_vi: string; desc_en: string;
   only_increase: boolean; path_rule: string | null; reason_code: string | null; own_path: string | null; exportable: boolean;
@@ -64,6 +64,8 @@ function problem(e: AdvEntry, d: Draft | undefined): string | null {
     if (isInt(e) && !Number.isInteger(v)) return "adv.bad_number";
     if ((c.ge != null && v < c.ge) || (c.gt != null && v <= c.gt) || (c.le != null && v > c.le) || (c.lt != null && v >= c.lt)) return "adv.bad_range";
     if (e.only_increase && typeof e.value === "number" && v < e.value) return "adv.bad_decrease";
+    // 1.4.16: a field with `multiple_of` (e.g. sel2_pipeline.model_max_age_days, 7..28 step 7) accepts only its multiples
+    if (c.multiple_of != null && c.multiple_of > 0) { const q = v / c.multiple_of; if (Math.abs(q - Math.round(q)) > 1e-9) return "advms.bad_multiple"; }
   }
   return null;
 }
@@ -112,7 +114,7 @@ function Control({ e, d, set }: { e: AdvEntry; d: Draft | undefined; set: (x: Dr
     const c = e.constraints;
     const min = c.ge ?? c.gt;
     box = (
-      <input type="number" data-testid={id} min={e.only_increase && typeof e.value === "number" ? e.value : min} max={c.le ?? c.lt} step={isInt(e) ? 1 : "any"}
+      <input type="number" data-testid={id} min={e.only_increase && typeof e.value === "number" ? e.value : min} max={c.le ?? c.lt} step={e.constraints.multiple_of ?? (isInt(e) ? 1 : "any")}
         value={eff === null || eff === undefined ? "" : String(eff)}
         onChange={(ev) => {
           if (ev.target.value === "") { nullable(e) ? same(null) : set({ value: null, invalid: true }); return; }
@@ -136,7 +138,7 @@ function Control({ e, d, set }: { e: AdvEntry; d: Draft | undefined; set: (x: Dr
   return (
     <div className="stack tight">
       {box}
-      {bad && <span className="small bad-t" data-testid={`adv-bad-${k2(e.section, e.key)}`}>{t(bad)}</span>}
+      {bad && <span className="small bad-t" data-testid={`adv-bad-${k2(e.section, e.key)}`}>{t(bad).replace("{n}", String(e.constraints.multiple_of ?? ""))}</span>}
     </div>
   );
 }

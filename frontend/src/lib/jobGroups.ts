@@ -33,6 +33,7 @@ const ms = (s: string | null | undefined) => { const n = s ? Date.parse(s) : NaN
 /** Collapses ADJACENT rows (in the order given) of the same kind; a group of one is a normal row. */
 export function groupJobs(rows: JobRow[]): JobGroup[] {
   const out: JobGroup[] = [];
+  if (!Array.isArray(rows)) return out;     // an unexpected answer shape shows an empty list, never a crash
   for (const r of rows) {
     const last = out[out.length - 1];
     if (last && sameKind(last.rows[0], r)) last.rows.push(r);

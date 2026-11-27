@@ -321,6 +321,49 @@ def test_open_hours_ready_agrees_with_load_inputs(case):
     assert loads is (case in expected)                  # the fixture really covers both outcomes
 
 
+def _override_s01_on_30_10(monkeypatch, with_row: bool):
+    """An approved open-hours override (data/open_hours_override, faked for SCOPE) of S01 x FC1 on 30/10, the only possible
+    value of S01's MISSING row of 31/10: no demand row on 29/10, no source calendar of S01 on 29..31/10. with_row: the
+    stored 30/10 row the approval was made for (MULTI_ITEM, no value); else no demand row at all on 30/10."""
+    from app.data import open_hours_override as oo
+    monkeypatch.setattr(oo, "APPROVED_KEYS", (("2026-10-30", "S01", "FC1", 5.0, 2, {"S01.1": 20.0, "S01.2": 24.0}),))
+    monkeypatch.setattr(oo, "current_scope_key", lambda conn=None: SCOPE)
+    _seed()
+    _drop_demand(["2026-10-29"] + ([] if with_row else ["2026-10-30"]), S01)
+    _change(["2026-10-29", "2026-10-30", "2026-10-31"], ["2026-10-31"], key_sql=S01)
+    if with_row:
+        with db.tx() as c:
+            c.execute("UPDATE demand_daily SET open_hours=NULL, open_hours_status=?, qty=5.0, n_orders=2, loaded_at=? "
+                      "WHERE order_date='2026-10-30'" + S01, (oo.STATUS, oo.APPROVED_LOADED_AT))
+
+
+@pytest.mark.parametrize("with_row", [True, False])
+def test_open_hours_ready_counts_an_override_exactly_as_load_inputs(monkeypatch, with_row):
+    """Review (lot G): the override is a value of a day only through its stored demand row. With the row, both checks
+    pass (the 31/10 row takes the 30/10 override value); an approved key WITHOUT a demand row on its day is never applied
+    (resolve: ROW_NOT_FOUND), so load_inputs has no value for 31/10 and open_hours_ready must say False too (True would
+    start a retry that fails again)."""
+    from app.data import open_hours_override as oo
+    _override_s01_on_30_10(monkeypatch, with_row)
+    with db.read() as c:
+        res = oo.resolve(c, SCOPE, "2026-01-01", "2026-10-31")
+        assert [a["business_date"] for a in res["applied"]] == (["2026-10-30"] if with_row else [])
+        if not with_row:
+            assert [x["not_applied_reason"] for x in res["not_applied"]] == ["ROW_NOT_FOUND"]
+        try:
+            inputs = data.load_inputs(c, SCOPE, D, 2)
+            loads = True
+        except errors.Sel2Error as e:
+            assert e.code == OHI
+            loads = False
+        ready = sel2_jobs.open_hours_ready(c, D, lag_days=2, scope_key=SCOPE)
+    assert loads is with_row and ready is loads
+    if with_row:
+        f = inputs.frame
+        row = f[(f["sku_id"] == "S01") & (f["order_date"].astype(str).str[:10] == "2026-10-31")]
+        assert row["open_hours"].tolist() == [24.0]                     # the override's maximum, carried to 31/10
+
+
 def _many_missing(scope, n_keys, prefix):
     """n_keys series of `scope`: demand rows 28..31/10 (31/10 without open hours, status MISSING), the source calendar
     up to 30/10 - every row of 31/10 is filled from 30/10 within the lag."""

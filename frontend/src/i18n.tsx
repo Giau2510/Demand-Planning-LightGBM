@@ -7,6 +7,7 @@ import { DICT_1416_D } from "./i18n1416_d";
 import { DICT_1416_E } from "./i18n1416_e";
 import { DICT_1416_F } from "./i18n1416_f";
 import { DICT_1416_G } from "./i18n1416_g";
+import { DICT_1416_H } from "./i18n1416_h";
 export type Lang = "vi" | "en";
 
 // [Tiếng Việt, English]
@@ -2257,7 +2258,7 @@ function initialLang(): Lang {
 let _numberLocale = "vi-VN";
 export const numberLocale = () => _numberLocale;
 // 1.4.16: texts of the new cards live in i18n1416_*.ts
-Object.assign(DICT, DICT_1416_A, DICT_1416_B, DICT_1416_C, DICT_1416_D, DICT_1416_E, DICT_1416_F, DICT_1416_G);
+Object.assign(DICT, DICT_1416_A, DICT_1416_B, DICT_1416_C, DICT_1416_D, DICT_1416_E, DICT_1416_F, DICT_1416_G, DICT_1416_H);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang);

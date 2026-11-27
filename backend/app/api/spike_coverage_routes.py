@@ -12,8 +12,10 @@ GET /api/spike-coverage
               CONFIGURED start: the OPEN_HOURS_COVERAGE start rule is not applied here because it needs a full scan of
               demand_daily, the rule is only reported)
     cache     so_lines_cache: first / last order_date, span in days, number of days cached, days cached inside the flagged
-              range, number of SKU x kho (fc_code, sku_code) with cached lines
-    flags     spike_flag_lines: first / last d, number of distinct days with flags, SKU x kho with flags, rows,
+              range, number of SKU x kho (fc_code, sku_code) with cached lines and `truncated` (true: more than MAX_FC
+              fc_code, the number covers the first MAX_FC only: sku_pct is then null and LOW_SKU_COVERAGE not judged)
+    flags     spike_flag_lines of the logic / history the model reads (spike.LOGIC, spike.HISTORY_DAYS, as
+              spike.read_flags): first / last d, number of distinct days with flags, SKU x kho with flags, rows,
               MAX(computed_for), age of the newest flags in days (today - newest computed_for)
     marker    sync_state spike_flags_full:<scope> (computed_for, first_day, last_computed_for) and flags_state (lot S)
     coverage  first_day .. last_day of the flagged range, window_pct, expected_pct, cache_pct, sku_pct
@@ -41,7 +43,8 @@ Warnings (STARTING POINTS, the constants below are not tuned on data; change the
   SHORT_HISTORY    warning   marker first_day later than expected_first by more than SHORT_TOLERANCE_DAYS, OR the cache span
                              shorter than CACHE_MIN_FRACTION of the designed span (min(210, window days)), or an empty cache
   LOW_SKU_COVERAGE warning   fewer SKU x kho with flags than LOW_SKU_FRACTION of the SKU x kho with cached lines (only
-                             judged with at least LOW_SKU_MIN_SERIES cached SKU x kho and at least one flag row)
+                             judged with at least LOW_SKU_MIN_SERIES cached SKU x kho, at least one flag row and a count
+                             that is not truncated)
 Every warning carries what to do in plain Vietnamese / English. None mentions the full-history mode.
 
 Cost (one request): the flags of ONE scope are read twice (one aggregate pass + one GROUP BY of ~200k rows through the
@@ -109,18 +112,22 @@ def _warn(code: str, severity: str, vi: str, en: str, todo_vi: str, todo_en: str
             "todo": {"vi": todo_vi, "en": todo_en}, "params": params}
 
 
-def _cache_series(c, sk: str) -> int:
-    """Number of SKU x kho (fc_code, sku_code) with cached lines: a loose index scan per fc_code, never a table scan."""
+def _cache_series(c, sk: str) -> tuple[int, bool]:
+    """(number of SKU x kho (fc_code, sku_code) with cached lines, truncated): a loose index scan per fc_code, never a
+    table scan. truncated = more than MAX_FC fc_code: the number counts the first MAX_FC only (a lower bound)."""
     total, fc, n = 0, c.execute("SELECT MIN(fc_code) FROM so_lines_cache WHERE scope_key=?", (sk,)).fetchone()[0], 0
     while fc is not None and n < MAX_FC:
         total += c.execute(_SKU_SQL, {"k": sk, "f": fc}).fetchone()[0]
         fc = c.execute("SELECT MIN(fc_code) FROM so_lines_cache WHERE scope_key=? AND fc_code>?", (sk, fc)).fetchone()[0]
         n += 1
-    return total
+    return total, fc is not None
 
 
 def _facts(c, sk: str, today: date) -> dict:
-    """Every number of the answer, read in one snapshot. No decision here (see _warnings)."""
+    """Every number of the answer, read in one snapshot. No decision here (see _warnings). The flag counts are those of
+    the flags the model reads (spike.read_flags: logic spike.LOGIC, spike.HISTORY_DAYS); the partial state keeps every
+    logic / history, as spike_lines.flags_state."""
+    from ..ml.sel2 import spike
     c.execute("PRAGMA query_only=ON")
     c.execute("BEGIN")
     try:
@@ -135,16 +142,17 @@ def _facts(c, sk: str, today: date) -> dict:
             mark = None
             st = {"state": "NO_MARKER", "marker_last": None, "partial": False, "max_computed_for": c.execute(
                 "SELECT MAX(computed_for) FROM spike_flag_lines WHERE scope_key=?", (sk,)).fetchone()[0]}
+        lh = (sk, spike.LOGIC, spike.HISTORY_DAYS)
         fr = c.execute("SELECT MIN(d), MAX(d), COUNT(DISTINCT d), COUNT(*), MAX(computed_for) FROM spike_flag_lines "
-                       "WHERE scope_key=?", (sk,)).fetchone()
-        f_series = c.execute("SELECT COUNT(*) FROM (SELECT 1 FROM spike_flag_lines WHERE scope_key=? GROUP BY fc_code, "
-                             "sku_code)", (sk,)).fetchone()[0]
+                       "WHERE scope_key=? AND logic=? AND history_days=?", lh).fetchone()
+        f_series = c.execute("SELECT COUNT(*) FROM (SELECT 1 FROM spike_flag_lines WHERE scope_key=? AND logic=? AND "
+                             "history_days=? GROUP BY fc_code, sku_code)", lh).fetchone()[0]
         cache_days = [r[0][:10] for r in c.execute(_DAYS_SQL, {"k": sk}).fetchall()]
-        c_series = _cache_series(c, sk) if cache_days else 0
+        c_series, c_trunc = _cache_series(c, sk) if cache_days else (0, False)
     finally:
         c.execute("COMMIT")
     return {"win": win, "mark": mark, "mark_ok": mark_ok, "state": st, "flags": fr, "f_series": f_series,
-            "cache_days": cache_days, "c_series": c_series}
+            "cache_days": cache_days, "c_series": c_series, "c_truncated": c_trunc}
 
 
 def _build(sk: str, label: str, today: date, f: dict) -> dict:
@@ -170,7 +178,8 @@ def _build(sk: str, label: str, today: date, f: dict) -> dict:
     newest = max([x for x in (m_last, max_cf) if x], default=None)
     age = (today - newest).days if newest else None
     in_range = sum(1 for x in cdays if cov_first and cov_last and cov_first <= x <= cov_last)
-    sku_pct = _pct(f["f_series"], f["c_series"])
+    trunc = bool(f.get("c_truncated"))              # cached SKU x kho counted over the first MAX_FC fc_code only
+    sku_pct = None if trunc else _pct(f["f_series"], f["c_series"])
     has_range = bool(cov_first and cov_last)       # no flagged range known: no percentage (never a made-up 0 %)
     cov = {"first_day": str(cov_first) if cov_first else None, "last_day": str(cov_last) if cov_last else None,
            "first_source": first_source, "expected_first": str(expected_first) if expected_first else None,
@@ -235,7 +244,8 @@ def _build(sk: str, label: str, today: date, f: dict) -> dict:
             "Báo kỹ thuật kiểm tra. Nút chạy tay chỉ tính lại khoảng 30 ngày gần nhất nên không bù được phần lịch sử còn thiếu.",
             "Ask the technician to check. The manual button only recomputes the latest ~30 days, so it cannot make up the missing history.",
             short=short))
-    if rows > 0 and f["c_series"] >= LOW_SKU_MIN_SERIES and f["f_series"] < LOW_SKU_FRACTION * f["c_series"]:
+    if (not trunc and rows > 0 and f["c_series"] >= LOW_SKU_MIN_SERIES
+            and f["f_series"] < LOW_SKU_FRACTION * f["c_series"]):
         warnings.append(_warn(
             "LOW_SKU_COVERAGE", "warning",
             f"Quá ít SKU x kho có cờ đột biến: {f['f_series']} trên {f['c_series']} SKU x kho có dòng đơn ({sku_pct}%, ngưỡng {LOW_SKU_FRACTION * 100:g}%).",
@@ -250,7 +260,7 @@ def _build(sk: str, label: str, today: date, f: dict) -> dict:
                        "training_start_rule": win.get("start_rule")},
             "cache": {"first": str(c_first) if c_first else None, "last": str(c_last) if c_last else None, "span_days": c_span,
                       "days_cached": len(cdays), "days_in_flag_range": in_range, "series": f["c_series"],
-                      "designed_days": spike_lines.CACHE_DAYS},
+                      "truncated": trunc, "designed_days": spike_lines.CACHE_DAYS},
             "flags": {"first_day": str(first_d) if first_d else None, "last_day": str(last_d) if last_d else None,
                       "days_with_flags": days_flags, "series": f["f_series"], "rows": rows,
                       "max_computed_for": str(max_cf) if max_cf else None, "age_days": age},

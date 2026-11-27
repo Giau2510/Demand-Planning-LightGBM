@@ -36,6 +36,5 @@ export const DICT_1416_F: Record<string, [string, string]> = {
   "spkcov.range": ["{a} đến {b}", "{a} to {b}"],
   "spkcov.age": ["{n} ngày", "{n} day(s)"],
   "spkcov.partial_yes": ["Cờ bị ghi dở", "Flags written partly"],
-  "spkcov.partial_no": ["Không ghi dở", "Not partial"],
   "spkcov.context": ["Hôm nay {t}. Ngưỡng cảnh báo là điểm xuất phát: cờ cũ quá {s} ngày, hoặc dưới {p}% SKU x kho có cờ.", "Today {t}. Warning limits are starting points: flags older than {s} days, or under {p}% of SKU x warehouse flagged."],
 };
