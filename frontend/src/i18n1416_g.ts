@@ -2,8 +2,8 @@
 // học theo tuần"); merged into DICT by i18n.tsx.
 export const DICT_1416_G: Record<string, [string, string]> = {
   "modage.no_model": [
-    "Cảnh báo: thiếu mô hình LightGBM ({m}) của tuần này (mốc {o}) và của cả các tuần cũ hơn được phép dùng (tới mốc {a}). Lượt dự báo SEL2 hôm nay đã hoặc sẽ lỗi SEL2_NO_MODEL; file Excel theo quy tắc khi lần chạy lỗi (số của lần chạy thành công gần nhất trong 3 ngày, không có thì Avg). Cần chạy học tuần (thẻ \"Học lại mô hình theo tuần\") hoặc báo kỹ thuật.",
-    "Warning: the LightGBM models ({m}) of this week (origin {o}) and of every older week allowed (back to origin {a}) are missing. Today's SEL2 forecast run failed or will fail with SEL2_NO_MODEL; the Excel follows the failed-run rule (numbers of the latest successful run within 3 days, else Avg). Run the weekly training (card \"Weekly retraining\") or ask the technician.",
+    "Cảnh báo: thiếu mô hình LightGBM ({m}) của tuần này (mốc {o}) và của cả các tuần cũ hơn được phép dùng (tới mốc {a}). Lượt dự báo SEL2 hôm nay đã hoặc sẽ lỗi SEL2_NO_MODEL; file Excel theo quy tắc khi lần chạy lỗi (số của lần chạy thành công gần nhất trong 3 ngày, không có thì Avg). Cần chạy học tuần (thẻ \"Học bù / học tuần mô hình\") hoặc báo kỹ thuật.",
+    "Warning: the LightGBM models ({m}) of this week (origin {o}) and of every older week allowed (back to origin {a}) are missing. Today's SEL2 forecast run failed or will fail with SEL2_NO_MODEL; the Excel follows the failed-run rule (numbers of the latest successful run within 3 days, else Avg). Run the weekly training (card \"Catch-up / weekly model training\") or ask the technician.",
   ],
   "modage.prev_week": [
     "Mô hình tuần này (mốc {o}) chưa học xong cho {m}: dự báo hôm nay dùng mô hình học cũ hơn (mốc {u}) và có gắn MODEL_PREV_WEEK. Nếu học tuần xong trước hạn chót làm mới dự báo, lịch chạy lại dự báo một lần với mô hình mới.",
