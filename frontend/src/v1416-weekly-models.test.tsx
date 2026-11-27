@@ -162,3 +162,35 @@ describe("1.4.16 heavy work card", () => {
     expect(calls.filter((c) => c.url === "/api/heavy-work")).toHaveLength(2);
   });
 });
+
+// FIX2: an unexpected payload (the older page tests answer every unknown GET with {}) must never throw and blank the page
+describe("1.4.16 cards tolerate an empty payload", () => {
+  const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+
+  it("weekly models card: {} renders the title and the reload button, no table, no throw", async () => {
+    backend({ weekly: {} });
+    await mount(<WeeklyModelsCard />);
+    await settle();
+    expect(screen.getByTestId("wk-reload")).toBeTruthy();
+    expect(screen.queryByTestId("wk-table")).toBeNull();
+    expect(screen.queryByTestId("wk-answer")).toBeNull();
+  });
+
+  it("weekly models card: origins without their arrays do not throw either", async () => {
+    backend({ weekly: { ...WEEKLY, origins: [{ origin: "2026-11-23", state: "MISSING", complete: false }] } });
+    await mount(<WeeklyModelsCard />);
+    await settle();
+    expect(screen.getByTestId("wk-reload")).toBeTruthy();
+    expect(screen.queryByTestId("wk-table")).toBeNull();
+  });
+
+  it("heavy work card: {} renders the title and the reload button, no jobs / waiting / memory blocks, no throw", async () => {
+    backend({ heavy: {} });
+    await mount(<HeavyWorkCard />);
+    await settle();
+    expect(screen.getByTestId("hv-reload")).toBeTruthy();
+    expect(screen.queryByTestId("hv-no-jobs")).toBeNull();
+    expect(screen.queryByTestId("hv-waiting")).toBeNull();
+    expect(screen.queryByTestId("hv-ram")).toBeNull();
+  });
+});

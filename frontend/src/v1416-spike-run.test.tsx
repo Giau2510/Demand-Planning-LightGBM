@@ -157,3 +157,16 @@ describe("1.4.16 SPIKE_LINES run card", () => {
     expect(screen.queryByTestId("srun-done")).toBeNull();
   });
 });
+
+// FIX2: an unexpected (empty) answer must never throw and blank the page
+describe("1.4.16 SPIKE_LINES run card tolerates an empty payload", () => {
+  it("preview answered with {}: the card stays up, shows no checks table rows and cannot run", async () => {
+    backend({ preview: () => json({}) });
+    render(wrap(<SpikeRunCard />));
+    await click("srun-preview");
+    expect(await screen.findByTestId("srun-result")).toBeTruthy();
+    expect(screen.getByTestId("srun-existing-none")).toBeTruthy();
+    expect(screen.getByTestId("srun-cannot-run")).toBeTruthy();
+    expect(screen.queryByTestId("srun-confirm")).toBeNull();
+  });
+});

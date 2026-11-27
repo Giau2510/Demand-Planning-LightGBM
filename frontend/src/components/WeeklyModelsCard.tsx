@@ -48,7 +48,9 @@ export default function WeeklyModelsCard() {
   const { t } = useI18n();
   const tr = useTr();
   const data = useAsync(() => get<WeeklyResponse>("/api/training/weekly-models"), []);
-  const d = data.data;
+  // an unexpected payload (missing arrays) renders nothing instead of throwing: a card must never blank the page
+  const raw = data.data;
+  const d = raw && Array.isArray(raw.origins) && Array.isArray(raw.notes) && raw.origins.every((o) => o && Array.isArray(o.models) && Array.isArray(o.sources) && Array.isArray(o.days_using_prev_week)) ? raw : null;
   const models = d?.origins[0]?.models.map((m) => m.model) ?? [];
   const noteText = (n: string) => { const [code, num] = n.split(":"); return tr("wk.note", code).replace("{n}", num ?? ""); };
   const [ageKey, setAgeKey] = useState(0);        // 1.4.16 lot J: the refresh button also re-reads the model-age line
@@ -58,7 +60,7 @@ export default function WeeklyModelsCard() {
       <div className="stack">
         <p className="small muted">{t("wk.intro")}</p>
         <ModelAgeWarning reloadKey={ageKey} />
-        {data.error ? <ErrorBox error={data.error} /> : !d ? <Loading /> : (
+        {data.error ? <ErrorBox error={data.error} /> : !d ? (data.loading ? <Loading /> : null) : (
           <>
             {d.latest
               ? <div className={`alert ${d.latest.complete ? "ok" : "warn"}`} data-testid="wk-answer"><b>{t(d.latest.complete ? "wk.answer.complete" : "wk.answer.incomplete").replace("{d}", fmtDate(d.latest.origin)).replace("{s}", t(`wk.state.${d.latest.state}`))}</b></div>

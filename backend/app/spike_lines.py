@@ -40,18 +40,26 @@ so_lines_cache / spike_flag_lines only (never in logs, results or alerts).
   [w0, D-1] + INSERT ... SELECT of the staged rows, UPDATE ... FROM of the next-day staging, marker). It is still ONE
   write transaction whose lock time is not known yet: measured as swap_seconds, a WARNING log above SWAP_WARN_S (20 s);
   another writer waits at most its busy_timeout of 30 s and then fails "database is locked".
-* CURRENT-SET RULE (rule 4 of the owner): inside the swap, with the write lock held, the stored day (marker
-  last_computed_for and MAX(computed_for) of the scope's flags) is read again: LATER than this run's day -> rollback,
-  SPIKE_LINES_SUPERSEDED (job: SKIPPED, no FAILED row, no alert); the same day -> the later success replaces the earlier.
-  run() also checks it once before reading BigQuery (no read for nothing); the check in the swap is the one that counts.
+* CURRENT-SET RULE (rule 4 of the owner): the stored day LATER than this run's day -> SPIKE_LINES_SUPERSEDED, nothing
+  written (job: SKIPPED, no FAILED row, no alert); the same day -> the later success replaces the earlier. Checked
+  three times: run() before reading BigQuery (no read for nothing) and compute_flags just before the swap, both with
+  flags_state (marker last_computed_for and MAX(computed_for) of the scope's flags: a scan, the table has no index on
+  computed_for, so it runs OUTSIDE the write lock, still under spike.lock); then INSIDE the swap, with the write lock
+  held, ONLY the marker row (one sync_state row: no scan lengthens the lock) is read again -> rollback. Inside the lock
+  the marker is the authority for the current day: only a committed swap moves it, and a later-day flag set can only
+  appear with its marker (1.4.16 writes both in one transaction). Legacy partial flags (MAX(computed_for) > marker)
+  never block a run of the same or a later day: their MAX(computed_for) is the killed run's day, never later than d.
 * LOCK. run() (not dry_run) holds an exclusive OS lock (<models>/sel2/<scope hash>/spike.lock, msvcrt / fcntl, released
   by the OS when the process ends) around a. + b.; held elsewhere -> SPIKE_LINES_BUSY before anything is read or written.
 * MEASURE. Every phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N, stage flags, stage next-day, swap,
   excess) gives
   its seconds, the process CPU seconds, the process private MB now and its lifetime peak (Windows: peak pagefile usage;
   elsewhere None), the peak working set MB and the machine's free physical MB: result "phases" + one INFO log line
-  "spike lines phase" each (logs/runtime/spike-lines.log of the child). No faulthandler dump: jobs.run_child drops the
-  child's stderr when it kills it, so a traceback written there would never be seen.
+  "spike lines phase" each (<logs>/spike-lines.log of the child). HANG STACK: jobs.run_child drops the child's stderr
+  when it kills it, so run() (not dry_run) arms faulthandler.dump_traceback_later(child_timeout() - HANG_MARGIN_S) into
+  its own file <logs>/spike-lines-hang.log (next to spike-lines.log, one header line per armed run): a run still busy
+  2 minutes before the kill leaves the stack of every thread there (code locations only, no row value / customer id);
+  cancelled when run() ends. Arming / cancelling never fails the run (platform without faulthandler, no logs dir).
 * LEGACY PARTIAL FLAGS (left by a killed 1.4.15 run): flags_state() -> partial when MAX(computed_for) > the marker's
   last_computed_for; run() and job() then write ONE WARNING alert SPIKE_FLAGS_PARTIAL per business day and put
   "partial_before" in the result. What the next successful run does with it (the marker still holds the day L of the
@@ -103,6 +111,8 @@ BUSY = "SPIKE_LINES_BUSY"               # 1.4.16: another SPIKE_LINES process ho
 PARTIAL = "SPIKE_FLAGS_PARTIAL"         # 1.4.16: flags partly written by an interrupted (1.4.15 or older) run
 LOCK_FILE = "spike.lock"
 SWAP_WARN_S = 20                        # 1.4.16: a swap transaction longer than this logs a WARNING (busy_timeout 30 s)
+HANG_FILE = "spike-lines-hang.log"      # 1.4.16: faulthandler stack of a run still busy shortly before the kill
+HANG_MARGIN_S = 120                     # the stack is dumped this many seconds before the child timeout
 
 
 # 1.4.16 (lot D): TIMEOUT_S, TIMEOUT_FULL_S, WAIT_MAX and MIN_COMMIT_MB are the defaults of sel2_pipeline settings,
@@ -254,6 +264,39 @@ def spike_lock(scope_key: str):
                     pass
     finally:
         f.close()
+
+
+@contextmanager
+def _hang_dump(d: date):
+    """1.4.16: faulthandler.dump_traceback_later(child_timeout() - HANG_MARGIN_S) into <logs>/HANG_FILE (append, one
+    header line) for the body, then cancelled and the file closed. A traceback holds code locations only (no row value,
+    no customer id). Any failure (no faulthandler, no logs dir, timeout too short) only skips it: never fails the run."""
+    f = fh = None
+    try:
+        import faulthandler
+        from . import paths
+        t = child_timeout() - HANG_MARGIN_S
+        if t > 0:
+            f = open(paths.logs_dir() / HANG_FILE, "a", encoding="utf-8")
+            f.write(f"{now_iso()} spike-lines {d} pid {os.getpid()}: stack dumped below if still running after {t} s\n")
+            f.flush()
+            faulthandler.dump_traceback_later(t, repeat=False, file=f, exit=False)
+            fh = faulthandler
+    except Exception:  # noqa: BLE001 - a diagnostic never fails the run
+        log.warning("spike lines hang dump not armed", exc_info=True)
+    try:
+        yield
+    finally:
+        try:
+            if fh is not None:
+                fh.cancel_dump_traceback_later()
+        except Exception:  # noqa: BLE001
+            log.warning("spike lines hang dump not cancelled", exc_info=True)
+        if f is not None:
+            try:
+                f.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def load_lines(scope_key: str, start: date, end: date, first: date, meter=None) -> dict:
@@ -516,8 +559,9 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
     cache); the stored lines of the cache days before only get their next purchase day (_refresh_next_day). c. excess
     as of d.
     1.4.16 ATOMIC SWAP (module docstring): everything is computed / staged first (flag rows in temp._fl_stage, next-day
-    rows in temp._nd_r, both on the staging connection), then ONE transaction on it: the current-set check
-    (SPIKE_LINES_SUPERSEDED when the stored day is later than d), the flag rows of [w0, d-1] replaced by the staged ones,
+    rows in temp._nd_r, both on the staging connection), the current-set pre-check (flags_state, outside the write
+    lock), then ONE transaction on it: the current-set check on the marker row only (SPIKE_LINES_SUPERSEDED when the
+    stored day is later than d), the flag rows of [w0, d-1] replaced by the staged ones,
     the next-purchase updates, the marker. The final rows, computed_for
     values and marker JSON are those of the 1.4.15 sequence (chunk writes, refresh, marker, excess); computed_at of the
     flag rows is the time they were STAGED (just before the swap), not of the commit (nothing reads it). c. comes after the commit in its own transaction (derived table, never read by SEL2:
@@ -584,6 +628,11 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
         meter("stage flags", staged=staged)
         top = 0 if full else _stage_next_day(c, scope_key, w0, d)
         meter("stage next-day", staged=top)
+        # pre-check of the current-set rule OUTSIDE the write lock: flags_state scans the scope's computed_for (no
+        # index), so a legacy partial set of a later day is caught here; the swap below re-reads only the marker
+        stored = _newer_than(flags_state(c, scope_key), d)
+        if stored:
+            raise _superseded(stored, d)
         _in_swap("before_swap")         # tests: a kill between the staging and the swap (nothing persistent written)
         # SWAP: ONE write transaction (DELETE + INSERT ... SELECT of the staged rows, UPDATE ... FROM, marker). Its lock
         # time was never measured before 1.4.16 (swap_seconds now, WARNING above SWAP_WARN_S); another writer waits at
@@ -592,7 +641,11 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
         t0 = time.monotonic()
         written = next_days = 0
         with db.tx(c):
-            stored = _newer_than(flags_state(c, scope_key), d)      # write lock held: no run can commit in between
+            # write lock held: no run can commit in between. ONLY the marker row (the authority for the current day
+            # inside the lock: a 1.4.16 swap moves it with the flags), no scan of spike_flag_lines under the lock
+            mk = full_done(c, scope_key)
+            stored = _newer_than({"marker_last": (mk.get("last_computed_for") or mk.get("computed_for")) if mk else None},
+                                 d)
             if stored:
                 raise _superseded(stored, d)
             at = now_iso()
@@ -659,7 +712,7 @@ def run(d: date | None = None, initial: bool = False, dry_run: bool = False, ref
                 "estimated_gb": round(r["estimated_bytes"] / 1e9, 3)}
     # 1.4.16: one SPIKE_LINES process per scope (BUSY before anything is read or written); the flag state is read
     # under the lock: legacy partial flags -> alert + partial_before; a later stored day -> SUPERSEDED before BigQuery
-    # (the check inside the swap stays the one that counts)
+    # (compute_flags checks again before and inside the swap); the hang stack is armed for the work only
     meter = _Phases()
     with spike_lock(scope_key):
         with db.read() as c:
@@ -671,8 +724,9 @@ def run(d: date | None = None, initial: bool = False, dry_run: bool = False, ref
         if stored:
             raise _superseded(stored, d)
         try:
-            out["lines"] = load_lines(scope_key, start, end, first, meter=meter)
-            out["flags"] = compute_flags(scope_key, d, full=True if reflag else None, meter=meter)
+            with _hang_dump(d):
+                out["lines"] = load_lines(scope_key, start, end, first, meter=meter)
+                out["flags"] = compute_flags(scope_key, d, full=True if reflag else None, meter=meter)
         finally:
             out["phases"] = meter.items
     out["status"] = "DONE"

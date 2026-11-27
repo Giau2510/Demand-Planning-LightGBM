@@ -22,6 +22,11 @@ interface Preview {
 }
 interface RunResult { job: { id: string; status: string; idempotency_key: string }; date: string; already_active: boolean; message: Msg }
 
+// an unexpected (e.g. empty) preview answer gets safe defaults: a card must never throw on API data
+const normPreview = (p: Preview): Preview => ({
+  ...p, checks: Array.isArray(p.checks) ? p.checks : [], existing_runs: Array.isArray(p.existing_runs) ? p.existing_runs : [], effects: Array.isArray(p.effects) ? p.effects : [],
+});
+
 function CheckPill({ ok }: { ok: boolean | null }) {
   const { t } = useI18n();
   if (ok === true) return <Pill status="OK" label={t("srun.ok")} />;
@@ -49,7 +54,7 @@ export default function SpikeRunCard() {
   const preview = async () => {
     setDone(null);
     const r = await look.run(() => post<Preview>("/api/spike-lines/run/preview", { ...(date ? { date } : {}), with_bq_estimate: withBq }));
-    setPv(r ?? null);
+    setPv(r ? normPreview(r) : null);
     setTyped("");
   };
   const start = async () => {
@@ -132,7 +137,7 @@ export default function SpikeRunCard() {
           <div className="alert ok small" data-testid="srun-done">
             <div data-testid="srun-done-message">{say(done.message)}</div>
             {done.already_active && <div data-testid="srun-already"><b>{t("srun.already")}</b></div>}
-            <div data-testid="srun-done-job">{t("srun.done_job").replace("{j}", done.job.id)} <span className="mono muted">{done.job.idempotency_key}</span></div>
+            <div data-testid="srun-done-job">{t("srun.done_job").replace("{j}", done.job?.id ?? "")} <span className="mono muted">{done.job?.idempotency_key}</span></div>
             <div>{t("srun.done_hint")}</div>
             <div data-testid="srun-done-refresh">{t("srun.done_refresh")}</div>
           </div>

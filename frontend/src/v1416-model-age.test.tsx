@@ -87,3 +87,20 @@ describe("1.4.16 model age line", () => {
     expect(calls.filter((c) => c.url === "/api/model-age-status")).toHaveLength(2);
   });
 });
+
+// FIX2: an unexpected (empty) payload must never throw and blank the page
+describe("1.4.16 model age line tolerates an empty payload", () => {
+  it("{} and a PREV_WEEK answer without its models list: the card stays up, nothing (or no crash) from the age line", async () => {
+    backend({});
+    await mount();
+    await waitFor(() => expect(ageAnswered).toBe(1));
+    expect(screen.getByTestId("wk-reload")).toBeTruthy();
+    expect(screen.queryByTestId("modage-warning")).toBeNull();
+    expect(screen.queryByTestId("modage-info")).toBeNull();
+    cleanup();
+    backend({ applicable: true, status: "PREV_WEEK" });
+    await mount();
+    await waitFor(() => expect(ageAnswered).toBe(1));
+    expect(screen.getByTestId("wk-reload")).toBeTruthy();
+  });
+});

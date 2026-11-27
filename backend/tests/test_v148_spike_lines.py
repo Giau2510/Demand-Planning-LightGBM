@@ -418,6 +418,8 @@ def test_a_night_after_a_gap_of_more_than_30_days_flags_every_line_since_the_las
     _fake()
     spike_lines.run(D)
     d2 = D + timedelta(days=41)
+    # 1.4.16: run() refuses a day after today (SPIKE_LINES_DATE_IN_FUTURE); d2 / d3 lie after the machine date
+    monkeypatch.setattr(spike_lines, "today_vn", lambda: d2 + timedelta(days=1))
     monkeypatch.setitem(globals(), "SPIKE", (D + timedelta(days=5), "S01", "FC1"))     # a spike inside the gap
     _seed_db(scope, start=D + timedelta(days=1), end=d2)
     r2 = spike_lines.run(d2)

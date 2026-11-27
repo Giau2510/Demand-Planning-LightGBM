@@ -28,7 +28,10 @@ const pct = (v: number | null | undefined) => (v === null || v === undefined ? "
 export default function SpikeCoverageCard() {
   const { t, lang } = useI18n();
   const data = useAsync(() => get<Coverage>("/api/spike-coverage"), []);
-  const d = data.data;
+  // an unexpected payload (no boolean `applicable`, or missing blocks / arrays) renders nothing instead of throwing
+  const raw = data.data;
+  const d = raw && raw.applicable === false ? raw
+    : raw && raw.applicable === true && Array.isArray(raw.warnings) && raw.window && raw.cache && raw.flags && raw.marker && raw.flags_state && raw.coverage && raw.thresholds ? raw : null;
   const say = (m: Msg | null | undefined) => (m ? (lang === "vi" ? m.vi : m.en) ?? m.code : "");
 
   const rows = (a: Applicable): [string, string, string][] => [
@@ -51,7 +54,7 @@ export default function SpikeCoverageCard() {
     <Card icon="chart" title={t("spkcov.title")} actions={<button onClick={() => void data.reload()} disabled={data.loading} data-testid="spkcov-reload"><Icon name="refresh" />{t("spkcov.refresh")}</button>}>
       <div className="stack">
         <p className="small muted" data-testid="spkcov-intro">{t("spkcov.intro")}</p>
-        {data.error ? <ErrorBox error={data.error} /> : !d ? <Loading /> : !d.applicable ? (
+        {data.error ? <ErrorBox error={data.error} /> : !d ? (data.loading ? <Loading /> : null) : !d.applicable ? (
           <div className="alert info small" data-testid="spkcov-na"><b>{t("spkcov.na_title")}</b> {say(d.message)}</div>
         ) : (
           <>

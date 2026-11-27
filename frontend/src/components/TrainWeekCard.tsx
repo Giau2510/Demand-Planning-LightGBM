@@ -24,13 +24,22 @@ interface Preview {
 }
 interface RunResult { job_id: string; origin: string; already_active: boolean; active_origin: string | null; audit_logged: boolean; message: { code: string; vi: string; en: string } }
 
+// an unexpected (e.g. empty) preview answer gets safe defaults: a card must never throw on API data
+const normPreview = (p: Preview): Preview => ({
+  ...p,
+  checks: Array.isArray(p.checks) ? p.checks : [], effects: Array.isArray(p.effects) ? p.effects : [], windows: Array.isArray(p.windows) ? p.windows : [],
+  missing_models: Array.isArray(p.missing_models) ? p.missing_models : [], models: Array.isArray(p.models) ? p.models : null,
+  estimate: p.estimate && Array.isArray(p.estimate.per_model) ? p.estimate : null,
+  resources: p.resources ?? { free_ram_mb: null, free_commit_mb: null }, thresholds: p.thresholds ?? { min_free_ram_mb: 0, min_free_commit_mb: 0 },
+});
+
 const TONE = (c: Check) => (!c.blocks ? "info" : c.ok === true ? "ok" : c.ok === false ? "bad" : "warn");
 const RES = (c: Check) => (!c.blocks ? "info" : c.ok === true ? "ok" : c.ok === false ? "block" : "unknown");
 
 export default function TrainWeekCard() {
   const { t, lang } = useI18n();
   const weekly = useAsync(() => get<WeeklyResponse>("/api/training/weekly-models?weeks=8"), []);
-  const origins = weekly.data?.origins ?? [];
+  const origins = Array.isArray(weekly.data?.origins) ? weekly.data!.origins : [];   // an unexpected payload means no origins, never a throw
   const [origin, setOrigin] = useState("");
   const act = useAction();
   const [pv, setPv] = useState<Preview | null>(null);
@@ -54,7 +63,7 @@ export default function TrainWeekCard() {
   const doPreview = async () => {
     setTyped(""); setReason(""); setDone(null);
     const r = await act.run(() => post<Preview>("/api/training/week/preview", { origin }));
-    setPv(r ?? null);
+    setPv(r ? normPreview(r) : null);
   };
   const doRun = async () => {
     if (!pv?.origin) return;
@@ -87,7 +96,7 @@ export default function TrainWeekCard() {
 
         {done && (
           <div className={`alert ${done.already_active ? "warn" : "ok"} small`} data-testid="tw-done">
-            <b>{lang === "vi" ? done.message.vi : done.message.en}</b>
+            <b>{lang === "vi" ? done.message?.vi : done.message?.en}</b>
             <div data-testid="tw-done-job">{t(done.already_active ? "tw.already" : "tw.started").replace("{j}", done.job_id).replace("{o}", fmtDate(done.already_active ? done.active_origin : done.origin))}</div>
             <div>{t("tw.follow")}</div>
             <div data-testid="tw-after">{t("tw.after")} <Link to="/daily-forecast">{t("tw.go_daily")} →</Link></div>

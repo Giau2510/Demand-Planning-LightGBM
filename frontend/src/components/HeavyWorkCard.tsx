@@ -37,7 +37,10 @@ export default function HeavyWorkCard() {
   const { t } = useI18n();
   const tr = useTr();
   const data = useAsync(() => get<HeavyResponse>("/api/heavy-work"), []);
-  const d = data.data;
+  // an unexpected payload (missing arrays / blocks) renders nothing instead of throwing: a card must never blank the page
+  const raw = data.data;
+  const d = raw && Array.isArray(raw.jobs) && Array.isArray(raw.waiting) && raw.resources && raw.thresholds && raw.window && Array.isArray(raw.window.windows)
+    && raw.locks && Array.isArray(raw.locks.present) ? raw : null;
   const waitText = (w: Waiting) => {
     if (w.state === "WAIT") {
       const why = w.wait_for ? tr("hv.w.for", w.wait_for) : w.state;
@@ -51,7 +54,7 @@ export default function HeavyWorkCard() {
     <Card icon="jobs" title={t("hv.title")} actions={<button onClick={() => void data.reload()} disabled={data.loading} data-testid="hv-reload"><Icon name="refresh" />{t("hv.refresh")}</button>}>
       <div className="stack">
         <p className="small muted">{t("hv.intro")}</p>
-        {data.error ? <ErrorBox error={data.error} /> : !d ? <Loading /> : (
+        {data.error ? <ErrorBox error={data.error} /> : !d ? (data.loading ? <Loading /> : null) : (
           <>
             {d.banner?.no_login_warning && <div className="alert warn small" data-testid="hv-banner"><b>{t("hv.banner")}</b></div>}
 

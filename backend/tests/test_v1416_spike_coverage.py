@@ -271,14 +271,15 @@ def test_series_count_capped_by_max_fc_is_flagged_truncated_and_not_judged(bq, m
 
 
 def test_flag_counts_keep_only_the_logic_and_history_the_model_reads(bq):
-    """Review (lot I): rows of another logic / history_days (not read by spike.read_flags) are not counted."""
+    """Review (lot I): rows of another history_days (not read by spike.read_flags) are not counted. Another logic cannot
+    be stored (0013: CHECK logic IN ('v3')), so only the history_days half is built; the route's logic filter stays."""
     from app.ml.sel2 import spike
     assert (spike.LOGIC, spike.HISTORY_DAYS) == ("v3", 180)                         # what _flags writes
     _fresh(flag_days=("2026-11-20",))
     cols = ("fc_code, so_code, customer_id, qty, group_code, min_qty, n_prev, cust_med, gap_med, n_gaps, next_day, kept, T1, "
             "T2, T4, T7, n_signals_raw, exc_wholesale, exc_periodic, exc_demand, is_regular, computed_at")
     with db.tx() as c:
-        for logic, hist in (("v2", 180), ("v3", 90)):
+        for logic, hist in (("v3", 90), ("v3", 365)):
             c.execute(f"INSERT INTO spike_flag_lines(scope_key, logic, history_days, d, sku_code, computed_for, {cols}) "
                       f"SELECT scope_key, ?, ?, '2026-03-01', 'OLD', '2026-03-02', {cols} FROM spike_flag_lines "
                       "WHERE scope_key=? AND logic='v3' AND history_days=180", (logic, hist, SCOPE))

@@ -149,3 +149,23 @@ describe("1.4.16 train week card", () => {
     expect(screen.queryByTestId("tw-preview-area")).toBeNull();
   });
 });
+
+// FIX2: an unexpected (empty) answer must never throw and blank the page
+describe("1.4.16 train week card tolerates an empty payload", () => {
+  it("origins list answered with {}: no origins, no throw", async () => {
+    calls = [];
+    globalThis.fetch = vi.fn(async () => json({})) as any;
+    await act(async () => { render(wrap(<TrainWeekCard />)); });
+    expect(await screen.findByTestId("tw-no-origins")).toBeTruthy();
+    expect(screen.getByTestId("tw-reload")).toBeTruthy();
+  });
+
+  it("preview answered with {}: the card stays up and cannot run", async () => {
+    backend({ preview: {} });
+    await mount();
+    await act(async () => { fireEvent.click(screen.getByTestId("tw-preview")); });
+    expect(await screen.findByTestId("tw-preview-area")).toBeTruthy();
+    expect(screen.getByTestId("tw-verdict").textContent).toBeTruthy();
+    expect(screen.queryByTestId("tw-confirm-area")).toBeNull();
+  });
+});

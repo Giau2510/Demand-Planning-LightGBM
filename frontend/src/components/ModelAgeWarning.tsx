@@ -18,6 +18,7 @@ export default function ModelAgeWarning({ reloadKey = 0 }: { reloadKey?: number 
   const data = useAsync(() => get<ModelAgeResponse>("/api/model-age-status"), [reloadKey]);
   const d = data.data;
   if (data.error || !d || !d.applicable || d.status === "OK" || d.status === "NOT_APPLICABLE") return null;
+  if (d.status !== "NO_MODEL" && d.status !== "PREV_WEEK") return null;   // an unexpected payload shows nothing
   const limit = t("modage.limit").replace("{n}", String(d.max_age_days ?? ""));
   if (d.status === "NO_MODEL") {
     return (
@@ -27,7 +28,7 @@ export default function ModelAgeWarning({ reloadKey = 0 }: { reloadKey?: number 
       </div>
     );
   }
-  const older = d.models.filter((m) => !m.this_week).map((m) => m.model);
+  const older = (d.models ?? []).filter((m) => !m.this_week).map((m) => m.model);
   return (
     <div className="alert info small" data-testid="modage-info">
       {t("modage.prev_week").replace("{m}", older.join(", ")).replace("{o}", fmtDate(d.origin)).replace("{u}", fmtDate(d.oldest_used_origin ?? null))}

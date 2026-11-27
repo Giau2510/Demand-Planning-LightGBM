@@ -124,7 +124,10 @@ def test_identity_with_the_old_multi_transaction_sequence(sel2_on, monkeypatch, 
     _stored_flag(scope, old, "S00", "C1")
     _stored_flag(scope, old, "S01", "C9")
     _stored_flag(scope, old, "S03", "C2")
-    _stored_flag(scope, D - timedelta(days=300), "S02", "C1")
+    # a line before the cache: a full reflag (old and new alike) never rewrites nor refreshes it, so for full=True it is
+    # stored as the nightly refresh leaves it (computed_for = the last run's day, T7 decidable); with computed_for =
+    # its day + 1 the 1.4.15 sequence itself raises in Excess ("spike flags too old") before any comparison
+    _stored_flag(scope, D - timedelta(days=300), "S02", "C1", computed_for=D if full else None)
     first, start, end = spike_lines.read_range(scope, d2)
     spike_lines.load_lines(scope, start, end, first)
     start_state = _state(scope, volatile=True)
@@ -389,3 +392,124 @@ def test_a_run_for_a_future_day_is_refused_before_anything_is_read(monkeypatch):
     with pytest.raises(AppError) as e:
         spike_lines.run(date(2026, 10, 6))
     assert e.value.code == "SPIKE_LINES_DATE_IN_FUTURE"
+
+
+# ------------------------------------------------------------------ (viii) the swap re-reads only the marker (co-van-opus c)
+def _later_night(scope):
+    """A first run of D, then the cache of d2 = D+1 loaded: compute_flags(scope, d2) is the next night's step b."""
+    d2 = D + timedelta(days=1)
+    _seed_db(scope, end=d2)
+    _fake()
+    spike_lines.run(D)
+    first, start, end = spike_lines.read_range(scope, d2)
+    spike_lines.load_lines(scope, start, end, first)
+    return d2
+
+
+def test_a_marker_moved_to_a_later_day_after_the_pre_check_is_superseded_inside_the_swap(sel2_on, monkeypatch):
+    """Another run commits a later day between the pre-check (flags_state) and the swap: the marker row read inside
+    the write transaction refuses it, nothing of this run written."""
+    scope = _configure()
+    d2 = _later_night(scope)
+    flags_before = _state(scope, volatile=True)["flags"]
+    later = str(d2 + timedelta(days=1))
+
+    def concurrent(step):
+        if step == "before_swap":
+            with db.tx() as c:
+                c.execute("UPDATE sync_state SET value_json = json_set(value_json, '$.last_computed_for', ?) WHERE name=?",
+                          (later, spike_lines.FULL_MARK + scope))
+        elif step == "flags":
+            raise AssertionError("the swap went on past the marker check")
+    monkeypatch.setattr(spike_lines, "_on_swap", concurrent)
+    with pytest.raises(AppError) as e:
+        spike_lines.compute_flags(scope, d2)
+    assert e.value.code == spike_lines.SUPERSEDED
+    after = _state(scope, volatile=True)
+    assert after["flags"] == flags_before and after["max"] == str(D)
+
+
+def test_inside_the_swap_legacy_flags_of_a_later_day_do_not_block_the_marker_is_the_authority(sel2_on, monkeypatch):
+    """A flag row with a later computed_for but no later marker (legacy partial) appearing after the pre-check: the
+    swap reads only the marker (no scan of spike_flag_lines under the write lock), so the run of d2 commits."""
+    scope = _configure()
+    d2 = _later_night(scope)
+    monkeypatch.setattr(spike_lines, "_on_swap", lambda step: _stored_flag(
+        scope, D - timedelta(days=300), "S02", "C1", computed_for=d2 + timedelta(days=3)) if step == "before_swap" else None)
+    r = spike_lines.compute_flags(scope, d2)
+    st = _state(scope)
+    assert r["swap_seconds"] >= 0 and st["marker"]["value"]["last_computed_for"] == str(d2)
+    assert st["max"] == str(d2 + timedelta(days=3))           # the legacy row stays (flags_state: partial)
+
+
+def test_the_pre_check_before_the_swap_sees_legacy_flags_of_a_later_day(sel2_on):
+    """compute_flags called alone (no run() pre-check): flags_state just before the swap still scans MAX(computed_for),
+    so a legacy partial set of a day later than d refuses the run before the write lock is taken."""
+    scope = _configure()
+    d2 = _later_night(scope)
+    _stored_flag(scope, D - timedelta(days=300), "S02", "C1", computed_for=d2 + timedelta(days=3))
+    before = _state(scope, volatile=True)
+    with pytest.raises(AppError) as e:
+        spike_lines.compute_flags(scope, d2)
+    assert e.value.code == spike_lines.SUPERSEDED and _state(scope, volatile=True) == before
+
+
+# ------------------------------------------------------------------ (ix) faulthandler stack before the child kill (co-van-opus d)
+def _hang_path():
+    from app import paths
+    return paths.logs_dir() / spike_lines.HANG_FILE
+
+
+def test_hang_dump_armed_with_the_child_timeout_into_the_logs_dir_and_cancelled(sel2_on, monkeypatch):
+    import faulthandler
+    scope = _configure()
+    _seed_db(scope, end=D)
+    _fake()
+    calls = []
+    monkeypatch.setattr(faulthandler, "dump_traceback_later",
+                        lambda t, repeat=False, file=None, exit=False: calls.append(("arm", t, file.name, repeat, exit)))
+    monkeypatch.setattr(faulthandler, "cancel_dump_traceback_later", lambda: calls.append(("cancel",)))
+    want = spike_lines.child_timeout() - spike_lines.HANG_MARGIN_S          # first full run: the longer timeout
+    assert want == spike_lines.timeout_full_s() - 120
+    assert spike_lines.run(D)["status"] == "DONE"
+    assert calls == [("arm", want, str(_hang_path()), False, False), ("cancel",)]
+    text = _hang_path().read_text(encoding="utf-8")
+    assert text.count("\n") == 1 and f"spike-lines {D}" in text and "C1" not in text
+    calls.clear()
+    with pytest.raises(AppError) as e:                             # an older day: SUPERSEDED before any work
+        spike_lines.run(D - timedelta(days=1))
+    assert e.value.code == spike_lines.SUPERSEDED and calls == []   # refused before the work: never armed
+    monkeypatch.setattr(spike_lines, "compute_flags", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    with pytest.raises(RuntimeError):
+        spike_lines.run(D)
+    assert [c[0] for c in calls] == ["arm", "cancel"]               # a failing run cancels too
+
+
+def test_hang_dump_failures_never_fail_the_run(sel2_on, monkeypatch):
+    import faulthandler
+    scope = _configure()
+    _seed_db(scope, end=D)
+    _fake()
+    cancels = []
+    monkeypatch.setattr(faulthandler, "dump_traceback_later", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no")))
+    monkeypatch.setattr(faulthandler, "cancel_dump_traceback_later", lambda: cancels.append(1))
+    with _df_logs() as lines:
+        assert spike_lines.run(D)["status"] == "DONE"
+    assert cancels == [] and len([x for x in lines if "spike lines hang dump not armed" in x]) == 1
+    monkeypatch.setattr(spike_lines, "child_timeout", lambda: spike_lines.HANG_MARGIN_S)      # nothing left to wait
+    monkeypatch.setattr(faulthandler, "dump_traceback_later", lambda *a, **k: cancels.append("armed"))
+    assert spike_lines.run(D)["status"] == "DONE" and cancels == []
+
+
+def test_a_run_still_busy_at_the_hang_time_leaves_its_stack_in_the_file(sel2_on, monkeypatch):
+    """Real faulthandler (small timeout hook): a run that is still inside compute_flags when the timer fires leaves the
+    stack (code locations) in <logs>/spike-lines-hang.log; the run itself goes on (exit=False)."""
+    import time as _time
+    scope = _configure()
+    _seed_db(scope, end=D)
+    _fake()
+    monkeypatch.setattr(spike_lines, "child_timeout", lambda: spike_lines.HANG_MARGIN_S + 0.2)
+    monkeypatch.setattr(spike_lines, "_on_swap", lambda step: _time.sleep(1.5) if step == "before_swap" else None)
+    assert spike_lines.run(D)["status"] == "DONE"
+    text = _hang_path().read_text(encoding="utf-8")
+    assert "Timeout" in text and "spike_lines.py" in text and "in run" in text

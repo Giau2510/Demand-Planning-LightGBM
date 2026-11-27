@@ -157,3 +157,16 @@ describe("1.4.16 spike coverage card", () => {
     expect(all).not.toContain("--initial");
   });
 });
+
+// FIX2: an unexpected (empty) payload must never throw and blank the page
+describe("1.4.16 spike coverage card tolerates an empty payload", () => {
+  it("{}: the title and the reload button stay, no answer, no table, no not-applicable box", async () => {
+    backend({});
+    await act(async () => { render(wrap(<SpikeCoverageCard />)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByTestId("spkcov-reload")).toBeTruthy();
+    expect(screen.queryByTestId("spkcov-answer")).toBeNull();
+    expect(screen.queryByTestId("spkcov-table")).toBeNull();
+    expect(screen.queryByTestId("spkcov-na")).toBeNull();
+  });
+});
