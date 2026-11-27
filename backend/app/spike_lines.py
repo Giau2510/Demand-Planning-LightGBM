@@ -35,26 +35,34 @@ so_lines_cache / spike_flag_lines only (never in logs, results or alerts).
   7-day chunks + 50k-row batches, so a killed run left MAX(computed_for) = D over a mix of new and old rows.
   c. (demand_excess_daily, a derived table SEL2 never reads) is written AFTER the swap in its own transaction: a run
   killed between the two leaves it one run behind; the next success replaces it.
-  The swap is ONE long write transaction (its lock time is not known yet: measured as swap_seconds; another writer
-  waits at most its busy_timeout of 30 s and then fails "database is locked"). The flags are still written per
-  WRITE_DAYS chunk INSIDE it (memory per chunk as before; the DELETE + INSERT of the same range give the same rows).
+  The flag rows are built BEFORE the swap (spike.stage_flags, per WRITE_DAYS chunk into temp._fl_stage of the same
+  connection: memory per chunk as before, same columns and values as write_flags); the swap only runs SQL (DELETE of
+  [w0, D-1] + INSERT ... SELECT of the staged rows, UPDATE ... FROM of the next-day staging, marker). It is still ONE
+  write transaction whose lock time is not known yet: measured as swap_seconds, a WARNING log above SWAP_WARN_S (20 s);
+  another writer waits at most its busy_timeout of 30 s and then fails "database is locked".
 * CURRENT-SET RULE (rule 4 of the owner): inside the swap, with the write lock held, the stored day (marker
   last_computed_for and MAX(computed_for) of the scope's flags) is read again: LATER than this run's day -> rollback,
   SPIKE_LINES_SUPERSEDED (job: SKIPPED, no FAILED row, no alert); the same day -> the later success replaces the earlier.
   run() also checks it once before reading BigQuery (no read for nothing); the check in the swap is the one that counts.
 * LOCK. run() (not dry_run) holds an exclusive OS lock (<models>/sel2/<scope hash>/spike.lock, msvcrt / fcntl, released
   by the OS when the process ends) around a. + b.; held elsewhere -> SPIKE_LINES_BUSY before anything is read or written.
-* MEASURE. Every phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N, stage next-day, swap, excess) gives
+* MEASURE. Every phase (read BigQuery, replace cache, prepare, groups, flag chunk i/N, stage flags, stage next-day, swap,
+  excess) gives
   its seconds, the process CPU seconds, the process private MB now and its lifetime peak (Windows: peak pagefile usage;
   elsewhere None), the peak working set MB and the machine's free physical MB: result "phases" + one INFO log line
   "spike lines phase" each (logs/runtime/spike-lines.log of the child). No faulthandler dump: jobs.run_child drops the
   child's stderr when it kills it, so a traceback written there would never be seen.
 * LEGACY PARTIAL FLAGS (left by a killed 1.4.15 run): flags_state() -> partial when MAX(computed_for) > the marker's
   last_computed_for; run() and job() then write ONE WARNING alert SPIKE_FLAGS_PARTIAL per business day and put
-  "partial_before" in the result. The next successful run (same or later day) repairs it: w0 starts at most at the
-  marker's last_computed_for, so every day the killed run could have rewritten is recomputed, and the older rows get
-  their next purchase day + computed_for again. Limit: the values a killed run replaced cannot be restored, only
-  recomputed (with that run's data end)."""
+  "partial_before" in the result. What the next successful run does with it (the marker still holds the day L of the
+  last finished run; the killed run of day D wrote from w0 = max(first, min(D-30, L))):
+  - a run of the SAME day D: the same w0, so every day the killed run could have rewritten is recomputed;
+  - a run of a LATER day (D+1): w0' = D+1-30 > w0, so the day(s) before w0' that the killed run rewrote are NOT
+    recomputed; those rows keep the values of the killed run and only get their next purchase day + computed_for
+    refreshed. Harmless: each 7-day write chunk of 1.4.15 was its own transaction, so such a day holds whole, valid flags
+    computed as of D (what a finished run of D would have left there), never a half-written day;
+  - either way MAX(computed_for) and the marker agree again afterwards (flags_state OK).
+  Limit: the values a killed run replaced cannot be restored, only recomputed (or kept as computed for D)."""
 from __future__ import annotations
 
 import gc
@@ -86,13 +94,15 @@ WRITE_DAYS = 7                  # days per write transaction (cache replace, fla
 REFRESH_ROWS = 50_000           # flag rows per write transaction of the next-purchase refresh
 FULL_MARK = "spike_flags_full:"     # sync_state name prefix: the first full flag run of the scope finished (+ scope)
 _on_chunk = None                # tests: called between two write transactions
-_on_swap = None                 # tests: fn(step) called INSIDE the swap transaction ("flags" per chunk, "next_day")
+_on_swap = None                 # tests: fn(step): "before_swap" (staged, no transaction yet), then INSIDE the swap
+                                # transaction "flags" and "next_day"
 LEVEL = 1
 _child_runner = None            # tests: fn(args, timeout) -> dict (the child's JSON), never a real child
 SUPERSEDED = "SPIKE_LINES_SUPERSEDED"   # 1.4.16: flags of a later day already stored -> this run writes nothing
 BUSY = "SPIKE_LINES_BUSY"               # 1.4.16: another SPIKE_LINES process holds the scope's spike.lock
 PARTIAL = "SPIKE_FLAGS_PARTIAL"         # 1.4.16: flags partly written by an interrupted (1.4.15 or older) run
 LOCK_FILE = "spike.lock"
+SWAP_WARN_S = 20                        # 1.4.16: a swap transaction longer than this logs a WARNING (busy_timeout 30 s)
 
 
 # 1.4.16 (lot D): TIMEOUT_S, TIMEOUT_FULL_S, WAIT_MAX and MIN_COMMIT_MB are the defaults of sel2_pipeline settings,
@@ -505,9 +515,10 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
     only the lines of [d-RECENT_DAYS, d-1] are recomputed and replaced (they have the full 180-day history in the 210-day
     cache); the stored lines of the cache days before only get their next purchase day (_refresh_next_day). c. excess
     as of d.
-    1.4.16 ATOMIC SWAP (module docstring): everything is computed / staged first, then ONE transaction on the staging
-    connection: the current-set check (SPIKE_LINES_SUPERSEDED when the stored day is later than d), the flag writes of
-    [w0, d-1] (per WRITE_DAYS chunk, all inside it), the next-purchase updates, the marker. The final rows, computed_for
+    1.4.16 ATOMIC SWAP (module docstring): everything is computed / staged first (flag rows in temp._fl_stage, next-day
+    rows in temp._nd_r, both on the staging connection), then ONE transaction on it: the current-set check
+    (SPIKE_LINES_SUPERSEDED when the stored day is later than d), the flag rows of [w0, d-1] replaced by the staged ones,
+    the next-purchase updates, the marker. The final rows, computed_for
     values and marker JSON are those of the 1.4.15 sequence (chunk writes, refresh, marker, excess); computed_at is the
     time of the write as before. c. comes after the commit in its own transaction (derived table, never read by SEL2:
     a run killed between the two leaves it one run behind until the next success). meter: _Phases (None = not
@@ -529,8 +540,9 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
         od = _open_days(c, first, end)
     meter("prepare", sku_chunks=len(chunks))
     # a night after a gap (no flag run for > RECENT_DAYS days): from the day of the last flag run, so no cached line is
-    # left without flags (review R-148b). 1.4.16: this also repairs legacy partial flags (flags_state): every day a run
-    # killed after this marker could have rewritten is >= w0 and is written again here.
+    # left without flags (review R-148b). 1.4.16, legacy partial flags (flags_state): a run of the killed run's day
+    # recomputes all it rewrote; a later day's run does not recompute the days before its own w0 (they keep whole flags
+    # computed for the killed run's day, refreshed below): module docstring.
     last = date.fromisoformat(mark.get("last_computed_for", mark["computed_for"])) if mark else d
     w0 = first if full else max(first, min(d - timedelta(days=RECENT_DAYS), last))
     groups = _groups(scope_key, d, first)
@@ -561,12 +573,22 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
         val = {"computed_for": str(d), "first_day": str(first), "last_computed_for": str(d)}
     c = db.connect()
     try:
-        # STAGE (TEMP tables of c, no write lock): only rows of days < w0, which the swap's flag writes never touch
+        # STAGE (TEMP tables of c, no write lock): the flag rows exactly as write_flags builds them (computed_for = d,
+        # computed_at = now), per WRITE_DAYS chunk (memory as before), so the swap only copies rows; then the next-day
+        # staging, which reads only rows of days < w0 (the swap's flag writes never touch them)
+        staged = 0
+        for a, b in _day_chunks(w0, end):
+            staged += spike.stage_flags(c, scope_key, fl, d, a, b)
+        del fl
+        gc.collect()
+        meter("stage flags", staged=staged)
         top = 0 if full else _stage_next_day(c, scope_key, w0, d)
         meter("stage next-day", staged=top)
-        # SWAP: ONE write transaction. Its lock time was never measured before 1.4.16 (swap_seconds now); another
-        # writer waits at most its busy_timeout (30 s, db.connect) and then fails "database is locked". Any exception
-        # inside (also a kill: the open transaction is never committed) leaves the current set as it was.
+        _in_swap("before_swap")         # tests: a kill between the staging and the swap (nothing persistent written)
+        # SWAP: ONE write transaction (DELETE + INSERT ... SELECT of the staged rows, UPDATE ... FROM, marker). Its lock
+        # time was never measured before 1.4.16 (swap_seconds now, WARNING above SWAP_WARN_S); another writer waits at
+        # most its busy_timeout (30 s, db.connect) and then fails "database is locked". Any exception inside (also a
+        # kill: the open transaction is never committed) leaves the current set as it was.
         t0 = time.monotonic()
         written = next_days = 0
         with db.tx(c):
@@ -574,9 +596,8 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
             if stored:
                 raise _superseded(stored, d)
             at = now_iso()
-            for a, b in _day_chunks(w0, end):
-                written += spike.write_flags(c, scope_key, fl, d, a, b)
-                _in_swap("flags")
+            written = spike.swap_flags_from_stage(c, scope_key, w0, end)
+            _in_swap("flags")
             if top:
                 next_days = _apply_next_day(c, scope_key, first, d, top, at, own_tx=False)
             _in_swap("next_day")
@@ -587,8 +608,11 @@ def compute_flags(scope_key: str, d: date, full: bool | None = None, meter=None)
     finally:
         c.close()       # the TEMP tables go with the connection
     meter("swap", written=written, next_day=next_days)
+    if swap_s > SWAP_WARN_S:
+        log.warning("spike lines swap held the write lock long", extra={"ctx": {
+            "business_date": str(d), "swap_seconds": swap_s, "warn_above_s": SWAP_WARN_S, "written": written,
+            "next_day": next_days}})
     _between_chunks()
-    del fl
     gc.collect()
     with db.read() as c:
         stored = spike.read_flags(c, scope_key)

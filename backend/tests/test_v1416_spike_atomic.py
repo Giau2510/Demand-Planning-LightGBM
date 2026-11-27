@@ -12,12 +12,10 @@ import pytest
 
 from app import db, spike_lines
 from app import settings_service as ss
-from app.bq import connector
 from app.messages import AppError
 from app.ml.sel2 import spike
-from fake_bq import FakeBQ
 
-from test_v148_spike_lines import D, _configure, _count, _fake, _lines, _seed_db, _stored_flag
+from test_v148_spike_lines import D, _configure, _count, _fake, _seed_db, _stored_flag
 from test_v148_spike_gaps import _child_in_process, _df_logs
 
 FLAG_KEY = "scope_key, logic, history_days, d, fc_code, sku_code, so_code, customer_id"
@@ -143,40 +141,61 @@ def test_identity_with_the_old_multi_transaction_sequence(sel2_on, monkeypatch, 
 
 # ------------------------------------------------------------------ (i) the same day twice: the later success wins
 def test_second_success_of_the_same_day_replaces_the_first(sel2_on):
+    """Independent of which lines the logic flags: after the first run, the stored rows of the rewritten window are
+    tampered (a stray row, changed values) and a stray excess row added; the second run of the SAME day (same source
+    data) gives back exactly the state of the first run (window replaced, excess replaced, no duplicate)."""
     scope = _configure()
     _seed_db(scope, end=D)
-    bump = {"on": False}
-    new_spike = (D - timedelta(days=2), "S00", "FC1", "C2")
-
-    def resp(cfg):
-        p = {n: v for n, _t, v in cfg["params"]}
-        out = _lines(p["start"], p["end"])
-        if bump["on"]:
-            for x in out:
-                if (x["order_date"], x["sku_code"], x["fc_code"], x["customer_id"]) == new_spike:
-                    x["qty"] = 70
-        return out
-    connector.set_client_factory(FakeBQ(responses={"so_lines": resp}))
+    _fake()
     r1 = spike_lines.run(D)
     s1 = _state(scope)
-    bump["on"] = True                                             # the source corrected a line of D-2
+    w0 = str(D - timedelta(days=spike_lines.RECENT_DAYS))
+    e4 = ss.get("sel2_pipeline").spike_e4_n
+    assert _count("SELECT COUNT(*) FROM spike_flag_lines WHERE d >= ?", (w0,)) > 0
+    with db.tx() as c:
+        c.execute("UPDATE spike_flag_lines SET kept = kept + 1000, computed_at = 'old' WHERE d >= ?", (w0,))
+        c.execute("INSERT INTO demand_excess_daily(scope_key, d, fc_code, sku_code, level, e4_n, excess, asof, "
+                  "computed_at) VALUES (?, ?, 'FC2', 'S03', 1, ?, 9.5, ?, 'old')", (scope, str(D - timedelta(days=3)),
+                                                                                   e4, str(D)))
+    _stored_flag(scope, D - timedelta(days=3), "S02", "C7")      # a stray row inside the window
     r2 = spike_lines.run(D)
     s2 = _state(scope)
-    assert r1["status"] == r2["status"] == "DONE" and not r2["flags"]["full"]
-    key = (str(new_spike[0]), "FC1", "S00", "C2")
-    rows = [x for x in s2["flags"] if (x["d"], x["fc_code"], x["sku_code"], x["customer_id"]) == key]
-    assert len(rows) == 1 and rows[0]["computed_for"] == str(D)                 # the second run's line, once
-    assert not [x for x in s1["flags"] if (x["d"], x["fc_code"], x["sku_code"], x["customer_id"]) == key]
-    assert r2["flags"]["excess_total"] > r1["flags"]["excess_total"]
-    assert s2["marker"]["value"]["last_computed_for"] == str(D) and s2["max"] == str(D)
+    assert r1["status"] == r2["status"] == "DONE" and not r2["flags"]["full"] and r2["flags"]["written_from"] == w0
+    assert s2 == s1                                               # the second run's set, equal to the first's
+    assert _count("SELECT COUNT(*) FROM spike_flag_lines WHERE computed_at = 'old'") == 0
+    assert _count("SELECT COUNT(*) FROM demand_excess_daily WHERE computed_at = 'old'") == 0
     with db.read() as c:
         dup = c.execute(f"SELECT COUNT(*) FROM (SELECT 1 FROM spike_flag_lines GROUP BY {FLAG_KEY} HAVING COUNT(*) > 1)"
                         ).fetchone()[0]
     assert dup == 0
 
 
+def test_staged_swap_writes_exactly_what_write_flags_writes(sel2_on):
+    """stage_flags + swap_flags_from_stage (1.4.16) vs write_flags (unchanged) on the same flag frame and range."""
+    scope = _configure()
+    _seed_db(scope, end=D)
+    _fake()
+    spike_lines.run(D)
+    fl = _read_flags(scope)
+    fl["n_signals_raw"] = fl["n_signals_raw"].astype(int)
+    a, b = D - timedelta(days=40), D - timedelta(days=1)
+    with db.tx() as c:
+        n_old = spike.write_flags(c, scope, fl, D + timedelta(days=1), a, b)
+    want = _state(scope)["flags"]
+    c = db.connect()
+    try:
+        n_staged = spike.stage_flags(c, scope, fl, D + timedelta(days=1), a, D - timedelta(days=20))
+        n_staged += spike.stage_flags(c, scope, fl, D + timedelta(days=1), D - timedelta(days=19), b)
+        with db.tx(c):
+            c.execute("UPDATE spike_flag_lines SET kept = kept + 1 WHERE d BETWEEN ? AND ?", (str(a), str(b)))
+            n_new = spike.swap_flags_from_stage(c, scope, a, b)
+    finally:
+        c.close()
+    assert n_old == n_staged == n_new > 0 and _state(scope)["flags"] == want
+
+
 # ------------------------------------------------------------------ (ii) a failed run never touches the current set
-@pytest.mark.parametrize("where", ["flags", "next_day", "groups", "flag_lines"])
+@pytest.mark.parametrize("where", ["before_swap", "flags", "next_day", "groups", "flag_lines"])
 def test_a_run_failing_inside_the_swap_or_between_phases_keeps_the_current_set(sel2_on, monkeypatch, where):
     scope = _configure()
     d2 = D + timedelta(days=1)
@@ -188,7 +207,7 @@ def test_a_run_failing_inside_the_swap_or_between_phases_keeps_the_current_set(s
 
     def boom(*a, **k):
         raise RuntimeError(f"killed at {where}")
-    if where in ("flags", "next_day"):
+    if where in ("before_swap", "flags", "next_day"):
         monkeypatch.setattr(spike_lines, "_on_swap", lambda step: boom() if step == where else None)
     elif where == "groups":
         monkeypatch.setattr(spike_lines, "_groups", boom)
@@ -340,8 +359,8 @@ def test_phases_in_the_result_and_one_log_line_each_without_customer_id(sel2_on)
     with _df_logs() as lines:
         r = spike_lines.run(D)
     names = [p["phase"] for p in r["phases"]]
-    assert names == ["read_bigquery", "replace_cache", "prepare", "groups", "flags 1/1", "stage next-day", "swap",
-                     "excess"]
+    assert names == ["read_bigquery", "replace_cache", "prepare", "groups", "flags 1/1", "stage flags", "stage next-day",
+                     "swap", "excess"]
     for p in r["phases"]:
         assert {"seconds", "cpu_s", "private_mb", "peak_private_mb", "ws_peak_mb", "phys_avail_mb"} <= set(p)
         assert p["seconds"] >= 0 and p["cpu_s"] >= 0
@@ -350,3 +369,14 @@ def test_phases_in_the_result_and_one_log_line_each_without_customer_id(sel2_on)
                "written", "pruned", "sku_chunks", "weeks", "flagged", "staged", "next_day", "rows"}
     assert all(set(p) <= allowed for p in r["phases"])            # counts only: no row value, no customer id
     assert len([x for x in lines if "spike lines phase" in x]) == len(names)
+
+
+def test_a_long_swap_logs_a_warning(sel2_on, monkeypatch):
+    scope = _configure()
+    _seed_db(scope, end=D)
+    _fake()
+    monkeypatch.setattr(spike_lines, "SWAP_WARN_S", -1)
+    with _df_logs() as lines:
+        r = spike_lines.run(D)
+    assert r["status"] == "DONE"
+    assert len([x for x in lines if "spike lines swap held the write lock long" in x]) == 1

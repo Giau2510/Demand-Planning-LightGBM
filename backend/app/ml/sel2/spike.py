@@ -574,6 +574,54 @@ def write_flags(conn, scope_key: str, fl: pd.DataFrame, computed_for, start, end
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows).rowcount
 
 
+_FLAG_TABLE_COLS = ("scope_key", "logic", "history_days", "d", "fc_code", "sku_code", "so_code", "customer_id", "qty",
+                    "group_code", "min_qty", "n_prev", "cust_med", "gap_med", "n_gaps", "next_day", "kept", "T1", "T2",
+                    "T4", "T7", "n_signals_raw", "exc_wholesale", "exc_periodic", "exc_demand", "is_regular",
+                    "computed_for", "computed_at")
+STAGE_TABLE = "_fl_stage"
+
+
+def stage_flags(conn, scope_key: str, fl: pd.DataFrame, computed_for, start, end,
+                history_days: int = HISTORY_DAYS) -> int:
+    """1.4.16 (spike_lines atomic swap): the rows write_flags would insert for [start, end] (same columns, same values,
+    computed_at = now) into the TEMP table temp._fl_stage of conn (created when missing; it vanishes with conn).
+    Called before the swap transaction, chunk by chunk, so the swap only copies rows (no Python row building while the
+    write lock is held). write_flags itself is unchanged. No commit (a TEMP table: no lock on the database)."""
+    start, end, cf = pd.Timestamp(start), pd.Timestamp(end), pd.Timestamp(computed_for)
+    if end >= cf:
+        raise ValueError(f"flags of {end.date()} cannot be computed for {cf.date()}")
+    conn.execute(f"CREATE TEMP TABLE IF NOT EXISTS {STAGE_TABLE} (" + ", ".join(_FLAG_TABLE_COLS) + ")")
+    f = fl[(fl["n_signals_raw"] >= 1) & (pd.to_datetime(fl["d"]) >= start) & (pd.to_datetime(fl["d"]) <= end)]
+    at = now_iso()
+    cols = [c for c in FLAG_COLS]
+    rows = []
+    for r in f[cols].itertuples(index=False, name=None):
+        v = dict(zip(cols, r))
+        nd = pd.Timestamp(v["next_day"]) if not pd.isna(v["next_day"]) else None
+        rows.append((scope_key, LOGIC, int(history_days), str(pd.Timestamp(v["d"]).date()), v["fc_code"], v["sku_code"],
+                     v["so_code"], v["customer_id"], float(v["qty"]), v["group_code"] or None, float(v["min_qty"]),
+                     int(v["n_prev"]), _opt(v["cust_med"]), _opt(v["gap_med"]), int(v["n_gaps"]),
+                     str(nd.date()) if nd is not None else None, float(v["kept"]),
+                     *(int(v[s]) for s in SIGNALS), int(v["n_signals_raw"]), *(int(bool(v[x])) for x in FLAGS),
+                     str(cf.date()), at))
+    return conn.executemany(f"INSERT INTO temp.{STAGE_TABLE} VALUES ({', '.join('?' * len(_FLAG_TABLE_COLS))})",
+                            rows).rowcount if rows else 0
+
+
+def swap_flags_from_stage(conn, scope_key: str, start, end, history_days: int = HISTORY_DAYS) -> int:
+    """1.4.16: inside the caller's write transaction, replace the spike_flag_lines rows of the scope (logic v3,
+    history_days) with d in [start, end] by the staged rows of temp._fl_stage (stage_flags; none staged = the range is
+    emptied, as write_flags with no flagged line). Returns the rows inserted. No commit."""
+    conn.execute(f"CREATE TEMP TABLE IF NOT EXISTS {STAGE_TABLE} (" + ", ".join(_FLAG_TABLE_COLS) + ")")
+    conn.execute("DELETE FROM spike_flag_lines WHERE scope_key=? AND logic=? AND history_days=? AND d BETWEEN ? AND ?",
+                 (scope_key, LOGIC, int(history_days), str(pd.Timestamp(start).date()), str(pd.Timestamp(end).date())))
+    cols = ", ".join(_FLAG_TABLE_COLS)
+    return conn.execute(f"INSERT INTO spike_flag_lines({cols}) SELECT {cols} FROM temp.{STAGE_TABLE} WHERE scope_key=? "
+                        "AND logic=? AND history_days=? AND d BETWEEN ? AND ?",
+                        (scope_key, LOGIC, int(history_days), str(pd.Timestamp(start).date()),
+                         str(pd.Timestamp(end).date()))).rowcount
+
+
 def read_flags(conn, scope_key: str, start=None, end=None, history_days: int = HISTORY_DAYS) -> pd.DataFrame:
     """spike_flag_lines rows of the scope (logic v3, history_days; d in [start, end] when given) for Excess: FLAG_COLS
     + computed_for."""
