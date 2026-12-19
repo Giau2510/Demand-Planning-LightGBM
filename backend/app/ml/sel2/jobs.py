@@ -254,11 +254,13 @@ def open_hours_read(d: date, scope: dict) -> dict:
     """1.4.2: the open hours of the BigQuery scope up to D-1, read before the day's run (sel2-day only checks them:
     OPEN_HOURS_INVALID stays the gate). The 1.3.1 read (daily_refresh.sync_open_hours: incremental from the last
     completed read, skipped when the table did not change, ONE WARNING alert per day on failure). Never raises."""
+    from ...data import open_hours
     from ...data.demand import data_window
     from .. import daily_refresh
     try:
         with db.read() as c:
-            floor = data_window(c, today=d, scope=scope)["start"]
+            # 1.4.17: never from a day before open_hours_known_from (the source's 0 of 12/2024 - 06/01/2025 is no value)
+            floor = open_hours.clamp_start(data_window(c, today=d, scope=scope)["start"], c)[0]
         return daily_refresh.sync_open_hours(d, floor, ss.get("daily_forecast"))
     except Exception as e:  # noqa: BLE001 - the day's forecast goes on with the stored open hours
         err = (f"{e.code}: {e.detail or ''}" if isinstance(e, AppError) else f"{type(e).__name__}: {e}")[:500]
@@ -451,7 +453,7 @@ def open_hours_ready(conn, origin: date, lag_days: int | None = None, scope_key:
     error raises (the scheduler then does not retry)."""
     from datetime import timedelta
     from ...bq.aux_sources import open_hours_source
-    from ...data import open_hours_override
+    from ...data import open_hours, open_hours_override
     from ...data.demand import data_window, resolve_scope
     if scope_key is None:
         try:
@@ -460,7 +462,7 @@ def open_hours_ready(conn, origin: date, lag_days: int | None = None, scope_key:
             return False
     lag = ss.get("sel2_pipeline", conn).open_hours_lag_days if lag_days is None else lag_days
     end = origin - timedelta(days=1)
-    start = str(data_window(conn, today=origin)["start"])[:10]
+    start = open_hours.clamp_start(str(data_window(conn, today=origin)["start"])[:10], conn)[0]   # as load_inputs
     if conn.execute("SELECT 1 FROM demand_daily WHERE scope_key=? AND order_date>=? AND order_date<=? LIMIT 1",
                     (scope_key, start, str(end))).fetchone() is None:
         return False

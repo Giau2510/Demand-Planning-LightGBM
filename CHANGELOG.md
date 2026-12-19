@@ -10,8 +10,10 @@ they take effect without any data change for every section/key that was never sa
 Owner 19/12/2026 (progress `reports/le-tet/TIEN_DO_20261219.md`; branch `feature/le-tet-20261219`, from tag v1.4.16).
 The version number is the planned one: NO version file is changed yet (`__version__` stays 1.4.16). Schema 14 (migration
 `0014_holiday_effect.sql`, additive, section "Holiday effect" of [docs/02_kien_truc_du_lieu/DATA-MODEL.md](docs/02_kien_truc_du_lieu/DATA-MODEL.md)).
-The official forecast does NOT change: nothing in the forecast, `forecast_used`, `ml/sel2/export.py` or the daily Excel
-reads the new tables. Lint is not configured.
+The holiday factor IS applied to the official numbers from this version (owner 19/12/2026, switch ON by default; see the
+entry "Holiday factor in the official numbers" below; with the switch OFF, or without a stored learning run, the numbers
+are those of 1.4.16 cell for cell). The learning job and the calendar themselves change no forecast number. Lint is not
+configured.
 
 * Calendar of holiday periods (card "Lich ngay le" in "Cau hinh du bao"; `GET/POST/PUT/DELETE /api/holiday-calendar`,
   `GET /api/holiday-calendar/history`): one row = year, free-text type, first and last Vietnam day, note; every change
@@ -58,6 +60,54 @@ reads the new tables. Lint is not configured.
   A warehouse with more than 33,825 SKU x FC makes the WHOLE file fall back to 20 days (sheet limit 1,048,575 rows; file
   flag `HORIZON_31_TO_20_ROW_LIMIT`, log warning from 32,500 per warehouse). Tests `test_v1417_horizon31*.py`,
   `v1417-horizon31.test.tsx`. `scripts/ops/excel20.py` (old ops script) is unchanged and stays 20 days.
+* Holiday factor in the official numbers (owner 19/12/2026; `app/holiday/adjust.py`, `ml/sel2/export.py`
+  `apply_holiday` / `_rows20`, `api/sel2_view.py`; NO new migration, 0014 stays the only one). New section
+  `holiday_effect` on the advanced settings screen (level PURCHASE, Vietnamese + English texts, changed without editing a
+  file): `holiday_effect.enabled` (default ON), `holiday_effect.reduction_strength` (0..1, default 0.25) and
+  `holiday_effect.max_increase` (1..5, default 1.5). A learned factor f is USED as `f ** reduction_strength` when f < 1 and
+  as `min(f, max_increase)` when f >= 1 (1 = the learned factor as it is / no increase; 0 = no reduction). For every row of
+  the model (LIGHTGBM, `fallback_reason` empty or `DUNG_SO_LAN_CHAY_TRUOC`, `raw_value` a number) whose TARGET day lies in
+  the window of a learned holiday: `lightgbm_forecast` = `forecast_used` = round-up of `raw_value` x factor used (the
+  multiplication is on the original number, then the unchanged rounding rule: below 0.2 -> 0, else rounded up), at every
+  horizon (days 1-7 SEL2, days >= 8 weekly estimate, also with `horizon_days` = 31). Avg rows, out-of-scope rows (0),
+  STALE / no-number rows and days outside every window are not changed; `raw_value` stays the model's original number; the
+  rule of `forecast_used` is unchanged. Only while ON and with a stored learning run: six columns at the end of every
+  DU_BAO_* sheet (`he_so_le` = used, `he_so_hoc` = learned, `loai_le`, `k`, `ly_do_le`, `so_goc_truoc_he_so`), the flag
+  `HE_SO_LE` on every row whose number changed, `TOM_TAT` lines `holiday_*`, and the block `holiday` (`on`, `learn_run_id`,
+  `calendar_hash`, calendar rows, `today`, `strength`, `max_increase`, `n_rows_changed`) in `export_runs.summary_json`;
+  the forecast pages rebuild the same numbers from that block, so page = Excel even after a later change of the settings
+  (a run without an Excel follows the settings). The sheet `GIAI_THICH` explains the model's number BEFORE the factor.
+  The accuracy report (`accuracy_report.py`, KPI) and the per-run Excel `/api/daily-forecast/export.xlsx` still read the
+  original model numbers (`forecast_refresh_values`): the KPI measures the model, not the factor. A failure to load the
+  factors writes the file without them and flags it `HOLIDAY_LOAD_FAILED`; since the review the table of every target day
+  (d .. d+h-1) is built inside that same guard before the workbook is written, so a failing look-up can no longer lose the
+  file (the pages do the same: the model's numbers). Which learning run is used: the NEWEST DONE run of the scope is used
+  automatically while the switch is ON (no promotion step) and is pinned in `summary_json.holiday`, so a later learning run
+  changes only the files written after it. The temporary file of the first start (`write_temp_export`, `*_TAM.xlsx`) does NOT
+  apply the factors. A page of a run takes the pin of the Excel of the run's own forecast day (a STALE file of the next day
+  that carries the same `refresh_run_id` is not used). The texts of the card "Lich ngay le" and the answers of
+  `/api/holiday-effect/learn` and `/status` no longer say that nothing is applied: `applied_to_forecast` is the real value
+  of `holiday_effect.enabled`.
+  **How to turn it off:** Advanced settings > "Hệ số ngày lễ" > `holiday_effect.enabled` = off (or set
+  `max_increase` = 1 and `reduction_strength` = 0 for factors of exactly 1). Tests `test_v1417_holiday_official.py`.
+* Per-type switch of the holiday factor: new setting `holiday_effect.disabled_types` (text, holiday type names exactly as in
+  the holiday calendar separated by commas, e.g. `Tết Dương lịch`; default empty = every learned type is applied; compared
+  without regard to case; level PURCHASE, shown on the advanced settings screen). The days of a disabled type get factor 1
+  (the model's number, `ly_do_le` = `loai_tat`, no `HE_SO_LE` flag, `he_so_hoc` still shown); the other types are applied as
+  before. Pinned in `summary_json.holiday.disabled_types` and `TOM_TAT` line `holiday_disabled_types` (only when something is
+  disabled; empty = files and pins exactly as before). Tests in `test_v1417_holiday_official.py`.
+* Open hours 0 of the source before 2025-01-07 are no longer learned as "closed all day": new setting
+  `sel2_pipeline.open_hours_known_from` (YYYY-MM-DD, default `2025-01-07`, empty = off; level PURCHASE, advanced settings
+  screen). The BigQuery source writes `total_open_hours` = 0 (not NULL) where it has no value (every line of 01/12/2024 -
+  05/01/2025, ~92 % of 06/01/2025; from 07/01/2025 only 0.1 - 1 % are real closed days). Such a 0 has status OK, so nothing
+  stopped it. The SEL2 data window is now `max(data_policy.window_start_date, open_hours_known_from)` (`data.load_inputs`,
+  the training-ready check `jobs.open_hours_ready`, the open-hours read floor and `openhours_backfill` default start;
+  `data_window` with `OPEN_HOURS_COVERAGE` no longer lets `coverage_start` go back before it): no demand row, calendar cell,
+  group, scope or feature (`open_hours_last` / `open_hours_mean_7`) of an earlier day is read. No error, no alert, ONE INFO
+  log line when the window is moved; `detail.open_hours_known_from` of the inputs counts the rows left out and kept (only
+  then). A window that starts on or after the date (production: 2026-01-01) is read exactly as before (identical inputs,
+  test). Not covered: the emergency 1.3.1 trainer (`sel2_pipeline.enabled` = false) keeps its own window rule.
+  Tests `test_v1417_open_hours_known_from.py`.
 * Bilingual texts (`frontend/src/i18n1417_holiday.ts`, `i18n.tsx`) and messages (`messages.py`: `HOLIDAY_*`,
   `CONFIRMATION_REQUIRED`); new `paths.holiday_dir()` (`DF_HOLIDAY_DIR` only for trials and tests).
 

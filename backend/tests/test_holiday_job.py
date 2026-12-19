@@ -329,11 +329,14 @@ def test_api_learn_refuses_another_source(api):
 def test_api_learn_runs_the_job_then_status_and_factors(api):
     st = api.get("/api/holiday-effect/status").json()
     assert st["last_run"] is None and st["types"] == [] and st["history"] is None and st["running"] is False
-    assert st["applied_to_forecast"] is False
+    assert st["applied_to_forecast"] is True                    # = holiday_effect.enabled (ON by default since 1.4.17)
+    ss.update("holiday_effect", {"enabled": False}, note="tests: switch off")
+    assert api.get("/api/holiday-effect/status").json()["applied_to_forecast"] is False
+    ss.update("holiday_effect", {"enabled": True}, note="tests: switch on")
     r = api.post("/api/holiday-effect/learn", json={"confirm": True})
     assert r.status_code == 202, r.text
     body = r.json()
-    assert body["job_id"] and body["already_active"] is False and body["applied_to_forecast"] is False
+    assert body["job_id"] and body["already_active"] is False and body["applied_to_forecast"] is True
     with db.read() as c:
         row = db.one(c, "SELECT status, trigger FROM job_runs WHERE id=?", (body["job_id"],))
     assert row == {"status": "SUCCEEDED", "trigger": "MANUAL"}

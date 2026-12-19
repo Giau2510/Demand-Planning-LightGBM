@@ -312,6 +312,15 @@ ENTRIES: tuple[Entry, ...] = (
        "Số ngày trễ của giờ mở bán BigQuery; đổi dữ liệu đầu vào và số dự báo.", "Lag of the BigQuery open hours; changes the input and the forecast."),
     _e("sel2_pipeline", "open_hours_history_start", "PURCHASE", "Ngày đầu đọc giờ mở bán", "Open-hours first day",
        "Ngày đầu tiên đọc giờ mở bán; đổi dữ liệu học.", "First day of the open-hours read; changes the training data."),
+    _e("sel2_pipeline", "open_hours_known_from", "PURCHASE", "Ngày đầu có giờ mở bán thật", "First day with real open hours",
+       "Nguồn BigQuery ghi giờ mở bán = 0 (không để trống) cho những ngày chưa có số liệu: 01/12/2024 đến 05/01/2025 và "
+       "phần lớn 06/01/2025. Số 0 đó KHÔNG có nghĩa là đóng bán. Ngày trước mốc này được coi là không có giờ mở bán: "
+       "khi học và dự báo, mô hình chỉ lấy dữ liệu từ mốc này trở đi (không báo lỗi, không cảnh báo). Mặc định 2025-01-07; "
+       "để trống = tắt. Không đổi gì khi ngày bắt đầu dữ liệu học (data_policy) đã từ mốc này trở đi. " + _NEXT,
+       "The BigQuery source writes open hours = 0 (not empty) for days without data: 01/12/2024 to 05/01/2025 and most "
+       "of 06/01/2025. That 0 does NOT mean closed. Days before this date are treated as having no open hours: training "
+       "and forecasting take data from this date on only (no error, no warning). Default 2025-01-07; empty = off. "
+       "Nothing changes when the training data start (data_policy) is already on or after this date. " + _NEXT_EN),
     _e("sel2_pipeline", "tsb_alpha", "PURCHASE", "TSB alpha", "TSB alpha",
        "Hệ số làm trơn xác suất có cầu của ứng viên TSB; đổi số dự báo TSB.", "Smoothing of the demand probability of TSB; changes TSB numbers."),
     _e("sel2_pipeline", "tsb_beta", "PURCHASE", "TSB beta", "TSB beta",
@@ -403,6 +412,46 @@ ENTRIES: tuple[Entry, ...] = (
        "first week, accuracy not measured); days 1-20 stay cell for cell. The file is about 55 % longer (nearly 1 "
        "million rows on a large warehouse sheet). A warehouse with more than 33,825 SKU×FC makes the WHOLE file fall "
        "back to 20 days (flag HORIZON_31_TO_20_ROW_LIMIT in TOM_TAT), never mixing two lengths. Only 20 or 31. " + _NEXT_EN),
+    # ---------------------------------------------------------------- holiday_effect (1.4.17)
+    _e("holiday_effect", "enabled", "PURCHASE", "Dùng hệ số ngày lễ vào số dự báo chính thức",
+       "Apply the holiday factor to the official forecast",
+       "BẬT: số dự báo của những ngày nằm trong thời gian lễ (trước, trong và sau lễ) được nhân với hệ số học từ các "
+       "năm trước, theo từng SKU×kho, ở mọi ngày dự báo (ngày 1-7 và các ngày ước tính theo tuần). Chỉ đổi số của "
+       "mã dùng LightGBM; mã dùng Avg, mã ngoài phạm vi và ngày không có hệ số giữ nguyên. File Excel có thêm các cột "
+       "he_so_le, he_so_hoc, loai_le, k, ly_do_le, so_goc_truoc_he_so; cột raw_value vẫn là số gốc của mô hình. TẮT: "
+       "số dự báo giống hệt trước khi có hệ số lễ. Chưa có lần học hệ số nào thì dù BẬT cũng không đổi số nào. "
+       + _NEXT,
+       "ON: the forecast of the days inside a holiday window (before, during, after) is multiplied by the factor learned "
+       "from earlier years, per SKU×FC, at every forecast day (days 1-7 and the weekly estimate days). Only the numbers "
+       "of LightGBM codes change; Avg codes, codes outside the scope and days without a factor stay as they are. The "
+       "Excel gets the columns he_so_le, he_so_hoc, loai_le, k, ly_do_le, so_goc_truoc_he_so; raw_value stays the model's "
+       "original number. OFF: the forecast is exactly as before the holiday factor. Without a learning run the numbers "
+       "do not change even when ON. " + _NEXT_EN),
+    _e("holiday_effect", "reduction_strength", "PURCHASE", "Mức áp dụng phần GIẢM của hệ số lễ (0 đến 1)",
+       "Share of the REDUCING part of the holiday factor (0 to 1)",
+       "Chỉ áp cho hệ số nhỏ hơn 1 (ngày bán ít hơn bình thường, ví dụ trong lễ): hệ số dùng = hệ số học lũy thừa mức "
+       "này. 1 = dùng nguyên hệ số học (giảm nhiều nhất, dễ thiếu hàng); 0,25 = mặc định (giảm nhẹ, nghiêng về dư "
+       "hơn thiếu); 0 = không giảm (chỉ tăng trước/sau lễ). Ví dụ hệ số học 0,5: mức 1 cho 0,5; mức 0,25 cho 0,84; mức "
+       "0 cho 1. " + _NEXT,
+       "Applies only to a factor below 1 (fewer sales than usual, e.g. during the holiday): the factor used = the learned "
+       "factor to the power of this value. 1 = the learned factor as it is (largest cut, risk of stock-out); 0.25 = "
+       "default (small cut, leaning to over rather than under); 0 = no cut (increases only, before/after the holiday). "
+       "Example, learned 0.5: value 1 gives 0.5; 0.25 gives 0.84; 0 gives 1. " + _NEXT_EN),
+    _e("holiday_effect", "max_increase", "PURCHASE", "Hệ số tăng tối đa trước/sau lễ (1 đến 5)",
+       "Largest increase factor before/after the holiday (1 to 5)",
+       "Chỉ áp cho hệ số lớn hơn 1 (bán nhiều hơn bình thường): hệ số dùng = nhỏ hơn giữa hệ số học và mức này. Mặc "
+       "định 1,5 (tăng tối đa 50 %). 1 = không tăng (chỉ giảm). Ví dụ hệ số học 1,87: mức 1,5 cho 1,5. " + _NEXT,
+       "Applies only to a factor above 1 (more sales than usual): the factor used = the smaller of the learned factor "
+       "and this value. Default 1.5 (increase at most 50 %). 1 = no increase (cuts only). Example, learned 1.87: value "
+       "1.5 gives 1.5. " + _NEXT_EN),
+    _e("holiday_effect", "disabled_types", "PURCHASE", "Loại lễ không áp hệ số, ngăn bằng dấu phẩy",
+       "Holiday types without a factor, separated by commas",
+       "Ghi tên loại lễ (đúng như trong lịch lễ, ví dụ Tết Dương lịch) không muốn áp hệ số; các loại lễ khác vẫn áp. "
+       "Ngăn nhiều loại bằng dấu phẩy. Để trống (mặc định) = áp hệ số cho mọi loại lễ đã học. Ngày của loại bị tắt giữ "
+       "nguyên số của mô hình (cột ly_do_le ghi loai_tat). " + _NEXT,
+       "Names of the holiday types (exactly as in the holiday calendar, e.g. Tết Dương lịch) whose factor is not applied; "
+       "the other types are still applied. Separate several types with commas. Empty (default) = the factor of every "
+       "learned type is applied. The days of a disabled type keep the model's number (ly_do_le says loai_tat). " + _NEXT_EN),
     _e("sel2_pipeline", "avg_demand_table", "OWN_PATH", "Bảng Avg Demand", "Avg Demand table",
        "Bảng nguồn; đổi qua ô Bảng nguồn có nút Kiểm tra (quy tắc 19).", "Source table; changed in Source tables with its check (rule 19).",
        reason_code="REG_SOURCE_TABLE_CHECK", own_path=_SRC_TABLES),

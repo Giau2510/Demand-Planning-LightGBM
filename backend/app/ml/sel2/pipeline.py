@@ -44,6 +44,7 @@ import pandas as pd
 
 from ... import db
 from ... import settings_service as ss
+from ...data import open_hours
 from ...data.demand import resolve_scope
 from ...jobs import resources
 from ...timeutil import today_vn
@@ -763,7 +764,10 @@ def openhours_backfill(start: date | None = None, end: date | None = None) -> di
     OPEN_HOURS_READ_DAYS days, oldest first, each one recorded as a completed read."""
     from ...bq import aux_sources
     s = settings()
+    explicit_start = start is not None
     start = start or date.fromisoformat(s.open_hours_history_start)
+    if not explicit_start:             # 1.4.17: not before open_hours_known_from (the source's 0 there is no value)
+        start = date.fromisoformat(open_hours.clamp_start(str(start))[0])
     end = end or today_vn() - timedelta(days=1)
     cfg = ss.get("daily_forecast")
     modified = aux_sources.source_modified(cfg)

@@ -38,7 +38,10 @@ def data_window(conn=None, today: date | None = None, scope: dict | None = None)
         from . import open_hours
         if open_hours.mandatory(scope.get("data_source")):
             def _first(c):
-                return open_hours.coverage_start(c, scope["scope_key"], pol.window_start_date, str(end))
+                # 1.4.17: never before open_hours_known_from: the source's 0 of 12/2024 - 06/01/2025 has status OK but
+                # is no value, and must not pull the coverage start back to the first day of the table
+                return open_hours.coverage_start(c, scope["scope_key"],
+                                                 open_hours.clamp_start(pol.window_start_date, c)[0], str(end))
             if conn is not None:
                 first = _first(conn)
             else:

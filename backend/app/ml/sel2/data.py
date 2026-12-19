@@ -5,6 +5,9 @@ hours override applied) and the open-hours calendar open_hours_daily of the conf
 builds K x G arrays with day 0 = DAY0 (2025-01-01, the backtest's day 0; sel2.scope contract): daily demand (float64,
 0 = no order), has_row (a demand row exists) and open hours (float32, NaN = no row); keys = the (sku_code, fc_code) of
 the frame, sorted. Nothing before the data window start is read.
+1.4.17: the window start is max(the data window start, sel2_pipeline.open_hours_known_from = 2025-01-07): the source writes
+open hours 0 (not NULL) where it has none (12/2024 - 06/01/2025), and a 0 must never be learned as "closed all day". A
+window that starts on or after that date is read exactly as before; moving it logs ONE INFO line (open_hours.clamp_log).
 
 Open-hours lag rule (owner decision GIO_MO_BAN_TRE = CO, sel2_pipeline.open_hours_lag_days = L):
   * calendar: the days after the last day of the source (at most L days, up to D-1) get the source's last day
@@ -22,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from ...bq.aux_sources import open_hours_source
+from ...data import open_hours
 from ...data.demand import data_window
 from .. import sku_group
 from . import lgbm, scope
@@ -113,6 +117,18 @@ def load_inputs(conn, scope_key: str, D: date, lag_days: int, window_start: str 
     """Inputs for forecast days up to D (rows < D only); see the module text."""
     end = D - timedelta(days=1)
     window_start = str(window_start or data_window(conn, today=D)["start"])[:10]
+    configured_start = window_start
+    window_start, known = open_hours.clamp_start(window_start, conn)     # 1.4.17: no day without known open hours
+    cut = None
+    if known:
+        n_cut = 0
+        last_cut = min(date.fromisoformat(known) - timedelta(days=1), end)
+        if last_cut >= date.fromisoformat(configured_start):
+            n_cut = conn.execute("SELECT COUNT(*) FROM demand_daily NOT INDEXED WHERE scope_key=? AND order_date "
+                                 "BETWEEN ? AND ?", (scope_key, configured_start, str(last_cut))).fetchone()[0]
+        cut = {"open_hours_known_from": known, "configured_start": configured_start, "rows_left_out": int(n_cut)}
+        open_hours.clamp_log(configured_start, window_start, known, "SEL2 data", scope_key=scope_key,
+                             rows_left_out=int(n_cut))
     frame, problems = lgbm.load_frame(conn, scope_key, window_start, str(end))
     if frame.empty:
         raise Sel2Error("SEL2_EMPTY_SCOPE", detail=f"no demand row of {scope_key} in {window_start} .. {end}")
@@ -198,4 +214,6 @@ def load_inputs(conn, scope_key: str, D: date, lag_days: int, window_start: str 
     detail = {"open_hours_lag": {"calendar_days": filled_days, "rows_filled": rows_filled, "source_last_day": str(last),
                                  "lag_days": lag_days},
               "override_problems": len(problems), "window_start": window_start, "end": str(end), "keys": K}
+    if cut:
+        detail["open_hours_known_from"] = {**cut, "rows_kept": int(len(frame))}
     return Inputs(scope_key, end, window_start, frame, keys, daily, has_row, oh, flags, detail)

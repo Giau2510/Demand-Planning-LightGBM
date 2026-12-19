@@ -778,6 +778,12 @@ class Sel2PipelineSettings(BaseModel):
     # lag of the BigQuery open hours in days (0 = off) and the first day read
     open_hours_lag_days: int = Field(2, ge=0, le=2)
     open_hours_history_start: str = "2026-01-01"
+    # 1.4.17: first day whose open hours are KNOWN. The source writes total_open_hours = 0 (not NULL) where it has no
+    # value (every line of 01/12/2024 - 05/01/2025, ~92 % of 06/01/2025; from 07/01/2025 only 0.1 - 1 % are real closed
+    # days). Days before this date are "no open hours": the SEL2 data window is max(data_policy.window_start_date, this
+    # date), so no such 0 is learned as "closed all day" (data/open_hours.clamp_start). Empty = off. The default does
+    # not change a window that starts on or after it (the production window starts 2026-01-01)
+    open_hours_known_from: str = "2025-01-07"
     # TSB candidate (Teunter-Syntetos-Babai): smoothing of the demand probability and size, history start
     tsb_alpha: float = Field(0.1, gt=0, le=1)
     tsb_beta: float = Field(0.1, gt=0, le=1)
@@ -832,6 +838,12 @@ class Sel2PipelineSettings(BaseModel):
     @classmethod
     def _date(cls, v, info):
         return _iso_date(v, info.field_name)
+
+    @field_validator("open_hours_known_from")
+    @classmethod
+    def _known_from(cls, v):
+        v = (v or "").strip()
+        return v if not v else _iso_date(v, "open_hours_known_from")
 
     @field_validator("export_subdir")
     @classmethod
@@ -901,6 +913,34 @@ class Sel2PipelineSettings(BaseModel):
         return self
 
 
+class HolidayEffectSettings(BaseModel):
+    """1.4.17: the holiday factor (holiday/adjust.py) applied to the official forecast numbers (the daily Excel and the
+    forecast pages), by TARGET day. No stored learning run or no factor for a target day = nothing changes, whatever
+    these two values are. enabled False = the numbers of 1.4.16 cell for cell."""
+    # ON from the 1.4.17 release (owner decision 19/12/2026); False = the factors are not applied anywhere
+    enabled: bool = True
+    # share of the REDUCING part of a factor that is applied: a learned factor f < 1 is used as f ** reduction_strength.
+    # 1 = the learned factor as it is, 0.25 = the default (measured 19/12/2026: "a little over rather than under"),
+    # 0 = no reduction (a factor below 1 is used as 1)
+    reduction_strength: float = Field(0.25, ge=0, le=1)
+    # cap of the INCREASING part: a learned factor f > 1 is used as min(f, max_increase); 1 = no increase
+    max_increase: float = Field(1.5, ge=1, le=5)
+    # holiday types (the `holiday_type` names of the holiday calendar / the learning run, e.g. "Tết Dương lịch") whose
+    # factor is NOT applied, separated by commas; empty (default) = every learned type is applied. Stored normalised:
+    # names trimmed, empty / repeated names dropped, joined by ", "
+    disabled_types: str = Field("", max_length=1000)
+
+    @field_validator("disabled_types")
+    @classmethod
+    def _disabled_types(cls, v):
+        names = []
+        for n in (v or "").split(","):
+            n = " ".join(n.split())
+            if n and n not in names:
+                names.append(n)
+        return ", ".join(names)
+
+
 SECTIONS: dict[str, type[BaseModel]] = {
     "sql_sources": SqlSourcesSettings,
     "general": GeneralSettings,
@@ -914,6 +954,7 @@ SECTIONS: dict[str, type[BaseModel]] = {
     "daily_forecast": DailyForecastSettings,        # 1.3.1
     "feature_table": FeatureTableSettings,          # 1.3.1
     "sel2_pipeline": Sel2PipelineSettings,          # 1.4.0
+    "holiday_effect": HolidayEffectSettings,        # 1.4.17
 }
 
 

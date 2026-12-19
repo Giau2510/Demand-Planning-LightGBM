@@ -417,8 +417,7 @@ report_subdir) and `feature_table` (per-feature rules); new `model` keys `featur
 
 ## 15. Holiday effect (1.4.17, migration 0014, additive; not released)
 
-* Schema 14. Code: `backend/app/holiday/` ([KIEN-TRUC.md](KIEN-TRUC.md), "Hiệu ứng ngày lễ"). Nothing in the forecast, in
-  `forecast_used`, in the data window or in the daily Excel reads these tables: the numbers are those of 1.4.16. New
+* Schema 14. Code: `backend/app/holiday/` ([KIEN-TRUC.md](KIEN-TRUC.md), "Hiệu ứng ngày lễ"). From 1.4.17 `ml/sel2/export.py` reads the latest learned run (via `holiday/adjust.py`) and multiplies the factor into `lightgbm_forecast` before rounding when `holiday_effect.enabled` is ON (default ON, owner 19/12/2026); `forecast_used` rules and the data window are unchanged, and with the switch OFF the output is identical to 1.4.16. New
   tables only, no foreign key to an existing table, no existing row or table is changed. Dates are Vietnam calendar days
   (`YYYY-MM-DD`), timestamps are UTC ISO-8601.
 * `holiday_calendar` (`id` AUTOINCREMENT, `year`, `holiday_type` free text <= 60 characters, `date_from`, `date_to` inclusive,

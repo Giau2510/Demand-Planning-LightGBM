@@ -1852,6 +1852,7 @@ export const DICT: Record<string, [string, string]> = {
   "adv.section.bigquery": ["BigQuery (chốt chất lượng)", "BigQuery (quality gates)"],
   "adv.section.daily_forecast": ["Dự báo hằng ngày", "Daily forecast"],
   "adv.section.sel2_pipeline": ["SEL2 (số dùng để mua hàng)", "SEL2 (numbers used for purchasing)"],
+  "adv.section.holiday_effect": ["Hệ số ngày lễ (vào số dùng để mua hàng)", "Holiday factor (in the numbers used for purchasing)"],
   "adv.section.quality": ["Ngưỡng chất lượng", "Quality thresholds"],
   "adv.section.data_policy": ["Chính sách dữ liệu", "Data policy"],
   "adv.section.general": ["Chung", "General"],

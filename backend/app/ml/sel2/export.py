@@ -93,6 +93,12 @@ scripts/ops/excel20.py that rewrote the latest copy of 1.4.3 from 06/11):
   key horizon_8_31 (NOTE_8_31) plus horizon_days / horizon_days_configured; horizon 1..20 are unchanged cell by cell. A
   warehouse whose SKU x FC x 31 would pass the sheet limit (xlsx_stream.MAX_DATA_ROWS) writes the WHOLE file with 20 days
   and the file flag HORIZON_31_TO_20_ROW_LIMIT (effective_horizon); from WARN_SKU_FC_31 per warehouse a warning is logged.
+  1.4.17 (owner 19/12/2026): holiday factor (holiday/adjust.py, section holiday_effect; apply_holiday for horizon 1..7, _rows20 for
+  horizon 8..): a row of the model (LIGHTGBM, reason empty / DUNG_SO_LAN_CHAY_TRUOC, raw_value a number) whose TARGET day lies
+  in a learned holiday window gets lightgbm_forecast = forecast_used = _roundup(raw_value x the factor used), flag HE_SO_LE,
+  and every DU_BAO_* sheet ends with HOLIDAY_COLUMNS; every other row, raw_value and the forecast_used rule are unchanged.
+  Switch off, or no stored learning run: no column, no flag, the file of 1.4.16 (_holiday_for_file None). The block "holiday" of
+  summary_json pins what the pages need (sel2_view). GIAI_THICH captures the numbers BEFORE the factor.
 
 Stale mode: without a SEL2 run published for D the file is marked is_stale = 1 and its numbers come only from R3'
 (runs of D-3 .. D-1, horizon recomputed from D). The latest SEL2 run of an earlier day (whatever its age) stays the
@@ -188,6 +194,18 @@ FALLBACK_PREFIX = "FALLBACK"              # model_used of a series without the t
 UNKNOWN = "khong ro"
 FLAG_INFO_FAILED = "SUMMARY_INFO_FAILED"     # FALLBACK shares / source build times not read (file still written)
 FLAG_GIAI_THICH_SKIPPED = "GIAI_THICH_SKIPPED"   # 1.4.6 = giai_thich.FLAG_SKIPPED (status file, no sidecar)
+# 1.4.17: holiday factor (holiday/adjust.py; section holiday_effect). Copied, not imported (adjust pulls the holiday
+# package; a test asserts equality): columns added at the end of every DU_BAO_* sheet while the factors are on, the row
+# flag, the file flag, the reasons of ly_do_le
+HOLIDAY_COLUMNS = ("he_so_le", "he_so_hoc", "loai_le", "k", "ly_do_le", "so_goc_truoc_he_so")
+FLAG_HOLIDAY, FLAG_HOLIDAY_FAILED = "HE_SO_LE", "HOLIDAY_LOAD_FAILED"
+HOL_AP, HOL_OUT, HOL_NOT_APPLIED, HOL_BAD = "ap", "ngoai_khung", "khong_ap", "he_so_loi"
+HOL_OFF = "loai_tat"                    # the holiday type is in holiday_effect.disabled_types: factor 1, number unchanged
+NOTE_HOLIDAY = ("lightgbm_forecast va forecast_used cua dong LIGHTGBM trong khung le = raw_value x he_so_le, lam tron "
+                "(< 0,2 -> 0, con lai lam tron len); he_so_le = he_so_hoc (<1: luy thua holiday_effect.reduction_strength; "
+                ">1: toi da holiday_effect.max_increase); raw_value la so goc cua mo hinh, so_goc_truoc_he_so la "
+                "lightgbm_forecast truoc he so; sheet GIAI_THICH giai thich so goc truoc he so le; dong Avg, ngoai "
+                "pham vi va ngay ngoai khung le khong doi")
 _I = {c: i for i, c in enumerate(COLUMNS)}
 _lock = threading.Lock()                 # one export at a time in this process (version numbers, file names)
 
@@ -836,12 +854,58 @@ def _horizon_for(keys, d: date, cfg=None) -> dict:
     return h
 
 
-def _rows20(rows7, d: date, h_all: int = H_ALL):
+def _strip_flag(flags, flag: str):
+    """The flags text without one flag (None when nothing is left)."""
+    return ",".join(x for x in (flags or "").split(",") if x and x != flag) or None
+
+
+def _hol_row(hol, r: list) -> list:
+    """1.4.17: apply the holiday factor to the export row r (COLUMNS order, changed in place) and return its HOLIDAY_COLUMNS
+    values. A row of the model (forecast_source LIGHTGBM, fallback_reason empty or DUNG_SO_LAN_CHAY_TRUOC, raw_value a
+    number) inside a holiday window of its TARGET day gets lightgbm_forecast = forecast_used = _roundup(raw_value x the
+    factor USED) (the multiplication is on the ORIGINAL number, never on the rounded one) and the flag HE_SO_LE when the
+    number changes; every other row (Avg, outside the scope, no number, outside a window) is left as it is."""
+    i = _I
+    base = r[i["lightgbm_forecast"]]
+    f, learned, typ, k, why = hol.lookup(r[i["fc_code"]], r[i["sku_code"]], r[i["target_date"]])
+    if why == HOL_OUT:
+        return [1.0, 1.0, None, None, HOL_OUT, base]
+    if why == HOL_OFF:
+        return [1.0, learned, typ, k, HOL_OFF, base]
+    raw = _num(r[i["raw_value"]])
+    if not (r[i["forecast_source"]] == LIGHTGBM and r[i["fallback_reason"]] in (None, "", REASON_PREVIOUS)
+            and raw is not None):
+        return [1.0, learned, typ, k, HOL_NOT_APPLIED, base]
+    prod = raw * f
+    if why != HOL_AP or not math.isfinite(prod):
+        return [1.0, learned, typ, k, HOL_BAD, base]
+    new = _roundup(prod)
+    if new != base or new != r[i["forecast_used"]]:
+        r[i["lightgbm_forecast"]] = r[i["forecast_used"]] = new
+        fl = r[i["flags"]]
+        r[i["flags"]] = f"{fl},{FLAG_HOLIDAY}" if fl else FLAG_HOLIDAY
+        hol.pin["n_rows_changed"] += 1
+    return [f, learned, typ, k, HOL_AP, base]
+
+
+def apply_holiday(rows, hol):
+    """1.4.17: horizon 1..7 rows of _rows through the holiday factor (_hol_row); each row gets the HOLIDAY_COLUMNS values
+    after its COLUMNS values (_rows20 moves cach_tinh in front of them)."""
+    for r in rows:
+        r.extend(_hol_row(hol, r))
+        yield r
+
+
+def _rows20(rows7, d: date, h_all: int = H_ALL, hol=None):
     """h_all (20 by default; 1.4.17: 31) rows per SKU x FC (COLUMNS20) from the rows of _rows (7 consecutive rows per
     SKU x FC, horizon 1..7): horizon 1..7 unchanged + SEL2; horizon 8..h_all from the template of the same weekday +
-    UOC_TINH_THEO_TUAN."""
+    UOC_TINH_THEO_TUAN. 1.4.17: hol (holiday.adjust.Holiday, None = exactly as before): rows7 then come from
+    apply_holiday (COLUMNS + HOLIDAY_COLUMNS values); the rows of horizon 8..h_all are built from the template's ORIGINAL
+    raw_value and get the factor of their OWN target day (_hol_row); every row ends with HOLIDAY_COLUMNS."""
     i_td, i_h, i_lg, i_raw = _I["target_date"], _I["horizon"], _I["lightgbm_forecast"], _I["raw_value"]
     i_src, i_used, i_reason = _I["forecast_source"], _I["forecast_used"], _I["fallback_reason"]
+    i_flags = _I["flags"]
+    n = len(COLUMNS)
     targets = [d + timedelta(days=h - 1) for h in range(h_all + 1)]
     it = iter(rows7)
     for first in it:
@@ -849,14 +913,19 @@ def _rows20(rows7, d: date, h_all: int = H_ALL):
         if [r[i_h] for r in g] != list(range(1, HORIZON + 1)):
             raise RuntimeError("DU_BAO rows: 7 consecutive horizons expected per SKU x FC")
         for r in g:
-            yield [*r, CACH_SEL2]
+            yield [*r, CACH_SEL2] if hol is None else [*r[:n], CACH_SEL2, *r[n:]]
         for h in range(HORIZON + 1, h_all + 1):
             t = g[(h - 1) % HORIZON]
-            r = list(t)
+            r = list(t) if hol is None else t[:n]
             raw = _num(t[i_raw])
             r[i_td], r[i_h], r[i_lg] = targets[h], h, round_lgbm(raw)   # 1.4.5: rounded; derive_used takes the raw
             r[i_used], r[i_reason] = derive_used(t[i_src], t[i_used], t[i_reason], raw)
+            if hol is not None:             # the template's own HE_SO_LE flag is not this row's
+                r[i_flags] = _strip_flag(r[i_flags], FLAG_HOLIDAY)
+                ex = _hol_row(hol, r)
             r.append(CACH_WEEK)
+            if hol is not None:
+                r.extend(ex)
             yield r
 
 
@@ -865,17 +934,37 @@ def _layout_summary(plan: list, h_all: int = H_ALL) -> dict:
 
 
 def _write_book(target: Path, d: date, plan: list, rows_for, summary_rows, config_rows: list, extra=(),
-                h_all: int = H_ALL) -> None:
+                h_all: int = H_ALL, hol=None) -> None:
     """Sheets DU_BAO_<fc> (plan order), the extra sheets (1.4.6: GIAI_THICH), TOM_TAT, CONFIG; bold header, frozen,
     autofilter on every sheet. rows_for(keys) = the _rows generator of those SKU x FC. Streamed (xlsx_stream: openpyxl's
     writer took about 380 s for 420k rows); the extra sheets and summary_rows are read after every DU_BAO_* sheet is
-    written."""
-    sheets = [Sheet(nm, COLUMNS20, _rows20(rows_for(ks), d, h_all), len(ks) * h_all, freeze_header=True, autofilter=True)
+    written. 1.4.17: hol (holiday factors on) adds HOLIDAY_COLUMNS at the end of every DU_BAO_* sheet."""
+    cols = COLUMNS20 if hol is None else COLUMNS20 + HOLIDAY_COLUMNS
+    sheets = [Sheet(nm, cols, _rows20(rows_for(ks), d, h_all, hol), len(ks) * h_all, freeze_header=True, autofilter=True)
               for nm, ks in plan]
     write_xlsx(target, sheets + list(extra) + [
                                  Sheet(SHEET_SUMMARY, SUMMARY_COLUMNS, summary_rows, freeze_header=True, autofilter=True),
                                  Sheet(SHEET_CONFIG, CONFIG_COLUMNS, config_rows, len(config_rows), freeze_header=True,
                                        autofilter=True)])
+
+
+def _holiday_for_file(d: date, scope_key, keys: list, h_all: int = H_ALL):
+    """1.4.17: (Holiday | None, failed) of the file of forecast day d: None while the setting is off or there is no stored
+    learning run (the file of 1.4.16); a failure to load them is logged and flagged (never a failed export)."""
+    try:
+        from ...holiday import adjust
+        with db.read() as c:
+            hol = adjust.load(c, scope_key, d)
+        if hol is not None:
+            hol.prepare(keys)
+            # every table of the target days d .. d+h_all-1 is built here, inside the try: a failure of a look-up can no
+            # longer reach the workbook writer and lose the file (no factors + HOLIDAY_LOAD_FAILED instead)
+            hol.warm(d + timedelta(days=i) for i in range(h_all))
+        return hol, False
+    except Exception as e:  # noqa: BLE001 - the daily file is never lost because of the holiday factors
+        log.error("sel2 export: holiday factors not loaded, the file is written without them",
+                  extra={"ctx": {"forecast_date": d.isoformat(), "error": f"{type(e).__name__}: {e}"[:300]}})
+        return None, True
 
 
 def _summary_rows(s: dict) -> list:
@@ -920,6 +1009,14 @@ def _summary_rows(s: dict) -> list:
         out += [["layout", LAYOUT_20], ["horizon_8_20", NOTE_8_20]]
     if hz is not None:
         out += [["horizon_days", hz["effective"]], ["horizon_days_configured", hz["configured"]]]
+    ho = s.get("holiday")                                   # 1.4.17: only while the holiday factors are applied
+    if ho:
+        out += [["holiday_on", 1], ["holiday_learn_run_id", ho["learn_run_id"]],
+                ["holiday_calendar_hash", ho["calendar_hash"]], ["holiday_reduction_strength", ho["strength"]],
+                ["holiday_max_increase", ho["max_increase"]], ["holiday_rows_changed", ho["n_rows_changed"]],
+                ["holiday_note", NOTE_HOLIDAY]]
+        if ho.get("disabled_types"):                        # types whose factor is not applied (ly_do_le = loai_tat)
+            out.append(["holiday_disabled_types", ", ".join(ho["disabled_types"])])
     out += [[f"rows:{nm}", n] for nm, n in lay["sheets"].items()]
     out += [[f"sku_fc:{nm}", n] for nm, n in lay["sku_fc"].items()]
     out += [["source", f"Demand Forecast {__version__} (ghi truc tiep)"], ["generated_at", s["created_at_vn"] + " (VN)"]]
@@ -1062,6 +1159,7 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
     plan = _plan_or_fail(keys, d)                           # before any version is reserved
     hz = _horizon_for(keys, d, cfg)                         # 1.4.17: 20 (default) or 31 days; 31 -> 20 over the sheet limit
     h_all = hz["effective"]
+    hol, hol_failed = _holiday_for_file(d, scope_key, keys, h_all)     # 1.4.17: None = the file of 1.4.16
     n_rows = len(keys) * h_all
     gt_info: dict = {"sheet": False}                        # 1.4.6 (C3): sheet GIAI_THICH when a run has a sidecar
     try:
@@ -1078,6 +1176,8 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
         file_flags.append(FLAG_HORIZON_FALLBACK)
     if gt_info.get("skipped"):                              # today's run: the sidecar step was skipped / failed
         file_flags.append(FLAG_GIAI_THICH_SKIPPED)
+    if hol_failed:                                          # 1.4.17: factors on but not loaded: the file has none
+        file_flags.append(FLAG_HOLIDAY_FAILED)
     ymd, latest_name = file_names(d)
     folder = root / ymd
     base = paths.data_dir().resolve()
@@ -1113,11 +1213,16 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
                                "no_value_by_reason": no_value}, "giai_thich": gt_info}
             if hz["configured"] != H_ALL:                   # 1.4.17: the 20-day summary stays exactly as before
                 summary["horizon"] = {k: hz[k] for k in ("configured", "effective", "fallback", "max_sku_fc")}
+            if hol is not None:                             # 1.4.17: the pin the pages read (n_rows_changed: counted below)
+                summary["holiday"] = hol.pin
             kept: dict = {}                         # 1.4.4: rows of published.HISTORY_HORIZONS (history page)
 
             def rows_for(ks):
                 rows = _rows(d, ks, run, run_keys, vals, avg, conf, names, is_stale, stats, prev, scoped)
-                return published.keep(gt.capture(rows) if gt else rows, kept, COLUMNS)
+                rows = gt.capture(rows) if gt else rows         # GIAI_THICH explains the number BEFORE the holiday factor
+                if hol is not None:
+                    rows = apply_holiday(rows, hol)             # 1.4.17: before the history copy (published.keep)
+                return published.keep(rows, kept, COLUMNS)
             tmp = _tmp_name(folder, vpath.stem)
             config_rows = _config_book_rows(cfg_rows, names)
             try:
@@ -1125,7 +1230,8 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
                 with os.fdopen(_excl(tmp), "wb") as f:
                     _write_book(f, d, plan, rows_for, _LazySummary(summary), config_rows,
                                 **({"extra": [gt.sheet()]} if gt else {}),   # call unchanged without the sheet
-                                **({"h_all": h_all} if h_all != H_ALL else {}))
+                                **({"h_all": h_all} if h_all != H_ALL else {}),
+                                **({"hol": hol} if hol is not None else {}))
                 os.rename(tmp, vpath)                       # fails (never replaces) when the version file exists
             finally:
                 tmp.unlink(missing_ok=True)

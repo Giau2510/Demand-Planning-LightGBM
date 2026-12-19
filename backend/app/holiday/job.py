@@ -366,6 +366,13 @@ def _latest(c, scope: str | None, done_only: bool) -> dict | None:
     return db.one(c, sql, args)
 
 
+def factors_applied() -> bool:
+    """True while holiday_effect.enabled is ON: a finished learning run is then applied to the next Excel files
+    (adjust.load); unreadable settings count as OFF, as adjust.settings does."""
+    from . import adjust
+    return bool(adjust.settings().enabled)
+
+
 def status_view(history_path=None) -> dict:
     """GET /api/holiday-effect/status (read only)."""
     scope = _scope_or_none()
@@ -401,7 +408,7 @@ def status_view(history_path=None) -> dict:
         out_last["summary"] = s.get("job") or {}
     return {"scope_key": scope, "last_run": out_last, "learned_run_id": done["run_id"] if done else None,
             "types": types, "history": hist, "running": running is not None,
-            "running_job_id": running["id"] if running else None, "applied_to_forecast": False}
+            "running_job_id": running["id"] if running else None, "applied_to_forecast": factors_applied()}
 
 
 def factors_view(holiday_type: str | None = None, level: str = "ALL", limit: int = 500) -> dict:

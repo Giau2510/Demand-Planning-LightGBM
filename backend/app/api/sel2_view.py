@@ -25,10 +25,14 @@ table), and an export without that record (older format): the day's newest compl
 avg_flag = AVG_READ_NOT_PINNED (shown by the API; the numbers may differ from the file). An export written without any
 completed read keeps no AVG_DEMAND value. A run without an export: the day's newest completed read (as the export would
 do). The history page never builds a view: it reads the stored published rows (ml/sel2/published.py).
+1.4.17: the holiday factors (holiday/adjust.py) of a run with a daily Excel are the ones that Excel pinned in
+summary_json["holiday"] (learning run, calendar, settings of its day; no such block = the file had none), so a page shows
+the numbers of its Excel; a run without an Excel follows the settings now. The row dicts then carry the holiday columns.
 """
 from __future__ import annotations
 
 import json
+import logging
 import math
 import threading
 import time
@@ -36,9 +40,12 @@ from datetime import date, timedelta
 
 from .. import db
 from .. import settings_service as ss
+from ..holiday import adjust as holiday_adjust
+from ..holiday import store as holiday_store
 from ..ml.sel2 import avg_demand, export
 from ..timeutil import VN_TZ, parse_iso
 
+log = logging.getLogger("df.api.sel2_view")
 SEL2_PREFIX = "SEL2:"
 HORIZON = export.HORIZON                 # horizon 1..7: the SEL2 rows of the Excel
 H_ALL = export.H_ALL                     # 1.4.6: the pages show horizon 1..20 (8..20 = weekly estimate, cach_tinh)
@@ -96,6 +103,15 @@ class View:
         exp_h = export_horizon(c, run["id"])
         self.h_all = exp_h if exp_h is not None else export.effective_horizon(self.keys, cfg=cfg)["effective"]
         self.days = [(d + timedelta(days=i)).isoformat() for i in range(self.h_all)]   # target dates of horizon 1..h_all
+        # 1.4.17: the holiday factors of the run's own Excel (pinned in its summary; a run without an Excel: the settings)
+        self.hol = holiday_adjust.for_run(c, run)
+        if self.hol is not None:
+            try:
+                self.hol.prepare(self.keys)
+                self.hol.warm(d + timedelta(days=i) for i in range(self.h_all))
+            except Exception as e:  # noqa: BLE001 - a page never fails because of the factors: it shows the model's numbers
+                log.warning("holiday factors not built for a page", extra={"ctx": {"error": f"{type(e).__name__}: {e}"[:300]}})
+                self.hol = None
         self.used: dict[tuple, tuple] = {}
         self.model: dict[tuple, str | None] = {}
         self.source: dict[tuple, str | None] = {}
@@ -111,13 +127,14 @@ class View:
     def rows(self, keys):
         """export._rows of these SKU x FC (7 rows each, horizon 1..7, COLUMNS order)."""
         stats = {"rows_by_fallback_reason": {}, "flag_rows": {}}
-        return export._rows(self.d, keys, self.run, self.run_keys, self.vals, self.avg, self.conf, self.names, False,
+        rows = export._rows(self.d, keys, self.run, self.run_keys, self.vals, self.avg, self.conf, self.names, False,
                             stats, self.prev, True)
+        return rows if self.hol is None else export.apply_holiday(rows, self.hol)   # 1.4.17: as the Excel
 
     def rows20(self, keys):
         """export._rows20 of these SKU x FC (h_all rows each: 20, or 31 by the setting; COLUMNS20 order): the rows of the
         Excel."""
-        return export._rows20(self.rows(keys), self.d, self.h_all)
+        return export._rows20(self.rows(keys), self.d, self.h_all, self.hol)
 
     def filter(self, sku: str | None = None, fc: str | None = None, q: str | None = None,
                group: str | None = None) -> list[tuple]:
@@ -138,6 +155,8 @@ class View:
 def row_dict(r: list) -> dict:
     """An export row (COLUMNS20) as a JSON object (dates as ISO strings)."""
     out = dict(zip(COLS, r))
+    if len(r) > len(COLS):                          # 1.4.17: the holiday columns (only while the factors are applied)
+        out.update(zip(export.HOLIDAY_COLUMNS, r[len(COLS):]))
     for c in ("forecast_date", "target_date", "data_cutoff_date"):
         if isinstance(out[c], date):
             out[c] = out[c].isoformat()
@@ -149,8 +168,11 @@ def row_dict(r: list) -> dict:
 
 
 def _signature(c, run_id: str) -> tuple:
-    d = db.one(c, "SELECT forecast_date FROM forecast_refresh_runs WHERE id=?", (run_id,))
+    d = db.one(c, "SELECT forecast_date, scope_key FROM forecast_refresh_runs WHERE id=?", (run_id,))
     cfg = ss.get("sel2_pipeline", c)
+    # 1.4.17: the holiday switch, its values (including the disabled types) and the newest learning run (a run without an Excel follows them)
+    hs = holiday_adjust.settings(c)
+    hrun = holiday_store.latest_run(c, d["scope_key"]) if d else None
     rd = avg_demand.latest_read(c, str(d["forecast_date"])[:10], cfg) if d else None
     # forecast_source_config: COUNT + MAX(updated_at) (one-second timestamps) AND the newest id of its append-only
     # history (AUTOINCREMENT, one row per change): two changes in the same second still give a new signature
@@ -161,7 +183,8 @@ def _signature(c, run_id: str) -> tuple:
     reads = c.execute("SELECT COUNT(*), MAX(rowid) FROM avg_demand_reads WHERE business_date=?",
                       (str(d["forecast_date"])[:10] if d else None,)).fetchone()
     return (run_id, rd["id"] if rd else None, cfg.avg_seller_rule, tuple(conf), hist, exp["id"] if exp else None,
-            tuple(reads), export.horizon_days(cfg=cfg))     # 1.4.17: a change of horizon_days builds a new view
+            tuple(reads), export.horizon_days(cfg=cfg),     # 1.4.17: a change of horizon_days builds a new view
+            (hs.enabled, hs.reduction_strength, hs.max_increase, hs.disabled_types, hrun["run_id"] if hrun else None))
 
 
 def export_of(c, run_id: str) -> dict | None:

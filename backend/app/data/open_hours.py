@@ -42,6 +42,9 @@ so a reload / backfill that would replace a stored OK value by MISSING is still 
 from __future__ import annotations
 
 import json
+import logging
+
+log = logging.getLogger("df.open_hours")
 
 MIN_HOURS, MAX_HOURS = 0.0, 24.0
 STATUSES = ("OK", "MISSING", "OUT_OF_RANGE", "CONFLICT", "MULTI_ITEM")
@@ -113,6 +116,34 @@ def coverage_start(conn, scope_key: str, start: str, end: str) -> str | None:
                      "AND ? AND open_hours_status IS NOT NULL AND open_hours_status <> 'MISSING'",
                      (scope_key, start, end)).fetchone()
     return r[0] if r and r[0] else None
+
+
+KNOWN_FROM_DEFAULT = "2025-01-07"   # = sel2_pipeline.open_hours_known_from default (tunable() fallback)
+
+
+def known_from(conn=None) -> str | None:
+    """1.4.17: sel2_pipeline.open_hours_known_from (YYYY-MM-DD; None = off): the first day whose open hours the source
+    really knows. Before it the source writes 0 (not NULL) for "no value", which is not "closed all day"."""
+    from .. import settings_service as ss
+    v = ss.tunable("sel2_pipeline", "open_hours_known_from", KNOWN_FROM_DEFAULT, conn)
+    return str(v)[:10] if v else None
+
+
+def clamp_start(start, conn=None) -> tuple[str, str | None]:
+    """(effective start, the open_hours_known_from date when it moved the start, else None) of a model-input window
+    start: max(start, open_hours_known_from). A window that starts on or after that date is returned unchanged (same
+    string), so nothing changes for it. Never an error: the days before are simply not input."""
+    s = str(start)[:10]
+    k = known_from(conn)
+    return (k, k) if k and s < k else (s, None)
+
+
+def clamp_log(configured: str, effective: str, known: str | None, context: str, **extra) -> None:
+    """ONE INFO line when clamp_start moved a window start; nothing otherwise (no warning, no alert)."""
+    if known:
+        log.info("open hours before %s are unknown: the %s window starts %s instead of %s", known, context, effective,
+                 configured, extra={"ctx": {"configured_start": configured, "effective_start": effective,
+                                            "open_hours_known_from": known, **extra}})
 
 
 def blocking_detail(chk: dict) -> str:

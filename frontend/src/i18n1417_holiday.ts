@@ -1,8 +1,8 @@
 // 1.4.17 texts of the card "Lịch ngày lễ" on the page "Cấu hình dự báo"; merged into DICT by i18n.tsx.
 export const DICT_1417_HOLIDAY: Record<string, [string, string]> = {
   "hc.title": ["Lịch ngày lễ", "Holiday calendar"],
-  "hc.intro": ["Công cụ học hiệu ứng lễ đọc bảng này và học riêng theo từng loại ngày nghỉ. Mỗi dòng là một kỳ nghỉ: loại, từ ngày, đến ngày (gồm cả hai đầu). Bảng chỉ để khai báo lịch; chưa làm đổi số dự báo.",
-    "The holiday-effect learner reads this table and learns each holiday type separately. Each row is one holiday period: type, first day, last day (both included). The table only declares the calendar; it does not change any forecast yet."],
+  "hc.intro": ["Công cụ học hiệu ứng lễ đọc bảng này và học riêng theo từng loại ngày nghỉ. Mỗi dòng là một kỳ nghỉ: loại, từ ngày, đến ngày (gồm cả hai đầu). Bảng chỉ để khai báo lịch; số dự báo chỉ đổi khi công tắc hệ số lễ BẬT (Cài đặt nâng cao > Hệ số ngày lễ) và đã có một lần học.",
+    "The holiday-effect learner reads this table and learns each holiday type separately. Each row is one holiday period: type, first day, last day (both included). The table only declares the calendar; the forecast changes only while the holiday factor switch is ON (Advanced settings > Holiday factor) and a learning run exists."],
   "hc.loading_error": ["Không tải được lịch ngày lễ.", "The holiday calendar could not be loaded."],
   "hc.retry": ["Tải lại", "Reload"],
   "hc.empty": ["Chưa có kỳ lễ nào. Hãy thêm ở biểu mẫu bên dưới.", "No holiday period yet. Add one with the form below."],
@@ -58,8 +58,8 @@ export const DICT_1417_HOLIDAY: Record<string, [string, string]> = {
   "hc.act.DELETE": ["Xóa", "Delete"],
   // block "Học hệ số lễ" (job HOLIDAY_LEARN)
   "hl.title": ["Học hệ số lễ", "Holiday factor learning"],
-  "hl.intro": ["Học mức bán tăng/giảm quanh mỗi loại lễ từ các kỳ lễ đã qua trong bảng trên. Kết quả chỉ được lưu lại, chưa áp vào số dự báo chính thức.",
-    "Learns how sales rise or fall around each holiday type from the past periods of the table above. The result is only stored; it is not applied to the official forecast."],
+  "hl.intro": ["Học mức bán tăng/giảm quanh mỗi loại lễ từ các kỳ lễ đã qua trong bảng trên. Khi công tắc hệ số lễ BẬT (Cài đặt nâng cao > Hệ số ngày lễ), lần học xong sẽ áp vào số dự báo của các file Excel kế tiếp; tắt công tắc để không áp.",
+    "Learns how sales rise or fall around each holiday type from the past periods of the table above. While the holiday factor switch is ON (Advanced settings > Holiday factor), the finished run is applied to the forecast numbers of the next Excel files; turn the switch off to not apply it."],
   "hl.btn": ["Học hệ số lễ ngay", "Learn holiday factors now"],
   "hl.never": ["Chưa học lần nào.", "Never learned yet."],
   "hl.running": ["Đang học hệ số lễ…", "Holiday factor learning is running…"],
@@ -87,8 +87,8 @@ export const DICT_1417_HOLIDAY: Record<string, [string, string]> = {
   "hl.confirm_title": ["Xác nhận học hệ số lễ", "Confirm holiday factor learning"],
   "hl.confirm_1": ["Lần đầu sẽ đọc BigQuery khoảng 3,7 GB; các lần sau chỉ đọc phần ngày còn thiếu.", "The first run reads about 3.7 GB from BigQuery; later runs read only the missing days."],
   "hl.confirm_2": ["Việc nặng, chạy vài phút; không chạy cùng việc học mô hình hay việc nặng khác.", "Heavy work, a few minutes; it never runs next to the model training or another heavy job."],
-  "hl.confirm_3": ["KHÔNG đổi số dự báo chính thức.", "It does NOT change the official forecast."],
+  "hl.confirm_3": ["Khi công tắc hệ số lễ BẬT, lần học xong sẽ áp vào số dự báo của các file Excel kế tiếp; tắt công tắc để không áp.", "While the holiday factor switch is ON, the finished run is applied to the forecast numbers of the next Excel files; turn the switch off to not apply it."],
   "hl.confirm_btn": ["Học ngay", "Learn now"],
-  "hl.ok_started": ["Đã bắt đầu học hệ số lễ (chưa áp vào số chính thức).", "Holiday factor learning started (not applied to the official forecast)."],
+  "hl.ok_started": ["Đã bắt đầu học hệ số lễ (áp vào Excel kế tiếp nếu công tắc hệ số lễ BẬT).", "Holiday factor learning started (applied to the next Excel files if the holiday factor switch is ON)."],
   "hl.ok_already": ["Đang có một lần học chạy, không tạo lần thứ hai.", "A learning run is already under way; no second run was created."],
 };

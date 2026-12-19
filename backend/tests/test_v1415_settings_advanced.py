@@ -84,7 +84,8 @@ def _job(jid, job_type, status, created_at=RECENT, started_at=None, stage_update
 # ------------------------------------------------------------------ registry completeness
 def test_every_field_of_every_section_is_classified_exactly_once():
     assert set(reg.SECTIONS_CHECKED) == {"horizons", "quality", "model", "import", "data_policy", "schedule",
-                                         "bigquery", "daily_forecast", "sel2_pipeline", "general"}
+                                         "bigquery", "daily_forecast", "sel2_pipeline", "general",
+                                         "holiday_effect"}
     cl = reg.classification()
     for s in reg.SECTIONS_CHECKED:
         fields = set(ss.SECTIONS[s].model_fields)

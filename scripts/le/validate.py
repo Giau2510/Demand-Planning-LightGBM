@@ -673,7 +673,7 @@ def write_final(ctx: Ctx, results: list[dict]) -> None:
                  + f". SKU×kho tham gia {dg['n_sku_participating']}: {dg['n_sku_own']} dùng hệ số riêng, "
                  f"{dg['n_sku_group']} dùng mức nhóm. Ngày KHONG_LAP_LAI trong khung (hiển thị = 1): "
                  f"{dg['khong_lap_lai_trong_khung'] or 'không'}.")
-    L += ["", "Không gắn vào lượt đêm, không đổi số chính thức; công tắc giữ TẮT.", "",
+    L += ["", "Báo cáo thử này chỉ đo; số chính thức chỉ nhận hệ số khi công tắc holiday_effect.enabled BẬT (từ 1.4.17).", "",
           "## Tệp", "",
           "- `group_factors.csv`: hệ số mọi mức (ALL, FC, ABC, FC_ABC) và mọi k; `applied_factor` = hệ số áp (1 ngoài "
           "khung hoặc KHONG_LAP_LAI).",

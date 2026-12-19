@@ -945,13 +945,13 @@ CATALOG: dict[str, tuple[str, str]] = {
                               "The source returned no row, or a total quantity below half of the previous load of the same days — nothing was deleted or written; the stored data is unchanged."),
     "HOLIDAY_OVERLAP": ("Đã có kỳ lễ cùng loại trùng ít nhất một ngày với kỳ này — chưa lưu gì.",
                         "A holiday period of the same type already shares at least one day with this one — nothing was saved."),
-    # holiday effect: learning job HOLIDAY_LEARN (holiday/job.py, api/holiday_effect_routes.py; never a forecast number)
+    # holiday effect: learning job HOLIDAY_LEARN (holiday/job.py, api/holiday_effect_routes.py; the job itself writes no forecast number: the factors are applied to the next Excel files only while holiday_effect.enabled is ON)
     "HOLIDAY_SOURCE_NOT_SUPPORTED": ("Học hệ số lễ chỉ chạy với nguồn BigQuery — nguồn đang dùng là nguồn khác, chưa đọc, chưa ghi gì.",
                                      "Holiday factor learning runs only with the BigQuery source — the active source is another one, nothing was read or written."),
     "HOLIDAY_NO_PAST_PERIOD": ("Lịch ngày lễ chưa có kỳ nào đã qua đủ 15 ngày để học — chưa đọc, chưa học gì.",
                                "The holiday calendar has no period that ended at least 15 days ago — nothing was read or learned."),
-    "HOLIDAY_LEARN_STARTED": ("Đã bắt đầu học hệ số lễ. Kết quả chưa áp vào số dự báo chính thức.",
-                              "Holiday factor learning started. The result is not applied to the official forecast."),
+    "HOLIDAY_LEARN_STARTED": ("Đã bắt đầu học hệ số lễ. Khi công tắc hệ số lễ BẬT (Cài đặt nâng cao > Hệ số ngày lễ), lần học xong sẽ áp vào số dự báo của các file Excel kế tiếp; tắt công tắc để không áp.",
+                              "Holiday factor learning started. While the holiday factor switch is ON (Advanced settings > Holiday factor), the finished run is applied to the forecast numbers of the next Excel files; turn the switch off to not apply it."),
     "HOLIDAY_LEARN_ALREADY_ACTIVE": ("Đang có một lần học hệ số lễ chạy — không tạo lần thứ hai.",
                                      "A holiday factor learning run is already under way — no second run was created."),
 }

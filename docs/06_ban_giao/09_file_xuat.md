@@ -56,6 +56,32 @@ ngày = số sê-ri Excel định dạng `yyyy-mm-dd`; `None` = ô trống (khô
 > `horizon_days` / `horizon_days_configured`. Ngày 21..31 chỉ lặp nhịp tuần đầu, độ đúng chưa đo. Một kho có hơn 33.825
 > SKU × FC thì cả file quay về 20 ngày (cờ `HORIZON_31_TO_20_ROW_LIMIT`). Phần dưới đây mô tả bản 20 ngày.
 
+> **1.4.17 (chưa phát hành): hệ số ngày lễ vào số chính thức** (mục "Hệ số ngày lễ" ở trang "Cài đặt nâng cao": `holiday_effect.enabled`
+> mặc định BẬT, `reduction_strength` mặc định 0,25, `max_increase` mặc định 1,5; mã `holiday/adjust.py`, `export.apply_holiday`,
+> `export._rows20`). Chỉ khi BẬT và đã có một lần học hệ số (`holiday_learn_runs`), ở **mọi horizon theo NGÀY ĐÍCH** (ngày 1-7 và các
+> ngày ước tính theo tuần, cả khi `horizon_days` = 31): dòng của mô hình (`forecast_source` LIGHTGBM, `fallback_reason` trống hoặc
+> `DUNG_SO_LAN_CHAY_TRUOC`, `raw_value` là số) có ngày đích nằm trong khung lễ thì `lightgbm_forecast` = `forecast_used` = làm tròn lên
+> của `raw_value` × hệ số dùng (nhân trên số gốc rồi mới làm tròn theo quy tắc cũ; hệ số học f < 1 dùng `f ** reduction_strength`, f ≥ 1 dùng
+> `min(f, max_increase)`). Dòng Avg, ngoài phạm vi (0), STALE / không có số và ngày ngoài khung không đổi; `raw_value` vẫn là số gốc.
+> Thêm 6 cột cuối mỗi sheet `DU_BAO_*`: `he_so_le` (hệ số dùng), `he_so_hoc` (hệ số học), `loai_le`, `k` (ngày so với lễ), `ly_do_le`
+> (`ap` / `ngoai_khung` / `khong_ap` / `he_so_loi` / `loai_tat`), `so_goc_truoc_he_so` (`lightgbm_forecast` trước hệ số); cờ `HE_SO_LE` ở cột `flags` của dòng bị đổi;
+> `TOM_TAT` thêm các dòng `holiday_*`; `export_runs.summary_json.holiday` ghim lần học, lịch lễ, mức và số dòng đổi, các trang dự báo dựng lại
+> đúng số của file Excel đó. Sheet `GIAI_THICH` giải thích số gốc TRƯỚC hệ số. Báo cáo độ chính xác (KPI) và file Excel "mọi giá trị của một lần chạy"
+> vẫn đọc số gốc của mô hình (`forecast_refresh_values`), nên KPI đo mô hình chứ không đo hệ số lễ. TẮT công tắc (hoặc chưa có lần học) = file
+> giống hệt bản 1.4.16 từng ô.
+>
+> **Ghi chú cho đội kỹ thuật – giờ mở bán thiếu hoặc bằng 0:** việc nạp lịch sử lễ (`holiday/history.py`) và học hệ số (`holiday/learn.py`)
+> KHÔNG dùng giờ mở bán (chỉ dùng số lượng theo ngày × FC × SKU; ngày không có đơn = 0), nên giờ mở NULL hoặc 0 không gây lỗi, cảnh báo hay
+> dừng việc học lễ (test `test_open_hours_are_not_used_by_the_holiday_learning`). Nguồn ghi 0 (không phải NULL) khi thiếu giờ mở ở 12/2024 – 06/01/2025
+> (100 % dòng 12/2024 – 01/01/2025, ~92 % ngày 06/01/2025). Phía SEL2 giờ mở = 0 là giá trị hợp lệ nhưng bị hiểu là "đóng bán". Vì vậy có cài đặt
+> `sel2_pipeline.open_hours_known_from` (mặc định `2025-01-07`, để trống = tắt; Cài đặt nâng cao): cửa sổ dữ liệu của SEL2 = `max(data_policy.window_start_date,
+> open_hours_known_from)`; ngày trước mốc coi là KHÔNG có giờ mở bán (không dòng, ô lịch, nhóm A/B/C, phạm vi hay đặc trưng `open_hours_last` /
+> `open_hours_mean_7` nào của các ngày đó được đọc), không lỗi, không cảnh báo, chỉ một dòng log INFO khi cửa sổ bị kẹp (`detail.open_hours_known_from` đếm số dòng
+> bị loại / giữ). Cửa sổ thật từ 2026-01-01 không bị đổi gì. Không kẹp ở đường học khẩn cấp 1.3.1 (`sel2_pipeline.enabled` = false).
+>
+> **Tắt hệ số riêng từng loại lễ:** `holiday_effect.disabled_types` (tên loại lễ đúng như trong lịch lễ, ngăn bằng dấu phẩy; trống = áp mọi loại đã học). Ngày của loại bị tắt giữ
+> số của mô hình (`he_so_le` = 1, `ly_do_le` = `loai_tat`); danh sách được ghim ở `summary_json.holiday.disabled_types` và dòng `holiday_disabled_types` của `TOM_TAT`.
+
 Tập SKU × FC = **hợp** của (a) các SKU × FC trong lần chạy SEL2 đang dùng và (b) các SKU × FC có dòng AVG_DEMAND của
 ngày D; mỗi sheet chứa các SKU × FC của **một kho**, sắp theo `sku_code`; mỗi SKU × FC đúng **20 dòng liền nhau**,
 horizon 1..20, ngày đích D .. D+19. Thứ tự cột = `COLUMNS` + cột cuối `cach_tinh` (`export.COLUMNS20`). Horizon 1..7

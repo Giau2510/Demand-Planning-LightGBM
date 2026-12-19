@@ -1,5 +1,7 @@
-"""Holiday factor learning (job HOLIDAY_LEARN, app/holiday/job.py). Nothing here applies a factor to a forecast: the
-official numbers, the Excel files and the data window are unchanged.
+"""Holiday factor learning (job HOLIDAY_LEARN, app/holiday/job.py). Nothing here applies a factor to a forecast itself: the
+learning only stores the factors. With the switch holiday_effect.enabled ON (Advanced settings, default) the newest DONE
+learning run is applied to the official numbers of the NEXT Excel files (holiday/adjust.py); `applied_to_forecast` in the
+answers is that switch, not a constant. The data window is unchanged.
 
 POST /api/holiday-effect/learn   {confirm: true}   WRITE: confirm must be true (CONFIRMATION_REQUIRED, 422); the active
      source must be BIGQUERY (HOLIDAY_SOURCE_NOT_SUPPORTED, 409); then, inside heavy_guard.start_lock(), the gate of every
@@ -54,7 +56,7 @@ def holiday_effect_learn(body: LearnBody):
         log.warning("holiday learn: audit row not written", exc_info=True, extra={"ctx": {"job_id": row.get("id")}})
         audit = False
     return {"job_id": row.get("id"), "job": _job_out(row), "already_active": already, "audit_logged": audit,
-            "applied_to_forecast": False,
+            "applied_to_forecast": job.factors_applied(),
             "message": msg("HOLIDAY_LEARN_ALREADY_ACTIVE" if already else "HOLIDAY_LEARN_STARTED")}
 
 

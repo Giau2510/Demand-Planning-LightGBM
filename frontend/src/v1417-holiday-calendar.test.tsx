@@ -214,11 +214,12 @@ describe("1.4.17 block Học hệ số lễ (POST /api/holiday-effect/learn, GET
     history: { min_date: "2024-11-02", max_date: "2026-12-18", n_rows: 100, n_days: 777 }, running: false, applied_to_forecast: false,
   };
 
-  it("shows the never-run state and says the result is not applied to the official forecast", async () => {
+  it("shows the never-run state and says the result is applied only while the holiday factor switch is ON", async () => {
     backend();
     await mount();
     expect((await screen.findByTestId("hl-last")).textContent).toContain("Chưa học lần nào");
-    expect(screen.getByTestId("hl-intro").textContent).toContain("chưa áp vào số dự báo chính thức");
+    expect(screen.getByTestId("hl-intro").textContent).toContain("công tắc hệ số lễ BẬT");
+    expect(screen.getByTestId("hl-intro").textContent).toContain("tắt công tắc để không áp");
     expect(screen.queryByTestId("hl-types")).toBeNull();
   });
 
@@ -246,7 +247,7 @@ describe("1.4.17 block Học hệ số lễ (POST /api/holiday-effect/learn, GET
     await click("hl-learn");
     const box = screen.getByTestId("hl-confirm-text");
     expect(box.textContent).toContain("3,7 GB");
-    expect(box.textContent).toContain("KHÔNG đổi số dự báo chính thức");
+    expect(box.textContent).toContain("áp vào số dự báo của các file Excel kế tiếp");
     expect(writes()).toHaveLength(0);
     await act(async () => { fireEvent.click(screen.getByText("Hủy")); });
     expect(screen.queryByTestId("hl-confirm-text")).toBeNull();
@@ -255,7 +256,7 @@ describe("1.4.17 block Học hệ số lễ (POST /api/holiday-effect/learn, GET
     await act(async () => { fireEvent.click(screen.getByText("Học ngay", { selector: ".modal button" })); });
     expect(writes()).toHaveLength(1);
     expect(writes()[0]).toMatchObject({ url: "/api/holiday-effect/learn", method: "POST", body: { confirm: true } });
-    expect(await screen.findByText("Đã bắt đầu học hệ số lễ (chưa áp vào số chính thức).")).toBeTruthy();
+    expect(await screen.findByText("Đã bắt đầu học hệ số lễ (áp vào Excel kế tiếp nếu công tắc hệ số lễ BẬT).")).toBeTruthy();
     await waitFor(() => expect(calls.filter((c) => c.url === "/api/holiday-effect/status")).toHaveLength(2));
   });
 

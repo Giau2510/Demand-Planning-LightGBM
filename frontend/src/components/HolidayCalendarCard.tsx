@@ -51,7 +51,7 @@ async function del(path: string): Promise<any> {
 const parse = (s?: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 
 // 1.4.17 block "Học hệ số lễ" (backend: app/api/holiday_effect_routes.py, job HOLIDAY_LEARN). The button opens a confirmation box
-// first; the job only learns the factors (holiday_learn_runs / holiday_factors), it never changes an official forecast number.
+// first; the job only learns the factors (holiday_learn_runs / holiday_factors); the factors reach the official forecast only through the export (holiday/adjust.py) when holiday_effect.enabled is ON.
 interface LearnType { holiday_type: string; window: [number, number] | null; confidence_levels: Record<string, number>;
   n_sku_own: number | null; n_sku_group: number | null; years: number[]; last_data_day: string | null }
 interface LearnStatus {
