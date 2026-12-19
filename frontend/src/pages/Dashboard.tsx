@@ -21,7 +21,8 @@ export function HorizonPicker({ value, onChange, options, estimateFrom }: { valu
   );
 }
 
-/** 1.4.12: the SEL2 runs cover the 20 days of the daily Excel (1..7 SEL2, 8..20 weekly estimate); the summary refuses more. */
+/** 1.4.12: the SEL2 runs cover the 20 days of the daily Excel (1..7 SEL2, 8..20 weekly estimate); the summary refuses more.
+ *  1.4.17: with sel2_pipeline.horizon_days = 31 the cap is that setting (the API reports the run's max_horizon). */
 const SEL2_MAX_HORIZON = 20;
 
 /** The SEL2 summary in the shape the forecast block renders (the 1.3.x summary): the numbers are the API's, unchanged.
@@ -63,13 +64,19 @@ export default function Dashboard() {
   const sel2Pending = sel2Runs.loading && !sel2Runs.data;
   const sel2 = Array.isArray(sel2Runs.data) && sel2Runs.data.length > 0;
   const sel2Run: any = sel2 ? (sel2Runs.data as any[])[0] : null;
-  const sel2H = Math.min(horizon, SEL2_MAX_HORIZON);
+  const sel2Cap = Math.max(SEL2_MAX_HORIZON, Number(settings.data?.sel2_pipeline?.horizon_days) || 0);
+  const sel2H = Math.min(horizon, sel2Cap);
   const fc = useAsync(() => (run && !settings.loading && !sel2Pending && !sel2
     ? get(`/api/forecast-runs/${encodeURIComponent(run.id)}/summary?horizon=${hRun}&limit=10`) : Promise.resolve(null)),
     [run?.id, hRun, settings.loading, s, sel2Pending, sel2]);
   const sf = useAsync(() => (sel2 && !settings.loading
     ? get(`/api/daily-forecast/sel2-summary?horizon=${sel2H}&limit=10`) : Promise.resolve(null)),
     [sel2, sel2H, settings.loading, s]);
+  // 1.4.17: with 31 configured the run may still have 20 days (published at 20, or the file fell back to 20): once the API
+  // reports the run's max_horizon the picker / label never go above it (at 20 configured: nothing changes)
+  const apiMaxH = Number(sf.data?.run?.max_horizon) || 0;
+  const sel2Lim = sel2Cap > SEL2_MAX_HORIZON && apiMaxH ? Math.min(sel2Cap, apiMaxH) : sel2Cap;
+  const sel2Shown = Math.min(sel2H, sel2Lim);
   const act = useAction();
   const [force, setForce] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -99,7 +106,7 @@ export default function Dashboard() {
   // a part that needs the status: loading while this visit's status (or a newer request) is on its way; "not available"
   // only once loading stopped without a status (the shell shows the error)
   const waiting = statusReady && !sys.loading ? <Empty text={t("common.not_available")} /> : <Loading />;
-  const f = sel2 ? sel2View(sf.data, sel2H) : fc.data && fc.data.run_id === run?.id ? fc.data : null;
+  const f = sel2 ? sel2View(sf.data, sel2Shown) : fc.data && fc.data.run_id === run?.id ? fc.data : null;
   const shownRun: any = sel2Pending ? null : sel2 ? sel2Run : run;   // the run of the "model version" card ("—" until SEL2 is known)
   const fresh = s?.freshness;
   const latest = s?.latest_training_attempt;
@@ -155,7 +162,7 @@ export default function Dashboard() {
       )}
 
       <Card icon="results" title={t("dash.latest_run")} actions={f && (sel2
-        ? <HorizonPicker value={sel2H} onChange={setH} estimateFrom={sf.data?.run?.estimate_from ?? 8} options={Array.from(new Set([...enabled.map((x) => Math.min(x, SEL2_MAX_HORIZON)), sel2H])).sort((a, b) => a - b)} />
+        ? <HorizonPicker value={sel2Shown} onChange={setH} estimateFrom={sf.data?.run?.estimate_from ?? 8} options={Array.from(new Set([...enabled.map((x) => Math.min(x, sel2Lim)), sel2Shown, ...(sel2Cap > SEL2_MAX_HORIZON && apiMaxH > SEL2_MAX_HORIZON ? [apiMaxH] : [])])).sort((a, b) => a - b)} />
         : <HorizonPicker value={Math.min(horizon, run?.max_horizon ?? horizon)} onChange={setH} options={Array.from(new Set([...(run?.horizons ?? []), run?.max_horizon].filter(Boolean))).sort((a: any, b: any) => a - b) as number[]} />)}>
         {!s ? waiting : sel2Pending ? <Loading /> : sel2 && sf.error ? <ErrorBox error={sf.error} />
         : sel2 && !f ? (sf.loading || !sf.data ? <Loading /> : <Empty text={t("dash.no_run")} hint={t("dash.no_run_hint")} />)

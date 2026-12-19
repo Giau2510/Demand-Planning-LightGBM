@@ -242,6 +242,19 @@ def runtime_file() -> Path:
     return _get("runtime_file")
 
 
+def holiday_dir() -> Path:
+    """<data>\\le-tet: the holiday-effect history cache (history.sqlite, rebuildable from the source). DF_HOLIDAY_DIR
+    overrides it - ONLY for trial runs / tests outside the data folder; the installation never sets it."""
+    env = os.environ.get("DF_HOLIDAY_DIR")
+    if env:
+        p = Path(env)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    p = data_dir() / "le-tet"
+    p.mkdir(exist_ok=True)
+    return p
+
+
 def describe() -> dict:
     """Effective paths for diagnostics / the System page (no secrets live in any of these)."""
     r = resolve_all()

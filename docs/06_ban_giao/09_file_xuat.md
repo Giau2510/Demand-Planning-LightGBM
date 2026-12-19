@@ -47,7 +47,14 @@ dòng tiêu đề in đậm, cố định dòng tiêu đề và có bộ lọc (
 (một ghi chú bắt đầu bằng `=` vẫn là chữ, không thành công thức); số nguyên / số thực = number (số thực ghi đủ chữ số);
 ngày = số sê-ri Excel định dạng `yyyy-mm-dd`; `None` = ô trống (không có ô).
 
-### 2.1 Sheet `DU_BAO_<fc_code>` – một dòng mỗi SKU × FC × ngày đích (20 ngày)
+### 2.1 Sheet `DU_BAO_<fc_code>` – một dòng mỗi SKU × FC × ngày đích (20 ngày; 31 ngày khi bật công tắc)
+
+> **1.4.17 (chưa phát hành): công tắc `sel2_pipeline.horizon_days`** = 20 (mặc định, như mô tả dưới đây) hoặc 31 (chỉ nhận hai
+> giá trị này; trang "Cài đặt nâng cao", mức PURCHASE). Ở 31: mỗi SKU × FC có 31 dòng, horizon 21..31 tính đúng như horizon
+> 8..20 (`cach_tinh = UOC_TINH_THEO_TUAN`, mẫu = dòng horizon `((h-1) % 7) + 1`, `export._rows20`); horizon 1..20 giữ nguyên
+> từng ô; `TOM_TAT` đổi `layout` thành `31 ngay, tach sheet theo kho`, `horizon_8_20` thành `horizon_8_31` và thêm
+> `horizon_days` / `horizon_days_configured`. Ngày 21..31 chỉ lặp nhịp tuần đầu, độ đúng chưa đo. Một kho có hơn 33.825
+> SKU × FC thì cả file quay về 20 ngày (cờ `HORIZON_31_TO_20_ROW_LIMIT`). Phần dưới đây mô tả bản 20 ngày.
 
 Tập SKU × FC = **hợp** của (a) các SKU × FC trong lần chạy SEL2 đang dùng và (b) các SKU × FC có dòng AVG_DEMAND của
 ngày D; mỗi sheet chứa các SKU × FC của **một kho**, sắp theo `sku_code`; mỗi SKU × FC đúng **20 dòng liền nhau**,

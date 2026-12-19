@@ -917,6 +917,43 @@ CATALOG: dict[str, tuple[str, str]] = {
     # 1.4.16 FIX3: a manual training / SPIKE_LINES row found waiting for a retry is closed, never re-run by the schedule
     "MANUAL_RUN_NOT_RETRIED": ("Lần chạy tay (học mô hình / đánh dấu dòng SO) này không được chạy lại tự động: được đóng lại là bỏ qua. Muốn chạy thì bấm nút chạy lại.",
                                "This manual run (training / SO-line flags) is never re-run automatically: closed as skipped. Press the run button again to run it."),
+    # holiday calendar (migration 0014)
+    "CONFIRMATION_REQUIRED": ("Thay đổi cần xác nhận rõ ràng (confirm=true) — chưa lưu gì.",
+                              "The change needs an explicit confirmation (confirm=true) — nothing was saved."),
+    "HOLIDAY_DATE_INVALID": ("Ngày lễ không hợp lệ: cần ngày có thật dạng YYYY-MM-DD — chưa lưu gì.",
+                             "Invalid holiday day: a real day as YYYY-MM-DD is needed — nothing was saved."),
+    "HOLIDAY_RANGE_INVALID": ("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu — chưa lưu gì.",
+                              "The last day must be on or after the first day — nothing was saved."),
+    "HOLIDAY_TYPE_INVALID": ("Loại ngày lễ không được trống và tối đa 60 ký tự — chưa lưu gì.",
+                             "The holiday type must not be empty and has at most 60 characters — nothing was saved."),
+    "HOLIDAY_YEAR_INVALID": ("Năm phải trong 2000–2100 và trùng năm của ngày bắt đầu hoặc ngày kết thúc — chưa lưu gì.",
+                             "The year must be within 2000–2100 and equal the year of the first or the last day — nothing was saved."),
+    "HOLIDAY_NOTE_TOO_LONG": ("Ghi chú tối đa 300 ký tự — chưa lưu gì.",
+                              "The note has at most 300 characters — nothing was saved."),
+    "HOLIDAY_DUPLICATE": ("Đã có kỳ lễ cùng loại, cùng ngày bắt đầu và ngày kết thúc — chưa lưu gì.",
+                          "A holiday period with the same type, first day and last day already exists — nothing was saved."),
+    "HOLIDAY_NOT_FOUND": ("Không tìm thấy kỳ lễ này (có thể đã bị xóa).",
+                          "This holiday period was not found (it may have been deleted)."),
+    # holiday effect: history cache <data>\le-tet\history.sqlite (holiday/history.py)
+    "HOLIDAY_HISTORY_DISK_SPACE": ("Ổ chứa tệp lịch sử lễ còn trống ít hơn ngưỡng cho phép (số còn / cần kèm theo) — chưa đọc, chưa ghi gì.",
+                                   "The disk holding the holiday history file has less free space than required (free / needed attached) — nothing was read or written."),
+    "HOLIDAY_HISTORY_GROWTH_LIMIT": ("Tệp lịch sử lễ lớn thêm quá giới hạn của một lần nạp — đã dừng và hoàn tác, dữ liệu cũ giữ nguyên.",
+                                     "The holiday history file grew beyond the limit of one load — stopped and rolled back, the stored data is unchanged."),
+    "HOLIDAY_HISTORY_PATH_INVALID": ("Tệp lịch sử lễ không được là CSDL của ứng dụng (app.db) — chưa ghi gì.",
+                                     "The holiday history file must not be the application database (app.db) — nothing was written."),
+    "HOLIDAY_HISTORY_EMPTY": ("Nguồn trả về 0 dòng, hoặc tổng số lượng thấp hơn một nửa lần nạp trước cùng khoảng ngày — chưa xóa, chưa ghi gì; dữ liệu cũ giữ nguyên.",
+                              "The source returned no row, or a total quantity below half of the previous load of the same days — nothing was deleted or written; the stored data is unchanged."),
+    "HOLIDAY_OVERLAP": ("Đã có kỳ lễ cùng loại trùng ít nhất một ngày với kỳ này — chưa lưu gì.",
+                        "A holiday period of the same type already shares at least one day with this one — nothing was saved."),
+    # holiday effect: learning job HOLIDAY_LEARN (holiday/job.py, api/holiday_effect_routes.py; never a forecast number)
+    "HOLIDAY_SOURCE_NOT_SUPPORTED": ("Học hệ số lễ chỉ chạy với nguồn BigQuery — nguồn đang dùng là nguồn khác, chưa đọc, chưa ghi gì.",
+                                     "Holiday factor learning runs only with the BigQuery source — the active source is another one, nothing was read or written."),
+    "HOLIDAY_NO_PAST_PERIOD": ("Lịch ngày lễ chưa có kỳ nào đã qua đủ 15 ngày để học — chưa đọc, chưa học gì.",
+                               "The holiday calendar has no period that ended at least 15 days ago — nothing was read or learned."),
+    "HOLIDAY_LEARN_STARTED": ("Đã bắt đầu học hệ số lễ. Kết quả chưa áp vào số dự báo chính thức.",
+                              "Holiday factor learning started. The result is not applied to the official forecast."),
+    "HOLIDAY_LEARN_ALREADY_ACTIVE": ("Đang có một lần học hệ số lễ chạy — không tạo lần thứ hai.",
+                                     "A holiday factor learning run is already under way — no second run was created."),
 }
 
 

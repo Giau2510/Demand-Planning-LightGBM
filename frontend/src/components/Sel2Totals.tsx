@@ -3,7 +3,7 @@ import { get, qs } from "../api";
 import { useI18n } from "../i18n";
 import { DateInput, Empty, ErrorBox, Field, FilterBar, LineChart, Loading, MethodLabel, Pager, Pill, SearchInput, SourceBadge, Stat, Term,
   fmtDate, fmtNum, fmtTime, useAsync } from "./ui";
-import { ActualCell, ActualNotice, ProductName } from "./forecastCells";
+import { ActualCell, ActualNotice, ProductName, estimateNoteKey } from "./forecastCells";
 import { HorizonPicker } from "../pages/Dashboard";
 
 const PAGE = 100;
@@ -57,7 +57,7 @@ export default function Sel2Totals({ runId: runIdProp }: { runId?: string }) {
           {t("hz.in_run")}: <b>{cov.run_horizons.join(", ")} {t("common.days")}</b> · {t("hz.configured")}: <b>{cov.configured.join(", ")} {t("common.days")}</b>
         </div>
       )}
-      {estFrom && <p className="small" data-testid="estimate-note"><Pill status="WARNING" label={t("fc.cach.UOC_TINH_THEO_TUAN")} /> {t("fc.estimate_note")}</p>}
+      {estFrom && <p className="small" data-testid="estimate-note"><Pill status="WARNING" label={t("fc.cach.UOC_TINH_THEO_TUAN")} /> {t(estimateNoteKey(r?.max_horizon))}</p>}
 
       {r && s && (
         <div className="grid4">

@@ -52,6 +52,25 @@ Trình duyệt ──HTTP 127.0.0.1:8765──► FastAPI (1 tiến trình Pytho
 | `bq/oauth.py`, `bq/secret_store.py`, `bq/sql_guard.py`, `bq/sql_sources.py` | Đăng nhập Google (OAuth, Credential Manager), kiểm tra SQL, phiên bản SQL lịch sử/D0 (1.1.6) |
 | `api/*` | Các router REST |
 
+## Hiệu ứng ngày lễ (`backend/app/holiday`, chưa phát hành, dự kiến 1.4.17)
+
+Việc học hệ số lễ nằm riêng với dự báo: **không có chỗ nào của dự báo chính thức, `forecast_used`, `ml/sel2/export.py` hay file Excel hằng ngày đọc các bảng này**; không có công tắc nào bật hệ số vào số chính thức (muốn áp vào số chính thức là một thay đổi riêng, sau này, có công tắc mặc định TẮT và cần chủ dự án duyệt). Bảng: xem [DATA-MODEL.md](DATA-MODEL.md) mục 15 (migration 0014).
+
+| Module | Trách nhiệm |
+|---|---|
+| `holiday/calendar.py` | Lịch lễ (bảng `holiday_calendar`): thêm / sửa / xóa kỳ lễ, mỗi thay đổi cần `confirm=true` và ghi một dòng `holiday_calendar_history` trong cùng giao dịch; chuẩn hóa loại lễ; hai kỳ cùng loại không được trùng ngày (`HOLIDAY_OVERLAP`) |
+| `holiday/history.py` | Bộ nhớ đệm `<data>\le-tet\history.sqlite` (ngày x FC x SKU, lấy từ BigQuery qua `bq/connector.fetch_daily_agg`): nạp theo khoảng ngày, kiểm ổ đĩa và mức tăng tệp, từ chối câu trả lời trông hỏng (`HOLIDAY_HISTORY_EMPTY`); không bao giờ là `app.db` — xem [LUU-TRU.md](LUU-TRU.md) |
+| `holiday/learn.py` | Lõi học thuần (numpy / pandas, không DB, không mạng): nền theo thứ trong tuần, hệ số theo nhóm (ALL / FC / ABC / FC x ABC), hệ số riêng SKU x FC theo pha (trước / trong / sau) co về nhóm khi ít dữ liệu, cửa sổ lễ, `apply_factors` (nhân vào số gốc, chưa làm tròn), đo ngoài mẫu so với nền đơn giản |
+| `holiday/store.py` | Ghi / đọc kết quả học: `holiday_learn_runs`, `holiday_factors`, `holiday_sku_multipliers` (một giao dịch); xuất / nạp thư mục CSV cho các script ngoài ứng dụng |
+| `holiday/job.py` | Job `HOLIDAY_LEARN`: lập kế hoạch từ các kỳ lễ đã qua (kỳ kết thúc từ 15 ngày trước), đọc phần ngày còn thiếu của bộ nhớ đệm (tối đa MỘT truy vấn BigQuery mỗi lần, có dry run trước), học theo từng mùa, ghi kết quả |
+| `holiday/parallel_export.py` | Dựng file Excel song song "bản có hệ số lễ" từ một file Excel chính thức (đọc streaming, chỉ đọc); gọi bởi `scripts/le/parallel_export.py` |
+
+* API: `api/holiday_routes.py` (`GET/POST/PUT/DELETE /api/holiday-calendar`, `GET /api/holiday-calendar/history`) và `api/holiday_effect_routes.py` (`POST /api/holiday-effect/learn`, `GET /api/holiday-effect/status`, `GET /api/holiday-effect/factors`). Giao diện: thẻ "Lịch ngày lễ" trong trang "Cấu hình dự báo" (`HolidayCalendarCard.tsx`).
+* `HOLIDAY_LEARN` chỉ chạy khi bấm tay (không lịch, không tự chạy lại), là việc nặng: qua `api/heavy_guard.py` (khóa vận hành, khung 23:45–00:15 và 00:45–03:45, RAM / commit trống) và bộ chạy job chạy mỗi lúc một việc nặng; giới hạn thời gian riêng 4 giờ. Chỉ nguồn BigQuery (`HOLIDAY_SOURCE_NOT_SUPPORTED` với nguồn khác).
+* Excel song song là đường RIÊNG (`scripts/le/parallel_export.py`): không nằm trong lượt đêm, không đụng `export.py`, `forecast_used` hay số chính thức; ghi file MỚI ra ngoài thư mục xuất chính thức (từ chối nếu `--out` nằm trong đó). Chỉ dòng của mô hình (LIGHTGBM, có `raw_value`, lý do dự phòng trống hoặc `DUNG_SO_LAN_CHAY_TRUOC`) trong khung lễ đổi số; mã ngoài phạm vi vẫn 0.
+* Ngoại lệ đã duyệt (chủ dự án 19/12/2026, chỉ cho học hệ số lễ): (1) hệ số lễ theo nhóm / kho, hệ số riêng từng SKU co về mức nhóm khi SKU ít dữ liệu (ngoại lệ của quy tắc "mọi thứ theo từng SKU x kho", mục 13); (2) đọc BigQuery cả những ngày TRƯỚC `window_start_date` (năm 2025; mục 4): `connector.fetch_daily_agg(..., ignore_read_floor=True)` chỉ được `holiday/history.py` truyền. Cửa sổ dữ liệu vẫn từ 01/01/2026; dữ liệu 2025 không vào huấn luyện SEL2, không vào học hằng tuần, không đổi số chính thức.
+* Giới hạn đã biết: hệ số học trên số CHƯA làm sạch đơn đột biến; kiểm ngoài mẫu so với nền đơn giản (trung vị cùng thứ trước lễ), không phải so với LightGBM; mỗi loại lễ chỉ có ít quan sát (vài năm).
+
 ## Cô lập nguồn dữ liệu (scope)
 
 `scope_key` xác định đúng **một** bộ dữ liệu: lô DEMO đang hoạt động, **một** lô MANUAL_IMPORT được chọn, hoặc

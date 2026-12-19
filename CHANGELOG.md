@@ -5,6 +5,62 @@ are in the report named in brackets (folder `reports/`). "Changed defaults" list
 they take effect without any data change for every section/key that was never saved (see
 [docs/data/DATA-MODEL.md](docs/data/DATA-MODEL.md) section 9).
 
+## Unreleased / 1.4.17 (holiday effect: calendar, factor learning, parallel Excel - not released, not installed)
+
+Owner 19/12/2026 (progress `reports/le-tet/TIEN_DO_20261219.md`; branch `feature/le-tet-20261219`, from tag v1.4.16).
+The version number is the planned one: NO version file is changed yet (`__version__` stays 1.4.16). Schema 14 (migration
+`0014_holiday_effect.sql`, additive, section "Holiday effect" of [docs/02_kien_truc_du_lieu/DATA-MODEL.md](docs/02_kien_truc_du_lieu/DATA-MODEL.md)).
+The official forecast does NOT change: nothing in the forecast, `forecast_used`, `ml/sel2/export.py` or the daily Excel
+reads the new tables. Lint is not configured.
+
+* Calendar of holiday periods (card "Lich ngay le" in "Cau hinh du bao"; `GET/POST/PUT/DELETE /api/holiday-calendar`,
+  `GET /api/holiday-calendar/history`): one row = year, free-text type, first and last Vietnam day, note; every change
+  needs `confirm=true` and writes one history row in the same transaction. The migration seeds six periods given by the
+  owner on 19/12/2026 (Tet Duong lich and Tet Am lich of 2025, 2026 and 2027).
+* Learning job `HOLIDAY_LEARN` (`app/holiday/job.py`, `POST /api/holiday-effect/learn`, `GET /api/holiday-effect/status`,
+  `GET /api/holiday-effect/factors`): started ONLY by hand (button; no schedule, never retried), heavy (one heavy job at
+  a time, behind `heavy_guard`: lock files, production windows 23:45-00:15 and 00:45-03:45, free RAM / commit), at most
+  ONE BigQuery query per run, with a dry run first. It learns, from the PAST periods of the calendar, factors per holiday
+  type x day relative to the holiday (levels ALL / FC / ABC / FC x ABC) and a multiplier per SKU x FC and phase
+  (before / during / after), the SKU's own where it has enough history, else shrunk to its group. The result is stored
+  in `holiday_learn_runs`, `holiday_factors`, `holiday_sku_multipliers`; it is applied nowhere by the job.
+* History cache `<data>\le-tet\history.sqlite` (`app/holiday/history.py`): the BigQuery aggregate per day x FC x SKU (the
+  configured history SQL, wrapped as one grouped read by `bq/connector.fetch_daily_agg`: dry run first, refused above the
+  byte cap, no DML / DDL; no new SQL setting, no new table name in the code). It is a cache
+  that the job can rebuild from the source, kept outside `app.db`; a second run of the same season reads nothing, a new
+  holiday reads only the new days. A broken-looking answer (no row, or below half of the stored total of the same days)
+  never replaces stored days (`HOLIDAY_HISTORY_EMPTY`).
+* Parallel Excel "ban co he so le" (`scripts/le/parallel_export.py`, `app/holiday/parallel_export.py`): a SEPARATE path,
+  not part of the nightly chain and not part of `ml/sel2/export.py`. It reads an official daily file read-only and writes
+  a NEW file elsewhere (refuses the official export folders): the official columns unchanged, plus `he_so_le`,
+  `forecast_used_le`, `chenh_le`, `k`, `trong_khung`, `loai_le`, `ly_do_le`, and the sheets `TONG_HOP_NGAY`,
+  `GIAI_THICH_HE_SO`, `KIEM_CHUNG`. Only rows of the model (LIGHTGBM, with `raw_value`, no out-of-scope / fallback
+  reason other than `DUNG_SO_LAN_CHAY_TRUOC`) inside a holiday window change: `raw_value` x factor, rounded like
+  `forecast_used`. Out-of-scope codes stay 0; every other row keeps the official `forecast_used`.
+* Approvals (owner 19/12/2026, only for the holiday factors): (1) holiday factors per group / warehouse, with the SKU's own
+  multiplier shrunk to the group when the SKU has little history (exception to the per-SKU x warehouse rule, section 13
+  of the project rules); (2) reading BigQuery days BEFORE `data_policy.window_start_date` (2025) to learn them (section
+  4 of the rules). The data window stays 01/01/2026; 2025 never enters the SEL2 training, the weekly learning or the
+  official numbers.
+* Known limits: the factors are learned on demand that is NOT cleaned of spike orders; the out-of-sample check compares
+  with a simple baseline (same-weekday median before the holiday), NOT with LightGBM; each holiday type has few
+  observations (a few years), so a type seen once is marked as such (`THAP_1_NAM`) and a factor that does not repeat is not
+  applied (`KHONG_LAP_LAI`).
+* Release and rollback (NOT done): a release needs free space on drive D (the upgrade gate is 3 x DB + 2 x package) and the
+  owner's approval. After schema 14, version 1.4.16 cannot open the database (it refuses a newer schema): going back
+  means restoring the backup taken before the upgrade, or, on a copy only, the reverse statements written in
+  `0014_holiday_effect.sql` (drop the five `holiday_*` tables, delete `schema_migrations` version 14).
+* Switch `sel2_pipeline.horizon_days` (20 default, or 31; "Cach A", NO new model, NO migration; shown by itself on the
+  advanced settings screen as a choice box, level PURCHASE): 31 adds horizon 21..31 to the daily Excel and to the forecast
+  pages by the SAME weekly rule as days 8..20 (`cach_tinh = UOC_TINH_THEO_TUAN`, template = the row of horizon
+  (h - 1) % 7 + 1, `forecast_used` by the unchanged `derive_used`); days 1..20 stay cell by cell; days 21..31 only repeat the
+  first week and their accuracy is NOT measured. At 20 (default) the file, TOM_TAT and pages are exactly the 1.4.16 ones.
+  A warehouse with more than 33,825 SKU x FC makes the WHOLE file fall back to 20 days (sheet limit 1,048,575 rows; file
+  flag `HORIZON_31_TO_20_ROW_LIMIT`, log warning from 32,500 per warehouse). Tests `test_v1417_horizon31*.py`,
+  `v1417-horizon31.test.tsx`. `scripts/ops/excel20.py` (old ops script) is unchanged and stays 20 days.
+* Bilingual texts (`frontend/src/i18n1417_holiday.ts`, `i18n.tsx`) and messages (`messages.py`: `HOLIDAY_*`,
+  `CONFIRMATION_REQUIRED`); new `paths.holiday_dir()` (`DF_HOLIDAY_DIR` only for trials and tests).
+
 ## 1.4.16 (UI to run, catch up, adjust and watch the weekly training and the spike-flag step - in preparation, not installed)
 
 Owner 25/11/2026 (inventory `reports/bao-cao/KIEM_KE_UI_1416_20261125.md`; user guide [docs/NUT-MOI-1416.md](docs/NUT-MOI-1416.md)).

@@ -7,7 +7,7 @@ import { Card, Confirm, DateInput, Empty, ErrorBox, Field, FilterBar, JobProgres
   SearchInput, Stat, fmtDate, fmtNum, fmtTime, useAction, useAsync } from "../components/ui";
 import { Icon } from "../components/icons";
 import ForecastInfoLine from "../components/ForecastInfoLine";
-import { CachTinh } from "../components/forecastCells";
+import { CachTinh, estimateNoteKey } from "../components/forecastCells";
 import Sel2Totals from "../components/Sel2Totals";
 
 const PAGE = 100;
@@ -302,7 +302,7 @@ export default function DailyForecast() {
               <SearchInput value={q} onChange={setQ} label={t("daily.search")} placeholder={t("daily.search_ph")} clearLabel={t("fc.search_clear")} />
             </Field>
           </FilterBar>
-          {estFrom && <p className="small" data-testid="daily-estimate-note"><Pill status="WARNING" label={t("fc.cach.UOC_TINH_THEO_TUAN")} /> {t("fc.estimate_note")}</p>}
+          {estFrom && <p className="small" data-testid="daily-estimate-note"><Pill status="WARNING" label={t("fc.cach.UOC_TINH_THEO_TUAN")} /> {t(estimateNoteKey(Math.max(0, ...(v?.horizons ?? []))))}</p>}
           <ErrorBox error={values.error} />
           {values.loading && !v && <Loading />}
           {v && !run && <Empty text={t("daily.no_values")} hint={lr ? undefined : t("daily.no_run_hint")} />}

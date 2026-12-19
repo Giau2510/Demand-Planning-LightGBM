@@ -23,7 +23,8 @@ OWNER = f"pid{os.getpid()}-{secrets.token_hex(3)}"
 # jobs that build the whole panel / train boosters: never two at the same time in this process (RAM of a desktop PC)
 # 1.3.1: FORECAST_REFRESH (daily forecast refresh with the model in use) builds a whole panel too
 HEAVY_TYPES = ("TRAIN_PUBLISH", "FORECAST_EXTEND", "FORECAST_REFRESH", "CANDIDATE_TRAIN",
-               "SPIKE_LINES")      # 1.4.8: the SO-line child (cache read, flags of every line)
+               "SPIKE_LINES",      # 1.4.8: the SO-line child (cache read, flags of every line)
+               "HOLIDAY_LEARN")    # 1.4.17: holiday factor learning (history read from BigQuery, matrix per season)
 # memory guard: a heavy job starts when the commit headroom is at least this factor x the largest private-memory growth
 # measured on the last runs of the same job type (no absolute threshold: the figure comes from this machine's own runs)
 MEMORY_MARGIN = 1.25
@@ -32,7 +33,8 @@ _live: dict[str, tuple[str, bool, threading.Thread]] = {}     # job id -> (job t
 _live_lock = threading.Lock()
 
 JOB_TYPES = ("D1_SYNC", "D0_SYNC", "TRAIN_PUBLISH", "FORECAST_EXTEND", "EOD_FORECAST_SNAPSHOT", "ACTUAL_CLOSE",
-             "FORECAST_REFRESH", "ACCURACY_REPORT", "CANDIDATE_TRAIN", "FORECAST_EXPORT", "SPIKE_LINES")
+             "FORECAST_REFRESH", "ACCURACY_REPORT", "CANDIDATE_TRAIN", "FORECAST_EXPORT", "SPIKE_LINES",
+             "HOLIDAY_LEARN")   # 1.4.17: manual only (button of the card "Lich ngay le"), no schedule, no flow switch
 # each automatic flow has its own switch (1.1.8); FORECAST_EXTEND is manual only
 # 1.4.0 (sel2_pipeline.enabled): CANDIDATE_TRAIN = weekly training of the SEL2 candidates (switch of the training flow),
 # FORECAST_EXPORT = stale / AVG_DEMAND re-export of the daily Excel (switch of the refresh flow)
@@ -48,6 +50,7 @@ FLOW_OFF_CODE = {"D1_SYNC": "D1_SCHEDULE_DISABLED", "D0_SYNC": "D0_SCHEDULE_DISA
 # 1.4.8 SPIKE_LINES = the nightly SO-line cache + spike flags (spike_lines.py, child process, switch of the refresh flow)
 SEL2_TYPES = ("CANDIDATE_TRAIN", "FORECAST_EXPORT", "SPIKE_LINES")     # run only while sel2_pipeline.enabled is True
 SEL2_TRAIN_MARGIN = 120         # seconds over sel2_pipeline.train_timeout_seconds before the runner's own TIMEOUT
+HOLIDAY_LEARN_TIMEOUT = 4 * 3600    # 1.4.17: own limit of HOLIDAY_LEARN (first run reads ~3.7 GB; one task <= 4 hours)
 # 1.3.1: a forecast refresh attempt is one job row; its result gives the row status (NOT_READY / SKIPPED -> SKIPPED, never
 # retried by the runner: the schedule makes the next attempt every refresh_retry_minutes until refresh_deadline)
 REFRESH_STATUS = {"PUBLISHED": "SUCCEEDED", "FAILED": "FAILED"}
@@ -59,7 +62,7 @@ SPIKE_STATUS = REPORT_STATUS
 # 1.4.16: the manual runs of the weekly / catch-up training and of SPIKE_LINES (api/background.submit, key
 # <type>:MANUAL:<hex>, max_attempts 1) never wait for a retry: the schedule would start the retry later at any hour,
 # without the checks of the run buttons (production windows, memory, operations lock). Other manual jobs are unchanged.
-MANUAL_NO_RETRY_TYPES = ("CANDIDATE_TRAIN", "SPIKE_LINES")
+MANUAL_NO_RETRY_TYPES = ("CANDIDATE_TRAIN", "SPIKE_LINES", "HOLIDAY_LEARN")    # 1.4.17: HOLIDAY_LEARN never retried
 # 1.4.16 FIX3: reason of such a manual row found waiting (RETRY_WAIT) by the scheduler - closed SKIPPED, never run
 MANUAL_NOT_RETRIED = "MANUAL_RUN_NOT_RETRIED"
 # jobs whose handler takes the cancel callable
@@ -125,13 +128,18 @@ def _handlers():
         progress.set_stage(job_id, "SYNCING")
         return spike_lines.job(job_id, params)
 
+    def holiday_learn(job_id, params):
+        from ..holiday import job as holiday_job     # 1.4.17: learning only, never a forecast number
+        return holiday_job.run_learn(progress=progress.reporter(job_id), job_id=job_id)
+
     def report(job_id, params):
         from ..ml import accuracy_report
         return accuracy_report.run(business_date=params.get("business_date"), job_id=job_id,
                                    trigger=_trigger_of(job_id), progress=progress.reporter(job_id))
     return {"D0_SYNC": d0, "D1_SYNC": d1, "TRAIN_PUBLISH": train, "FORECAST_EXTEND": extend,
             "EOD_FORECAST_SNAPSHOT": eod, "ACTUAL_CLOSE": close, "FORECAST_REFRESH": refresh, "ACCURACY_REPORT": report,
-            "CANDIDATE_TRAIN": candidate_train, "FORECAST_EXPORT": export, "SPIKE_LINES": spike}
+            "CANDIDATE_TRAIN": candidate_train, "FORECAST_EXPORT": export, "SPIKE_LINES": spike,
+            "HOLIDAY_LEARN": holiday_learn}
 
 
 def is_manual_heavy_key(job_type: str, key: str | None) -> bool:
@@ -518,6 +526,8 @@ def job_timeout(job_type: str, sched) -> int:
     spike_lines.timeout_s() / timeout_full_s())."""
     if job_type == "CANDIDATE_TRAIN":
         return int(ss.get("sel2_pipeline").train_timeout_seconds) + train_margin()
+    if job_type == "HOLIDAY_LEARN":     # 1.4.17: fixed, not schedule.timeout_seconds (no other type changes)
+        return HOLIDAY_LEARN_TIMEOUT
     if job_type == "SPIKE_LINES":       # 1.4.8: the child's own timeout (45 min, first full run 120 min) ends it first
         from .. import spike_lines
         return max(spike_lines.timeout_s(), spike_lines.timeout_full_s()) + train_margin()

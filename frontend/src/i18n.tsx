@@ -8,6 +8,7 @@ import { DICT_1416_E } from "./i18n1416_e";
 import { DICT_1416_F } from "./i18n1416_f";
 import { DICT_1416_G } from "./i18n1416_g";
 import { DICT_1416_H } from "./i18n1416_h";
+import { DICT_1417_HOLIDAY } from "./i18n1417_holiday";
 export type Lang = "vi" | "en";
 
 // [Tiếng Việt, English]
@@ -1779,6 +1780,9 @@ export const DICT: Record<string, [string, string]> = {
   "fc.estimate_tag": ["có ngày ước tính", "with estimated days"],
   "fc.estimate_note": ["Ngày 1–7: số SEL2. Ngày 8–20: ƯỚC TÍNH theo tuần (cach_tinh UOC_TINH_THEO_TUAN – lấy số của cùng thứ trong tuần ở ngày 1–7), không phải SEL2; số giống hệt file Excel 20 ngày.",
     "Days 1–7: SEL2 numbers. Days 8–20: weekly ESTIMATE (cach_tinh UOC_TINH_THEO_TUAN – the number of the same weekday in days 1–7), not SEL2; the numbers equal the 20-day Excel file."],
+  // 1.4.17: sel2_pipeline.horizon_days = 31 (the text above is shown while the pages have 20 days)
+  "fc.estimate_note31": ["Ngày 1–7: số SEL2. Ngày 8–31: ƯỚC TÍNH theo tuần (cach_tinh UOC_TINH_THEO_TUAN – lấy số của cùng thứ trong tuần ở ngày 1–7; ngày 21–31 chỉ lặp lại nhịp tuần đầu), không phải SEL2; số giống hệt file Excel 31 ngày.",
+    "Days 1–7: SEL2 numbers. Days 8–31: weekly ESTIMATE (cach_tinh UOC_TINH_THEO_TUAN – the number of the same weekday in days 1–7; days 21–31 only repeat the first week), not SEL2; the numbers equal the 31-day Excel file."],
   "fc.target_from": ["Từ ngày dự báo", "Target date from"],
   "fc.target_to": ["Đến ngày dự báo", "Target date to"],
   // Guarded data-policy card (4 sync-policy fields; changes need a preview and a confirmation; no reset button)
@@ -2258,7 +2262,7 @@ function initialLang(): Lang {
 let _numberLocale = "vi-VN";
 export const numberLocale = () => _numberLocale;
 // 1.4.16: texts of the new cards live in i18n1416_*.ts
-Object.assign(DICT, DICT_1416_A, DICT_1416_B, DICT_1416_C, DICT_1416_D, DICT_1416_E, DICT_1416_F, DICT_1416_G, DICT_1416_H);
+Object.assign(DICT, DICT_1416_A, DICT_1416_B, DICT_1416_C, DICT_1416_D, DICT_1416_E, DICT_1416_F, DICT_1416_G, DICT_1416_H, DICT_1417_HOLIDAY);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang);

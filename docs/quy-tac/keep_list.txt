@@ -66,3 +66,9 @@ archive\worktrees\*.zip                         # U5 (worktree da nen vao archiv
 C:\Users\Giau Vo\AppData\Local\Programs\DemandForecast\1.4.0  # U6 (tac vu DemandForecastCleanup tro vao); 11/11/2026
 reports\cai-tien-deal-20261031                  # U2 (khong chac, GIU); 18/11/2026
 reports\cai-tien-dotbien-20261031               # U2 (khong chac, GIU); 18/11/2026
+
+
+# --- Hoc he so ngay le (chu du an duyet 19/12/2026, muc A3) ---
+reports\le-tet                                  # lich le, history.sqlite tam, he so, Excel song song; 19/12/2026
+reports\bao-cao\ban-1414-keeplist_logs_20261219  # log test cua worktree da go; 19/12/2026
+data\runtime\le-tet                              # history.sqlite do app tao (bo nho dem tai tao duoc, nhung giu); 19/12/2026

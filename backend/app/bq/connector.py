@@ -1479,6 +1479,86 @@ def fetch_so_lines(start: date, end: date, sink=None, snap: dict | None = None, 
     return out
 
 
+# ------------------------------------------------------------------ holiday effect: day x FC x SKU history (history.py)
+def _daily_agg_sql(bq, snap: dict | None = None) -> str:
+    """The SO lines of _lines_sql summed per order day x FC x SKU (so the same filters / exclusions as the D-1 demand);
+    n_orders = distinct non-empty order codes."""
+    return ("SELECT order_date, fc_code, sku_code, SUM(qty) AS qty, COUNT(DISTINCT NULLIF(so_code, '')) AS n_orders\n"
+            f"FROM (\n{_lines_sql(bq, snap)}\n)\nGROUP BY 1, 2, 3")
+
+
+def fetch_daily_agg(start: date, end: date, sink=None, snap: dict | None = None, dry_run_only: bool = False,
+                    ignore_read_floor: bool = False) -> dict:
+    """Read-only day x FC x SKU aggregate of [start, end] for learning the holiday factors ONLY. By default start is
+    clipped to the read floor like fetch_so_lines; only ignore_read_floor=True (passed explicitly by holiday.history,
+    owner approval 19/12/2026: the holiday learning may read before data_policy.window_start_date) reads before it;
+    read_range and the window are not changed, nothing here feeds SEL2 training or the official numbers. One query for the whole range: dry run first, refused above
+    min(LINES_MAX_BYTES, bigquery.maximum_bytes_billed) (BQ_QUERY_TOO_EXPENSIVE), the query capped at the same bytes;
+    rows streamed page by page to sink(list of (order_date, fc_code, sku_code, qty, n_orders)) in batches of
+    LINES_PAGE_ROWS. No DML / DDL. Returns counts and the estimated bytes."""
+    bq = ss.get("bigquery")
+    _require_config(bq)
+    snap = _snap(snap)
+    if not ignore_read_floor:
+        floor, _ = read_range(bq, end)
+        start = max(start, floor)
+    cap = min(LINES_MAX_BYTES, int(bq.maximum_bytes_billed))
+    sql = "-- df:holiday_daily_agg\n" + _daily_agg_sql(bq, snap)
+    params = [("start", "DATE", start), ("end", "DATE", end)]
+    client = _client(bq)
+    from_lib = _client_factory is None
+    if from_lib:
+        from google.cloud import bigquery
+        qp = [bigquery.ScalarQueryParameter(n, t, v) for n, t, v in params]
+        dry = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False, query_parameters=qp)
+        cfg = bigquery.QueryJobConfig(maximum_bytes_billed=cap, query_parameters=qp)
+    else:
+        dry = {"dry_run": True, "params": params}
+        cfg = {"dry_run": False, "params": params, "maximum_bytes_billed": cap}
+    try:
+        est = int(client.query(sql, job_config=dry).total_bytes_processed or 0)
+    except Exception as e:
+        err = _map_error(e)
+        if err.code == "BQ_AUTH_EXPIRED" and bq.oauth_enabled:
+            oauth.mark_revoked(err.detail)
+        raise err from e
+    out = {"window": {"start": str(start), "end": str(end)}, "estimated_bytes": est, "cap_bytes": cap,
+           "rows": 0, "qty": 0.0}
+    if est > cap:
+        raise AppError("BQ_QUERY_TOO_EXPENSIVE", 413, detail=f"{est} bytes > {cap}", estimated_bytes=est)
+    if dry_run_only or start > end:
+        return out
+    t0 = time.monotonic()
+    try:
+        job = client.query(sql, job_config=cfg)
+        it = (job.result(timeout=bq.query_timeout_seconds, page_size=LINES_PAGE_ROWS) if from_lib
+              else job.result(timeout=bq.query_timeout_seconds))
+        batch = []
+        for r in it:
+            r = dict(r.items()) if hasattr(r, "items") else dict(r)
+            q = _num(r.get("qty")) or 0.0
+            batch.append((str(r["order_date"])[:10], str(r["fc_code"]), str(r["sku_code"]), q,
+                          int(r.get("n_orders") or 0)))
+            out["rows"] += 1
+            out["qty"] += q
+            if len(batch) >= LINES_PAGE_ROWS:
+                if sink is not None:
+                    sink(batch)
+                batch = []
+        if batch and sink is not None:
+            sink(batch)
+    except AppError:
+        raise
+    except Exception as e:
+        err = _map_error(e)
+        if err.code == "BQ_AUTH_EXPIRED" and bq.oauth_enabled:
+            oauth.mark_revoked(err.detail)
+        raise err from e
+    log.info("bq query", extra={"ctx": {"kind": "holiday_daily_agg", "estimated_bytes": est, "rows": out["rows"],
+                                        "seconds": round(time.monotonic() - t0, 2)}})
+    return out
+
+
 # ------------------------------------------------------------------ D0 (today)
 def fetch_d0(day: date, cutoff=None, snap: dict | None = None) -> dict:
     """Cumulative quantity per SKU x FC for `day` (1.2.1: the D-0 feed's own mapping, see d0_feed). `cutoff` is kept

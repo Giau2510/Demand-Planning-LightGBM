@@ -246,6 +246,7 @@ stays the primary key of the ordering.
 | `%LOCALAPPDATA%\Programs\DemandForecast\<version>` | program files (side by side) | replaced only for the version being installed; install refuses (exit 5) if any data folder lies inside it |
 | `<data>\<sel2 export_subdir>\.published\YYYYMMDD\du_bao_YYYYMMDD_vN.h2.json.gz` (outside the day folder the purchasing team browses) | 1.4.4 history sidecar of one daily Excel version: gzip JSON {export_run_id, forecast_date, horizons [1] (1.4.5; [2] up to 1.4.4: such a sidecar is stale and rebuilt at the same path), sha256_of_xlsx, rows [[sku, fc, target_date, forecast_used, forecast_source, fallback_reason]], flags} = the horizon-1 rows exactly as written in the file (`ml/sel2/published.py`; a version renamed `_bo` keeps the sidecar name of `vN`) | written atomically right after the version file (a failure = flag `SIDECAR_WRITE_FAILED`, never a failed export; the `_TAM` file has none); derived data: NOT in the database backups, rebuilt from the recorded xlsx (sha256 = `export_runs.sha256`) when missing / stale, or by `python -m app.cli sel2-published-backfill --start D --end D --yes`; never deleted by the app |
 | `<models>\sel2\<scope hash>\giai_thich\<D>_<run id>.json.gz` (+ `<D>_<run id>.status.json`) | 1.4.6 explanation sidecar of one published SEL2 run (sheet `GIAI_THICH` of the daily Excel, `ml/sel2/giai_thich.py`): gzip JSON per series of the run's scope - model used, FALLBACK code, the 6 candidates' stored values of D (horizon 1) with their DUNG / scored cells of the selection window, history of the 28 days, V36 probability, top-3 TreeSHAP factors; the status file records a skipped / failed / timed-out build | written by `pipeline.run_day` after the publication, in a child process (free-commit gate, 20-minute timeout), atomically; a failure never fails the run or its export (file flag `GIAI_THICH_SKIPPED`); derived data: NOT in the backups (`backup.py` skips `models/sel2/*/giai_thich/`), kept 7 days only (owner 07/11: forecast days before D - 7 deleted by `pipeline.run_day`, `GIAI_THICH_RETENTION_DAYS`; the daily Excel keeps its sheet) |
+| `<data>\le-tet\history.sqlite` (+ `-wal`, `-shm`) | 1.4.17 (not released): holiday-effect history cache, a SEPARATE SQLite file (never `app.db`): tables `daily` (order day x FC x SKU: `qty`, `n_orders`), `loads`, `meta`, `stage_daily` (`app/holiday/history.py`); it also holds days before `data_policy.window_start_date` (owner 19/12/2026, only for learning holiday factors) | created and filled by the job `HOLIDAY_LEARN`; derived data the job rebuilds from the source: NOT in the database backups, NOT in the DB comparisons of the install chain; listed in `docs/quy-tac/keep_list.txt` so the cleaner never deletes it; `DF_HOLIDAY_DIR` moves it, for trials only |
 
 ## 8. BigQuery dependencies (to verify against the real table)
 
@@ -413,3 +414,32 @@ report_subdir) and `feature_table` (per-feature rules); new `model` keys `featur
   purchase (ignored by the flags). `data-check` adds `spike_tables_scope`, `demand_excess_one_run`,
   `demand_excess_within_demand` (WARN), `so_lines_cache_matches_demand` (WARN: per day x SKU x FC of the cache window
   the summed lines differ from `demand_daily`; examples show keys and quantities only).
+
+## 15. Holiday effect (1.4.17, migration 0014, additive; not released)
+
+* Schema 14. Code: `backend/app/holiday/` ([KIEN-TRUC.md](KIEN-TRUC.md), "Hiệu ứng ngày lễ"). Nothing in the forecast, in
+  `forecast_used`, in the data window or in the daily Excel reads these tables: the numbers are those of 1.4.16. New
+  tables only, no foreign key to an existing table, no existing row or table is changed. Dates are Vietnam calendar days
+  (`YYYY-MM-DD`), timestamps are UTC ISO-8601.
+* `holiday_calendar` (`id` AUTOINCREMENT, `year`, `holiday_type` free text <= 60 characters, `date_from`, `date_to` inclusive,
+  `note` default '', `created_at`, `updated_at`): `UNIQUE (holiday_type, date_from, date_to)`, `CHECK (date_to >= date_from)`.
+  Two periods of the same type may not share a day: enforced by the service (`HOLIDAY_OVERLAP`), not by a constraint.
+* `holiday_calendar_history` (`id` AUTOINCREMENT, `calendar_id` kept after a DELETE, `action` CREATE / UPDATE / DELETE,
+  `old_json`, `new_json`, `actor`, `at`): one row per change, written in the same transaction as the change.
+* `holiday_learn_runs` (`run_id` PK, `started_at`, `finished_at` NULL while running, `status`, `scope_key` default
+  'BIGQUERY', `params_json`, `summary_json`, `calendar_json` = the calendar rows the run used).
+* `holiday_factors` (WITHOUT ROWID; PK `run_id, scope_key, holiday_type, level, fc_id, abc, rel_day`; `factor`,
+  `base_units`, `n_series`, `confidence`, `in_window`): the applied factor per holiday type x level (ALL / FC / ABC /
+  FC_ABC) x day relative to the holiday; `fc_id` / `abc` are '' for a level without them.
+* `holiday_sku_multipliers` (WITHOUT ROWID; PK `run_id, scope_key, holiday_type, fc_id, sku_id, phase`; `phase` CHECK in
+  PRE / DURING / POST; `multiplier`, `base_units`, `own_level` 1 = the SKU x FC's own history / 0 = shrunk to its group,
+  `abc`).
+* `scope_key` = the data source the factors were learned from ('BIGQUERY' by default; sources are never mixed, the
+  same rule as for `demand_daily`).
+* Seed (inside the migration, `INSERT OR IGNORE`): six calendar rows given by the owner on 19/12/2026 (Tết Dương lịch
+  01/01 and Tết Âm lịch of 2025: 27/01-01/02, 2026: 14/02-19/02, 2027: 04/02-09/02; 2027 are the periods to forecast), each
+  with one `holiday_calendar_history` CREATE by 'system'. Re-running the migration adds nothing.
+* Rollback: the application refuses a database newer than it knows, so after schema 14 version 1.4.16 does NOT open the
+  database. Going back to 1.4.16 means restoring the backup taken before the upgrade (as for 0004-0013). On a COPY only,
+  the reverse statements are written at the top of `0014_holiday_effect.sql`: `DROP TABLE` of the five tables, then
+  `DELETE FROM schema_migrations WHERE version = 14`.

@@ -228,7 +228,7 @@ def daily_values(run_id: str | None = None, forecast_date: str | None = None, ho
         if v is not None:      # 1.4.4: a SEL2 run shows the rows of the daily Excel (1.4.6: export._rows20, 1..20)
             total, rows = sel2_view.page(v, v.filter(q=q, group=group), horizon, page * PAGE, PAGE, df, dt)
             return {"run": run, "rows": [_sel2_value_row(r) for r in rows], "total": total, "page": page,
-                    "page_size": PAGE, "horizons": list(range(1, sel2_view.H_ALL + 1)), "sel2": True,
+                    "page_size": PAGE, "horizons": list(range(1, v.h_all + 1)), "sel2": True,
                     "estimate_from": sel2_view.HORIZON + 1}
         where, params = _filters(run["id"], horizon, group, q, df, dt)
         total = c.execute(f"SELECT COUNT(*) FROM forecast_refresh_values WHERE {where}", params).fetchone()[0]
@@ -259,15 +259,15 @@ def _sel2_run(c, run_id: str | None) -> tuple[dict | None, sel2_view.View | None
     if v is None:
         return None, None
     r = v.run
-    hs = list(range(1, sel2_view.H_ALL + 1))
+    hs = list(range(1, v.h_all + 1))            # 1.4.17: 20, or 31 by sel2_pipeline.horizon_days (View.h_all)
     # the blocks of the 1.3.x run on the page, SEL2-true: the horizons the page offers vs the configured ones (1.4.6: the
     # 20 days of the daily Excel, 8..20 = weekly estimate; nothing to extend), the data used as recorded with the run,
     # the product-name source
-    cov = {"run_horizons": hs, "max_horizon": sel2_view.H_ALL,
+    cov = {"run_horizons": hs, "max_horizon": v.h_all,
            "configured": sorted(set(ss.get("horizons", c).enabled)), "configured_missing_in_run": [], "can_extend_without_retraining": False, "cannot_extend_reason": None}
     return {"id": r["id"], "model_version": r["model_version"], "data_source": scope["data_source"],
             "scope_key": sk, "forecast_origin": r["forecast_date"], "forecast_date": r["forecast_date"],
-            "data_as_of": r["data_as_of"], "created_at": r["created_at"], "max_horizon": sel2_view.H_ALL,
+            "data_as_of": r["data_as_of"], "created_at": r["created_at"], "max_horizon": v.h_all,
             "horizons": hs, "estimate_from": sel2_view.HORIZON + 1, "fcs": v.fcs, "sel2": True, "horizon_coverage": cov,
             "lineage": _sel2_lineage(r, scope["data_source"]),
             "product_names": product_names.status(c) if scope["data_source"] == "BIGQUERY" else None}, v
@@ -306,8 +306,24 @@ def sel2_runs(limit: int = Query(30, ge=1, le=200)):
             (scope["scope_key"], sel2_view.SEL2_PREFIX + "%", limit))]
 
 
+def _check_horizon(horizon: int, limit: int) -> None:
+    """1.4.17: the Query bound is the largest value the setting accepts (31); beyond the configured days (20 unless
+    sel2_pipeline.horizon_days = 31) 422 as before."""
+    if horizon > limit:
+        raise AppError("VALIDATION_ERROR", 422, detail=f"horizon: at most {limit}")
+
+
+def _view_horizon(horizon: int, v) -> int:
+    """1.4.17: the horizon asked within the days of this run's view (v.h_all = its own Excel's days, whatever the setting
+    is now); above them: 422 beyond the configured days, else (31 configured, a run of 20 days) shown as the run's days."""
+    if horizon > v.h_all:
+        _check_horizon(horizon, export.horizon_days())
+        return v.h_all
+    return horizon
+
+
 @router.get("/daily-forecast/sel2-summary")
-def sel2_summary(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel2_view.H_ALL),
+def sel2_summary(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel2_view.H_MAX),
                  sku_id: str | None = None, fc_id: str | None = None, q: str | None = None,
                  date_from: str | None = None, date_to: str | None = None, limit: int = Query(100, ge=1, le=1000),
                  offset: int = Query(0, ge=0)):
@@ -319,7 +335,9 @@ def sel2_summary(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel
     with db.read() as c:
         run, v = _sel2_run(c, run_id)
         if v is None:
+            _check_horizon(horizon, export.horizon_days())
             return {"run": None, "series": [], "daily": [], "n_series": 0, "grand_total": 0}
+        horizon = _view_horizon(horizon, v)
         keys = v.filter(sku=sku_id, fc=fc_id, q=q)
         act = _sel2_actual(c, run)
     idx = [i for i in range(horizon) if (not df or v.days[i] >= df) and (not dt or v.days[i] <= dt)]
@@ -347,7 +365,7 @@ def sel2_summary(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel
 
 
 @router.get("/daily-forecast/sel2-values")
-def sel2_values(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel2_view.H_ALL),
+def sel2_values(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel2_view.H_MAX),
                 sku_id: str | None = None, fc_id: str | None = None, q: str | None = None,
                 date_from: str | None = None, date_to: str | None = None, limit: int = Query(100, ge=1, le=1000),
                 offset: int = Query(0, ge=0)):
@@ -359,7 +377,9 @@ def sel2_values(run_id: str | None = None, horizon: int = Query(7, ge=1, le=sel2
     with db.read() as c:
         run, v = _sel2_run(c, run_id)
         if v is None:
+            _check_horizon(horizon, export.horizon_days())
             return {"run": None, "rows": [], "total": 0}
+        horizon = _view_horizon(horizon, v)
         keys = sorted(v.filter(sku=sku_id, fc=fc_id, q=q))
         total, rows = sel2_view.page(v, keys, None, offset, limit, df, dt, horizon)
         act = _sel2_actual(c, run)

@@ -4,6 +4,10 @@ import { Pill, fmtDate, fmtNum, fmtTime } from "./ui";
 /** Cells and notices shared by the forecast pages (1.4.14: moved out of Results.tsx, which re-exports them, so the daily
  *  forecast page and the legacy Results page render exactly the same thing). */
 
+/** 1.4.17: the weekly-estimate note of the forecast pages - the 20-day text (as before) or, when the run has more days
+ *  (sel2_pipeline.horizon_days = 31), the generic 8-31 text. maxH = the run's max_horizon / its largest horizon. */
+export const estimateNoteKey = (maxH?: number | null) => (maxH && maxH > 20 ? "fc.estimate_note31" : "fc.estimate_note");
+
 export function ActualCell({ value, actual }: { value: number | null | undefined; actual: any }) {
   const { t } = useI18n();
   if (value === null || value === undefined) return <span className="muted small" title={actual ? t(`actual.status.${actual.status}`) : ""}>—</span>;

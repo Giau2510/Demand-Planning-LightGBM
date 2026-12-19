@@ -88,6 +88,11 @@ scripts/ops/excel20.py that rewrote the latest copy of 1.4.3 from 06/11):
   A warehouse with more than MAX_SKU_FC SKU x FC (50,000 x 20 rows stays below Excel's 1,048,576) or sheet names that
   clash: no file is written (no version, no record): error log with the flag TOO_MANY_SKU_FC / SHEET_NAME_CLASH and
   SEL2_EXPORT_WRITE_FAILED (detail = the flag).
+  1.4.17 (Cach A): sel2_pipeline.horizon_days = 31 (20 or 31, default 20 = everything above) writes horizon 1..31: h 21..31
+  use the SAME weekly rule as 8..20 (template = the row with horizon ((h - 1) % 7) + 1; _rows20), layout LAYOUT_31, TOM_TAT
+  key horizon_8_31 (NOTE_8_31) plus horizon_days / horizon_days_configured; horizon 1..20 are unchanged cell by cell. A
+  warehouse whose SKU x FC x 31 would pass the sheet limit (xlsx_stream.MAX_DATA_ROWS) writes the WHOLE file with 20 days
+  and the file flag HORIZON_31_TO_20_ROW_LIMIT (effective_horizon); from WARN_SKU_FC_31 per warehouse a warning is logged.
 
 Stale mode: without a SEL2 run published for D the file is marked is_stale = 1 and its numbers come only from R3'
 (runs of D-3 .. D-1, horizon recomputed from D). The latest SEL2 run of an earlier day (whatever its age) stays the
@@ -116,6 +121,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import Counter
 from datetime import date, datetime, timedelta
 from itertools import islice
 from pathlib import Path, PureWindowsPath
@@ -126,7 +132,7 @@ from ...messages import AppError
 from ...timeutil import VN_TZ, now_utc, iso, parse_iso
 from . import avg_demand, published
 from .source_config import DEFAULT_SOURCE
-from .xlsx_stream import Sheet, write_xlsx
+from .xlsx_stream import MAX_DATA_ROWS, Sheet, write_xlsx
 
 log = logging.getLogger("df.sel2.export")
 HORIZON = 7
@@ -165,6 +171,15 @@ NOTE_8_20 = ("UOC_TINH_THEO_TUAN: lightgbm_forecast = raw_value cung thu trong t
 MAX_SKU_FC = 50_000                       # per warehouse: 50,000 x 20 rows stays below Excel's 1,048,576
 WARN_SKU_FC = 45_000                      # per warehouse: warning in the log from here on (05/11: BD 31,955 / HN 26,636)
 FLAG_TOO_MANY_SKU_FC, FLAG_SHEET_CLASH = "TOO_MANY_SKU_FC", "SHEET_NAME_CLASH"
+# 1.4.17 (Cach A): sel2_pipeline.horizon_days = 31 (H_ALL stays the default 20; every module that imported it keeps 20)
+H_MAX = 31                                # the other value the setting accepts (days 21..31 = the weekly rule of 8..20)
+ROW_LIMIT = MAX_DATA_ROWS                 # data rows of one sheet (patched by the tests)
+WARN_SKU_FC_31 = 32_500                   # per warehouse at 31 days: warning from here (the limit is ROW_LIMIT // 31 = 33,825)
+FLAG_HORIZON_FALLBACK = "HORIZON_31_TO_20_ROW_LIMIT"   # file flag: 31 days configured, the file was written with 20
+LAYOUT_31 = "31 ngay, tach sheet theo kho"
+NOTE_8_31 = ("UOC_TINH_THEO_TUAN (horizon 8-31): lightgbm_forecast = raw_value cung thu trong tuan o horizon 1-7 cua lan "
+             "chay hom nay (horizon 21-31 lap lai mau tuan cua horizon 1-7), lam tron (< 0,2 -> 0, con lai lam tron len) "
+             "(khong phai SEL2)")
 # 1.4.5 (owner decisions 06/11/2026)
 RETIRED_SUFFIX = "_bo"                    # earlier version files of the day: du_bao_YYYYMMDD_vK_bo.xlsx
 FLAG_RENAME_FAILED = "OLD_VERSION_RENAME_FAILED"   # an earlier version file could not be renamed (open in Excel)
@@ -785,12 +800,49 @@ def _plan_or_fail(keys: list, d: date) -> list[tuple[str, list]]:
         raise AppError("SEL2_EXPORT_WRITE_FAILED", 500, detail=str(e)[:300]) from None
 
 
-def _rows20(rows7, d: date):
-    """20 rows per SKU x FC (COLUMNS20) from the rows of _rows (7 consecutive rows per SKU x FC, horizon 1..7):
-    horizon 1..7 unchanged + SEL2; horizon 8..20 from the template of the same weekday + UOC_TINH_THEO_TUAN."""
+def horizon_days(conn=None, cfg=None) -> int:
+    """1.4.17 (Cach A): the days per SKU x FC configured in sel2_pipeline.horizon_days (20 or 31; the module constant
+    H_ALL = 20 while the setting is the default or unreadable: settings_service.tunable)."""
+    if cfg is not None:
+        v = getattr(cfg, "horizon_days", None)
+        return H_ALL if v is None or v == ss.Sel2PipelineSettings.model_fields["horizon_days"].default else int(v)
+    return int(ss.tunable("sel2_pipeline", "horizon_days", H_ALL, conn))
+
+
+def effective_horizon(keys, conn=None, cfg=None, configured: int | None = None) -> dict:
+    """1.4.17: the days the file / pages really have for these SKU x FC (keys of (sku, fc)): the configured value, but 20
+    when 31 would pass the sheet limit of one warehouse (n x 31 > ROW_LIMIT): the WHOLE file then has 20 days, never a
+    mix. {"configured", "effective", "fallback", "max_sku_fc" (largest warehouse), "warn" (31 kept, n >= WARN_SKU_FC_31)}.
+    Nothing is logged here (the callers log once per file)."""
+    conf = int(configured) if configured is not None else horizon_days(conn, cfg)
+    n = max(Counter(k[1] for k in keys).values(), default=0)
+    eff, fallback = conf, False
+    if conf > H_ALL and n * conf > ROW_LIMIT:
+        eff, fallback = H_ALL, True
+    return {"configured": conf, "effective": eff, "fallback": fallback, "max_sku_fc": n,
+            "warn": conf > H_ALL and (fallback or n >= WARN_SKU_FC_31)}
+
+
+def _horizon_for(keys, d: date, cfg=None) -> dict:
+    """effective_horizon + the log line of a 31-day file near / over its sheet limit (warning: the file is still written,
+    over the limit with 20 days); the app has no other notification channel for export warnings."""
+    h = effective_horizon(keys, cfg=cfg)
+    if h["warn"]:
+        log.warning("sel2 export: 31-day layout near the sheet limit" + (" - the file is written with 20 days"
+                                                                          if h["fallback"] else ""),
+                    extra={"ctx": {"forecast_date": d.isoformat(), "flag": FLAG_HORIZON_FALLBACK if h["fallback"] else None,
+                                   "row_limit": ROW_LIMIT, "warn_from": WARN_SKU_FC_31, "max_sku_fc": h["max_sku_fc"],
+                                   "max_sku_fc_for_31": ROW_LIMIT // H_MAX}})
+    return h
+
+
+def _rows20(rows7, d: date, h_all: int = H_ALL):
+    """h_all (20 by default; 1.4.17: 31) rows per SKU x FC (COLUMNS20) from the rows of _rows (7 consecutive rows per
+    SKU x FC, horizon 1..7): horizon 1..7 unchanged + SEL2; horizon 8..h_all from the template of the same weekday +
+    UOC_TINH_THEO_TUAN."""
     i_td, i_h, i_lg, i_raw = _I["target_date"], _I["horizon"], _I["lightgbm_forecast"], _I["raw_value"]
     i_src, i_used, i_reason = _I["forecast_source"], _I["forecast_used"], _I["fallback_reason"]
-    targets = [d + timedelta(days=h - 1) for h in range(H_ALL + 1)]
+    targets = [d + timedelta(days=h - 1) for h in range(h_all + 1)]
     it = iter(rows7)
     for first in it:
         g = [first, *islice(it, HORIZON - 1)]
@@ -798,7 +850,7 @@ def _rows20(rows7, d: date):
             raise RuntimeError("DU_BAO rows: 7 consecutive horizons expected per SKU x FC")
         for r in g:
             yield [*r, CACH_SEL2]
-        for h in range(HORIZON + 1, H_ALL + 1):
+        for h in range(HORIZON + 1, h_all + 1):
             t = g[(h - 1) % HORIZON]
             r = list(t)
             raw = _num(t[i_raw])
@@ -808,16 +860,17 @@ def _rows20(rows7, d: date):
             yield r
 
 
-def _layout_summary(plan: list) -> dict:
-    return {"sheets": {nm: len(ks) * H_ALL for nm, ks in plan}, "sku_fc": {nm: len(ks) for nm, ks in plan}}
+def _layout_summary(plan: list, h_all: int = H_ALL) -> dict:
+    return {"sheets": {nm: len(ks) * h_all for nm, ks in plan}, "sku_fc": {nm: len(ks) for nm, ks in plan}}
 
 
-def _write_book(target: Path, d: date, plan: list, rows_for, summary_rows, config_rows: list, extra=()) -> None:
+def _write_book(target: Path, d: date, plan: list, rows_for, summary_rows, config_rows: list, extra=(),
+                h_all: int = H_ALL) -> None:
     """Sheets DU_BAO_<fc> (plan order), the extra sheets (1.4.6: GIAI_THICH), TOM_TAT, CONFIG; bold header, frozen,
     autofilter on every sheet. rows_for(keys) = the _rows generator of those SKU x FC. Streamed (xlsx_stream: openpyxl's
     writer took about 380 s for 420k rows); the extra sheets and summary_rows are read after every DU_BAO_* sheet is
     written."""
-    sheets = [Sheet(nm, COLUMNS20, _rows20(rows_for(ks), d), len(ks) * H_ALL, freeze_header=True, autofilter=True)
+    sheets = [Sheet(nm, COLUMNS20, _rows20(rows_for(ks), d, h_all), len(ks) * h_all, freeze_header=True, autofilter=True)
               for nm, ks in plan]
     write_xlsx(target, sheets + list(extra) + [
                                  Sheet(SHEET_SUMMARY, SUMMARY_COLUMNS, summary_rows, freeze_header=True, autofilter=True),
@@ -860,7 +913,13 @@ def _summary_rows(s: dict) -> list:
             ["avg_source_modified", a["source_modified"]], ["avg_read_completed_at", a["completed_at"]],
             ["avg_seller_rule", a["rule"]]]
     lay = s["layout"]                                       # 1.4.4 20-day layout (rows as scripts/ops/excel20.py)
-    out += [["layout", LAYOUT_20], ["horizon_8_20", NOTE_8_20]]
+    hz = s.get("horizon")                                   # 1.4.17: only when 31 days are configured (20: as before)
+    if hz is not None and hz["effective"] != H_ALL:
+        out += [["layout", LAYOUT_31], ["horizon_8_31", NOTE_8_31]]
+    else:
+        out += [["layout", LAYOUT_20], ["horizon_8_20", NOTE_8_20]]
+    if hz is not None:
+        out += [["horizon_days", hz["effective"]], ["horizon_days_configured", hz["configured"]]]
     out += [[f"rows:{nm}", n] for nm, n in lay["sheets"].items()]
     out += [[f"sku_fc:{nm}", n] for nm, n in lay["sku_fc"].items()]
     out += [["source", f"Demand Forecast {__version__} (ghi truc tiep)"], ["generated_at", s["created_at_vn"] + " (VN)"]]
@@ -1001,7 +1060,9 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
             no_value[avg[k]["reason"]] = no_value.get(avg[k]["reason"], 0) + 1
     stats = {"rows_by_fallback_reason": {}, "flag_rows": {}}
     plan = _plan_or_fail(keys, d)                           # before any version is reserved
-    n_rows = len(keys) * H_ALL
+    hz = _horizon_for(keys, d, cfg)                         # 1.4.17: 20 (default) or 31 days; 31 -> 20 over the sheet limit
+    h_all = hz["effective"]
+    n_rows = len(keys) * h_all
     gt_info: dict = {"sheet": False}                        # 1.4.6 (C3): sheet GIAI_THICH when a run has a sidecar
     try:
         gt = _GiaiThich(d, plan, run, is_stale, prev_runs, scope_key, names, gt_info)
@@ -1013,6 +1074,8 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
         gt = None
     file_flags = ([STALE_NO_RUN if run is None else "STALE"] if is_stale else []) + \
         ([STALE_NO_RUN_3_DAYS] if no_run_3_days else []) + ([FLAG_AVG_NO_READ] if av["read_id"] is None else []) +         ([FLAG_INFO_FAILED] if info_failed else [])
+    if hz["fallback"]:                                      # 1.4.17: file flag (TOM_TAT file_flags, export_runs.flags)
+        file_flags.append(FLAG_HORIZON_FALLBACK)
     if gt_info.get("skipped"):                              # today's run: the sidecar step was skipped / failed
         file_flags.append(FLAG_GIAI_THICH_SKIPPED)
     ymd, latest_name = file_names(d)
@@ -1038,7 +1101,7 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
                        "previous_runs": [f"{r['forecast_date']}:{r['id']}" for r in prev_runs],
                        "model_version": ref["model_version"] if ref else None,
                        "data_cutoff_date": ref["data_as_of"] if ref else None, "scope_key": scope_key,
-                       "n_rows": n_rows, "n_rows_h1_7": len(keys) * HORIZON, "layout": _layout_summary(plan),
+                       "n_rows": n_rows, "n_rows_h1_7": len(keys) * HORIZON, "layout": _layout_summary(plan, h_all),
                        "sku_fc": {"total": len(keys), "in_forecast_scope": len(run_keys) if ref else 0,
                                   "configured_lightgbm": len(lgbm_keys),
                                   "configured_lightgbm_not_in_file": len(lgbm_keys - set(keys))},
@@ -1048,6 +1111,8 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
                                "source_modified": av["source_modified"], "completed_at": av["completed_at"],
                                "rule": av["rule"], "sku_fc_with_value": sum(1 for k in keys if not avg[k]["reason"]),
                                "no_value_by_reason": no_value}, "giai_thich": gt_info}
+            if hz["configured"] != H_ALL:                   # 1.4.17: the 20-day summary stays exactly as before
+                summary["horizon"] = {k: hz[k] for k in ("configured", "effective", "fallback", "max_sku_fc")}
             kept: dict = {}                         # 1.4.4: rows of published.HISTORY_HORIZONS (history page)
 
             def rows_for(ks):
@@ -1059,7 +1124,8 @@ def write_daily_export(forecast_date, trigger: str = "SCHEDULE", job_id=None, sc
                 # TOM_TAT is written after DU_BAO_*: its counts are complete once the rows generators are consumed
                 with os.fdopen(_excl(tmp), "wb") as f:
                     _write_book(f, d, plan, rows_for, _LazySummary(summary), config_rows,
-                                **({"extra": [gt.sheet()]} if gt else {}))   # call unchanged without the sheet
+                                **({"extra": [gt.sheet()]} if gt else {}),   # call unchanged without the sheet
+                                **({"h_all": h_all} if h_all != H_ALL else {}))
                 os.rename(tmp, vpath)                       # fails (never replaces) when the version file exists
             finally:
                 tmp.unlink(missing_ok=True)
@@ -1210,8 +1276,12 @@ def write_temp_export(forecast_date, groups: dict | None = None, job_id=None, sc
             no_value[avg[k]["reason"]] = no_value.get(avg[k]["reason"], 0) + 1
     stats = {"rows_by_fallback_reason": {}, "flag_rows": {}}
     plan = _plan_or_fail(keys, d)
-    n_rows = len(keys) * H_ALL
+    hz = _horizon_for(keys, d, cfg)                         # 1.4.17 (as write_daily_export)
+    h_all = hz["effective"]
+    n_rows = len(keys) * h_all
     file_flags = [FLAG_AVG_NO_READ] if av["read_id"] is None else []
+    if hz["fallback"]:
+        file_flags.append(FLAG_HORIZON_FALLBACK)
     ymd, _ = file_names(d)
     folder = root / ymd
     target = folder / temp_file_name(d)
@@ -1222,7 +1292,7 @@ def write_temp_export(forecast_date, groups: dict | None = None, job_id=None, sc
                "note": TEMP_NOTE, "is_stale": False, "stale_reason": None, "file_flags": file_flags,
                "refresh_run_id": None, "run_forecast_date": d.isoformat(), "model_version": run["model_version"],
                "data_cutoff_date": run["data_as_of"], "scope_key": scope_key, "n_rows": n_rows,
-               "n_rows_h1_7": len(keys) * HORIZON, "layout": _layout_summary(plan),
+               "n_rows_h1_7": len(keys) * HORIZON, "layout": _layout_summary(plan, h_all),
                "sku_fc": {"total": len(keys), "in_forecast_scope": len(run_keys), "configured_lightgbm": len(lgbm_keys),
                           "configured_lightgbm_not_in_file": len(lgbm_keys - set(keys))},
                "rows_by_fallback_reason": stats["rows_by_fallback_reason"], "flag_rows": stats["flag_rows"],
@@ -1230,6 +1300,8 @@ def write_temp_export(forecast_date, groups: dict | None = None, job_id=None, sc
                "avg": {"source_kind": av["source_kind"], "source_table": av["source_table"],
                        "source_modified": av["source_modified"], "completed_at": av["completed_at"], "rule": av["rule"],
                        "sku_fc_with_value": sum(1 for k in keys if not avg[k]["reason"]), "no_value_by_reason": no_value}}
+    if hz["configured"] != H_ALL:
+        summary["horizon"] = {k: hz[k] for k in ("configured", "effective", "fallback", "max_sku_fc")}
     def rows_for(ks):
         return _rows(d, ks, run, run_keys, vals, avg, conf, names, False, stats)
     config_rows = _config_book_rows(cfg_rows, names)
@@ -1240,7 +1312,8 @@ def write_temp_export(forecast_date, groups: dict | None = None, job_id=None, sc
             tmp = _tmp_name(folder, target.stem)
             try:
                 with os.fdopen(_excl(tmp), "wb") as f:
-                    _write_book(f, d, plan, rows_for, _LazyTempSummary(summary), config_rows)
+                    _write_book(f, d, plan, rows_for, _LazyTempSummary(summary), config_rows,
+                                **({"h_all": h_all} if h_all != H_ALL else {}))
                 os.replace(tmp, target)                     # an earlier temporary file of the day is replaced
             finally:
                 tmp.unlink(missing_ok=True)

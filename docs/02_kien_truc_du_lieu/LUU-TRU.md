@@ -116,6 +116,16 @@ thư mục đích tồn tại; `storage-id.json` có `storage_id`, `migrated_fro
 database tồn tại và qua `integrity_check`. Không khớp → từ chối, không ghi gì. Không bao giờ ghi đè `storage.json`
 đang có, không tạo/di chuyển database.
 
+**Bộ nhớ đệm lịch sử cho học hệ số lễ** (1.4.17, chưa phát hành): `<dữ liệu>\le-tet\history.sqlite` (+ `-wal`, `-shm`), do job
+`HOLIDAY_LEARN` tự tạo ở lần chạy đầu (`paths.holiday_dir()`). Là **bộ nhớ đệm có thể tạo lại từ nguồn** (BigQuery): ngày x FC x SKU
+kèm các ngày trước `window_start_date` (năm 2025; chủ dự án duyệt 19/12/2026, chỉ để học hệ số lễ). Tệp này:
+* KHÔNG phải `app.db` và không bao giờ nằm trong database; không nằm trong bản sao lưu (`backup.py` chỉ chép `db\app.db` và
+  `models\`) và không nằm trong phép so DB của chuỗi cài;
+* đã được ghi vào `docs\quy-tac\keep_list.txt` (bộ dọn không xóa; ghi ở `data\runtime\le-tet`): mất tệp thì lần học sau đọc lại
+  từ nguồn (một truy vấn BigQuery, khoảng 3,7 GB quét), nên không mất kết quả đã học (kết quả nằm ở `app.db`, bảng `holiday_*`);
+* đòi ổ chứa tệp còn trống tối thiểu 37 GB trước khi đọc, và dừng + hoàn tác nếu một lần nạp làm tệp lớn thêm quá 2 GB;
+* biến `DF_HOLIDAY_DIR` đổi thư mục này **chỉ để chạy thử / test**; bản cài thật không đặt biến này.
+
 ## Lưu ý khi dữ liệu nằm trong thư mục project (ổ D)
 
 `data\`, `logs\`, `backups\` đã nằm trong `.gitignore`. Đừng xóa/dọn thư mục project (vd. `git clean -x`) khi chưa

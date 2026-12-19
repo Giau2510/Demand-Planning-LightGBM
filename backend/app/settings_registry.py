@@ -390,6 +390,19 @@ ENTRIES: tuple[Entry, ...] = (
        "but its numbers come from older data (the latest weeks of sales unseen) and may be further off. No model in "
        "that range = the run fails with SEL2_NO_MODEL and the Excel follows the failed-run rule (numbers of the latest "
        "successful run within 3 days, else Avg). " + _NEXT_EN),
+    # 1.4.17 (Cach A): the days of the daily Excel / forecast pages
+    _e("sel2_pipeline", "horizon_days", "PURCHASE", "Số ngày dự báo trong file Excel hằng ngày (20 hoặc 31)",
+       "Days per SKU×FC in the daily Excel (20 or 31)",
+       "20 = như trước giờ (ngày 1-7 do mô hình SEL2, ngày 8-20 ước tính theo tuần). 31 = thêm ngày 21-31, cũng ước "
+       "tính theo tuần bằng đúng cách của ngày 8-20 (lặp mẫu của ngày 1-7: ngày 21-31 chỉ lặp nhịp tuần đầu, độ đúng "
+       "chưa được đo); ngày 1-20 giữ nguyên từng ô. File dài hơn khoảng 55 % (gần 1 triệu dòng mỗi sheet kho lớn). "
+       "Một kho có hơn 33.825 SKU×kho thì CẢ file tự quay về 20 ngày (cờ HORIZON_31_TO_20_ROW_LIMIT trong TOM_TAT), "
+       "không bao giờ trộn hai độ dài. Chỉ nhận 20 hoặc 31. " + _NEXT,
+       "20 = as before (days 1-7 by the SEL2 model, days 8-20 the weekly estimate). 31 = days 21-31 added, also the "
+       "weekly estimate by the exact rule of days 8-20 (repeats the pattern of days 1-7: days 21-31 only repeat the "
+       "first week, accuracy not measured); days 1-20 stay cell for cell. The file is about 55 % longer (nearly 1 "
+       "million rows on a large warehouse sheet). A warehouse with more than 33,825 SKU×FC makes the WHOLE file fall "
+       "back to 20 days (flag HORIZON_31_TO_20_ROW_LIMIT in TOM_TAT), never mixing two lengths. Only 20 or 31. " + _NEXT_EN),
     _e("sel2_pipeline", "avg_demand_table", "OWN_PATH", "Bảng Avg Demand", "Avg Demand table",
        "Bảng nguồn; đổi qua ô Bảng nguồn có nút Kiểm tra (quy tắc 19).", "Source table; changed in Source tables with its check (rule 19).",
        reason_code="REG_SOURCE_TABLE_CHECK", own_path=_SRC_TABLES),

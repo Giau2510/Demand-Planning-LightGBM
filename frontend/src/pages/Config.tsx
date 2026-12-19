@@ -6,6 +6,7 @@ import { Card, Confirm, DateInput, ErrorBox, Field, Loading, OkBox, PageHeader, 
 import { Icon } from "../components/icons";
 import DataPolicyGuarded from "../components/DataPolicyGuarded";
 import PresetsCard from "../components/PresetsCard";
+import HolidayCalendarCard from "../components/HolidayCalendarCard";
 
 type Setter = (patch: Record<string, any>) => void;
 
@@ -331,6 +332,8 @@ export default function Config() {
           </>
         )}
       </Section>
+
+      <HolidayCalendarCard />
 
       <PresetsCard />
     </div>

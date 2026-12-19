@@ -7,7 +7,7 @@ import { Icon } from "../components/icons";
 import { HorizonPicker } from "./Dashboard";
 import ExplainPanel from "./ExplainPanel";
 import ForecastInfoLine from "../components/ForecastInfoLine";
-import { ActualCell, ActualNotice, CachTinh, ProductName } from "../components/forecastCells";
+import { ActualCell, ActualNotice, CachTinh, ProductName, estimateNoteKey } from "../components/forecastCells";
 
 const PAGE = 100;
 
@@ -118,7 +118,7 @@ export default function Results() {
             <Icon name="export" />{t("fc.export")} ({lang.toUpperCase()})</a>}
         </div>
         <p className="small muted">{t("fc.horizon_help")}</p>
-        {estFrom && <p className="small" data-testid="estimate-note"><Pill status="WARNING" label={t("fc.cach.UOC_TINH_THEO_TUAN")} /> {t("fc.estimate_note")}</p>}
+        {estFrom && <p className="small" data-testid="estimate-note"><Pill status="WARNING" label={t("fc.cach.UOC_TINH_THEO_TUAN")} /> {t(estimateNoteKey(r?.max_horizon))}</p>}
         {cov && (
           <div className="small">
             {t("hz.in_run")}: <b>{cov.run_horizons.join(", ")} {t("common.days")}</b> · {t("hz.configured")}: <b>{cov.configured.join(", ")} {t("common.days")}</b>

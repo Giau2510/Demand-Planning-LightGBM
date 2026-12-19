@@ -810,6 +810,11 @@ class Sel2PipelineSettings(BaseModel):
     # (pipeline.MODEL_MAX_AGE_DAYS; whole weeks: trainings exist on the retraining weekday only). 7 = the week before
     # (the rule of 1.4.0 - 1.4.15); at most 28 = four weeks (a model trained on data a month old)
     model_max_age_days: int = Field(7, ge=7, le=28, multiple_of=7)
+    # 1.4.17 (Cach A): days per SKU x FC in the daily Excel and the forecast pages. 20 = the layout of 1.4.4 - 1.4.16
+    # (default, nothing changes); 31 = the same file with horizon 21..31 added by the same weekly rule as 8..20
+    # (export.py: _rows20; no model, no migration). A file whose warehouse would pass the sheet limit at 31 days is
+    # written with 20 days (export.effective_horizon)
+    horizon_days: Literal[20, 31] = 20
 
     @field_validator("fallback_model")
     @classmethod

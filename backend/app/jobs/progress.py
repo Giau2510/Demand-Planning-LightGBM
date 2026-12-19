@@ -28,6 +28,8 @@ STAGES = {
     "FORECAST_EXPORT": ["QUEUED", "STARTED", "EXPORTING", "DONE"],
     # 1.4.8 nightly SO-line cache + spike flags (spike_lines.py, child process)
     "SPIKE_LINES": ["QUEUED", "STARTED", "SYNCING", "DONE"],
+    # 1.4.17 holiday-effect learning (holiday/job.py; manual button only)
+    "HOLIDAY_LEARN": ["QUEUED", "STARTED", "SYNCING", "PREPARING_DATA", "TRAINING", "PUBLISHING", "DONE"],
 }
 TERMINAL_STAGES = ("DONE", "FAILED", "SKIPPED", "INTERRUPTED")
 

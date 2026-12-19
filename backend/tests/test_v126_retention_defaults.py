@@ -143,19 +143,20 @@ def test_migration_0006_from_v4_and_from_v5_keeps_every_row_and_deletes_nothing(
                 assert [_snap(k)["status"] for k in (100, 3)] == ["COMPLETE", "COMPLETE"]
             before = _fp_all()
             res = db.migrate(target)
-            assert (res["from"], res["to"]) == (start, 13)                       # 1.2.9: + 0007-0009; 1.2.13: + 0010; 1.3.1: + 0011; 1.4.0: + 0012; 1.4.8: + 0013
+            assert (res["from"], res["to"]) == (start, 14)                       # 1.2.9: + 0007-0009; 1.2.13: + 0010; 1.3.1: + 0011; 1.4.0: + 0012; 1.4.8: + 0013; + 0014
             assert res["applied"] == ["0005_eod_backup_actual_close.sql", "0006_eod_snapshot_retention.sql",
                                       "0007_open_hours.sql", "0008_customer_aggregates.sql",
                                       "0009_actual_finalization.sql", "0010_history_sync.sql",
                                       "0011_lgbm_chot.sql", "0012_sel2_pipeline.sql",
-                                      "0013_spike_lines.sql"][start - 4:]
+                                      "0013_spike_lines.sql", "0014_holiday_effect.sql"][start - 4:]
             assert _rows("SELECT COUNT(*) AS n FROM demand_daily WHERE open_hours IS NOT NULL OR "
                          "open_hours_status IS NOT NULL")[0]["n"] == 0                     # nothing invented
             assert db.migrate(target)["applied"] == []                          # running it again changes nothing
             after = _fp_all()
             assert {t: v for t, v in after.items() if t in before and t != "schema_migrations"} == \
                    {t: v for t, v in before.items() if t != "schema_migrations"}
-            assert all(after[t][0] == 0 for t in set(after) - set(before))       # new tables start empty
+            seeded = {"holiday_calendar": 6, "holiday_calendar_history": 6}     # 0014: the six periods + their CREATE
+            assert all(after[t][0] == seeded.get(t, 0) for t in set(after) - set(before))   # other new tables empty
             trig = _triggers()
             assert not {"trg_fes_no_delete", "trg_fes_values_no_delete"} & trig
             assert {"trg_fes_delete_retention_only", "trg_fes_values_delete_retention_only", "trg_fesr_insert_checked",
@@ -195,7 +196,8 @@ def test_a_failed_0006_leaves_schema_5_with_the_0005_protection(tmp_path, monkey
         assert db.migrate(target)["applied"] == ["0006_eod_snapshot_retention.sql", "0007_open_hours.sql",
                                                  "0008_customer_aggregates.sql", "0009_actual_finalization.sql",
                                                  "0010_history_sync.sql", "0011_lgbm_chot.sql",
-                                                 "0012_sel2_pipeline.sql", "0013_spike_lines.sql"]
+                                                 "0012_sel2_pipeline.sql", "0013_spike_lines.sql",
+                                                 "0014_holiday_effect.sql"]
         assert _rows("SELECT COUNT(*) AS n FROM forecast_eod_snapshot_values")[0]["n"] == 21
 
 
@@ -514,7 +516,7 @@ def test_upgrading_a_v4_database_with_a_saved_125_schedule_keeps_the_new_flows_o
     with monkeypatch.context() as m:
         m.setattr(paths, "db_path", lambda: target)
         _store_125_schedule()
-        assert db.migrate(target)["to"] == 13                # 1.2.9: up to 0009 (seventh batch); 1.2.13: 0010; 1.3.1: 0011; 1.4.0: 0012; 1.4.8: 0013
+        assert db.migrate(target)["to"] == 14                # 1.2.9: up to 0009 (seventh batch); 1.2.13: 0010; 1.3.1: 0011; 1.4.0: 0012; 1.4.8: 0013; 0014
         s = ss.get("schedule")
         raw = json.loads(_rows("SELECT value_json FROM app_settings WHERE section='schedule'")[0]["value_json"])
     assert raw == STORED_125                                 # the migrations write no setting

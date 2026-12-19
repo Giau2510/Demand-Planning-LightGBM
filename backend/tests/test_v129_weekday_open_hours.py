@@ -583,7 +583,8 @@ def test_migration_0007_is_additive_and_reversible_on_a_copy(tmp_path):
                               "0010_history_sync.sql",                                # 0010: 1.2.13 history sync
                               "0011_lgbm_chot.sql",                                   # 0011: 1.3.1, additive
                               "0012_sel2_pipeline.sql",                               # 0012: 1.4.0, additive
-                              "0013_spike_lines.sql"] and res["to"] == 13             # 0013: 1.4.8, additive
+                              "0013_spike_lines.sql",                                 # 0013: 1.4.8, additive
+                              "0014_holiday_effect.sql"] and res["to"] == 14          # 0014: holiday calendar, additive
     c = sqlite3.connect(src)
     cols7 = [r[1] for r in c.execute("PRAGMA table_info(demand_daily)")]
     assert cols7 == cols6 + ["open_hours", "open_hours_status", "customer_count", "repeat_customer_count",

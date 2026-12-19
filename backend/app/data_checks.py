@@ -256,6 +256,26 @@ def _spike_checks(c) -> list[dict]:
     return out
 
 
+def _holiday_checks(c) -> list[dict]:
+    """Migration 0014 (holiday/calendar.py): every calendar row has its CREATE in holiday_calendar_history (written in
+    the same transaction), a last day on or after its first day and a non-empty type. Skipped before migration 0014."""
+    if not _q(c, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='holiday_calendar'"):
+        return []
+    return [
+        _check("holiday_calendar_has_create", "every holiday_calendar row has at least one CREATE row in "
+               "holiday_calendar_history",
+               _q(c, "SELECT h.id, h.year, h.holiday_type, h.date_from, h.date_to FROM holiday_calendar h WHERE NOT EXISTS "
+                     "(SELECT 1 FROM holiday_calendar_history x WHERE x.calendar_id = h.id AND x.action = 'CREATE') "
+                     "ORDER BY h.id LIMIT 50")),
+        _check("holiday_calendar_range", "holiday_calendar date_to >= date_from",
+               _q(c, "SELECT id, year, holiday_type, date_from, date_to FROM holiday_calendar WHERE date_to < date_from "
+                     "OR date_to IS NULL OR date_from IS NULL ORDER BY id LIMIT 50")),
+        _check("holiday_calendar_type", "holiday_calendar holiday_type is not empty",
+               _q(c, "SELECT id, year, holiday_type, date_from, date_to FROM holiday_calendar WHERE holiday_type IS NULL "
+                     "OR TRIM(holiday_type) = '' ORDER BY id LIMIT 50")),
+    ]
+
+
 def _history_sync_checks(c) -> list[dict]:
     """1.2.13 (migration 0010, data/history_sync.py): every ACTIVE held line sits inside a stored row that holds at least
     its units; the protection triggers exist; finalized days whose stored total differs from the frozen actual (changed
@@ -611,6 +631,7 @@ def _run(c, db_path: Path, models_dir: Path | None) -> dict:
     # 1.4.0: the daily Excel paths are relative to the data folder (= the parent of the models folder)
     out.extend(_sel2_checks(c, Path(models_dir).parent if models_dir is not None else None))
     out.extend(_spike_checks(c))          # 1.4.8
+    out.extend(_holiday_checks(c))        # migration 0014
     model_bad = []
     if models_dir is not None:
         for rid, mv, mp, sha in _q(c, "SELECT id, model_version, model_path, model_sha256 FROM training_runs "
@@ -647,6 +668,9 @@ def _run(c, db_path: Path, models_dir: Path | None) -> dict:
                  if has_eod else ()) + (("forecast_eod_snapshot_retention",) if has_ret else ())
               + (("actual_finals", "actual_final_values") if has_final else ())
               + (("demand_held_lines", "demand_change_log", "demand_sync_runs")
-                 if _q(c, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='demand_held_lines'") else ())}
+                 if _q(c, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='demand_held_lines'") else ())
+              + (("holiday_calendar", "holiday_calendar_history", "holiday_learn_runs", "holiday_factors",
+                  "holiday_sku_multipliers")
+                 if _q(c, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='holiday_calendar'") else ())}
     return {"db": str(db_path), "schema_version": ver, "checked_at": now.isoformat(timespec="seconds"),
             "status": status, "row_counts": counts, "checks": out}

@@ -42,6 +42,7 @@ from ..timeutil import VN_TZ, parse_iso
 SEL2_PREFIX = "SEL2:"
 HORIZON = export.HORIZON                 # horizon 1..7: the SEL2 rows of the Excel
 H_ALL = export.H_ALL                     # 1.4.6: the pages show horizon 1..20 (8..20 = weekly estimate, cach_tinh)
+H_MAX = export.H_MAX                     # 1.4.17: sel2_pipeline.horizon_days = 31 shows horizon 1..31 (View.h_all = the days shown)
 VIEW_TTL_SECONDS = 600
 COLS = export.COLUMNS20
 AVG_FLAG = "AVG_READ_NOT_PINNED"
@@ -66,8 +67,7 @@ class View:
         cfg = ss.get("sel2_pipeline", c)
         self.run = run
         self.d = d = date.fromisoformat(str(run["forecast_date"])[:10])
-        self.days = [(d + timedelta(days=i)).isoformat() for i in range(H_ALL)]   # target dates of horizon 1..20
-        days = self.days[:HORIZON]                          # the numbers of the runs: horizon 1..7
+        days = [(d + timedelta(days=i)).isoformat() for i in range(HORIZON)]   # the numbers of the runs: horizon 1..7
         # as export.write_daily_export with the run as today's run (not stale, reference run = the run)
         self.run_keys, self.vals = export._run_values(c, run, days)
         prev_runs = export._previous_runs(c, run["scope_key"], d)
@@ -90,13 +90,19 @@ class View:
                 self.avg[k] = {"value": None, "reason": avg_demand.REASON_NO_ROW, "n_sellers": 0}
         self.keys = sorted(keys, key=lambda k: (k[1], k[0]))   # page order: fc_code, sku_code (then horizon)
         self.fcs = sorted({k[1] for k in self.keys})
+        # 1.4.17: the days of the pages = the days of the run's own Excel (export_horizon: a run published at 20 days stays
+        # 20 after the switch to 31 and the other way round); a run without an Excel (live / unpublished): the setting,
+        # 20 when this view's largest warehouse would pass the sheet limit
+        exp_h = export_horizon(c, run["id"])
+        self.h_all = exp_h if exp_h is not None else export.effective_horizon(self.keys, cfg=cfg)["effective"]
+        self.days = [(d + timedelta(days=i)).isoformat() for i in range(self.h_all)]   # target dates of horizon 1..h_all
         self.used: dict[tuple, tuple] = {}
         self.model: dict[tuple, str | None] = {}
         self.source: dict[tuple, str | None] = {}
         rows = self.rows20(self.keys)
         i_used, i_m, i_s = _I["forecast_used"], _I["model_used"], _I["forecast_source"]
         for k in self.keys:
-            g = [next(rows) for _ in range(H_ALL)]
+            g = [next(rows) for _ in range(self.h_all)]
             self.used[k] = tuple(r[i_used] for r in g)
             self.model[k] = next((r[i_m] for r in g[:HORIZON] if r[i_m]), None)
             self.source[k] = g[0][i_s]
@@ -109,8 +115,9 @@ class View:
                             stats, self.prev, True)
 
     def rows20(self, keys):
-        """export._rows20 of these SKU x FC (20 rows each, horizon 1..20, COLUMNS20 order): the rows of the Excel."""
-        return export._rows20(self.rows(keys), self.d)
+        """export._rows20 of these SKU x FC (h_all rows each: 20, or 31 by the setting; COLUMNS20 order): the rows of the
+        Excel."""
+        return export._rows20(self.rows(keys), self.d, self.h_all)
 
     def filter(self, sku: str | None = None, fc: str | None = None, q: str | None = None,
                group: str | None = None) -> list[tuple]:
@@ -154,13 +161,23 @@ def _signature(c, run_id: str) -> tuple:
     reads = c.execute("SELECT COUNT(*), MAX(rowid) FROM avg_demand_reads WHERE business_date=?",
                       (str(d["forecast_date"])[:10] if d else None,)).fetchone()
     return (run_id, rd["id"] if rd else None, cfg.avg_seller_rule, tuple(conf), hist, exp["id"] if exp else None,
-            tuple(reads))
+            tuple(reads), export.horizon_days(cfg=cfg))     # 1.4.17: a change of horizon_days builds a new view
 
 
 def export_of(c, run_id: str) -> dict | None:
     """Newest daily Excel written from this run (created_at, rowid), None without one."""
     return db.one(c, "SELECT id, created_at FROM export_runs WHERE refresh_run_id=? "
                      "ORDER BY created_at DESC, rowid DESC LIMIT 1", (run_id,))
+
+
+def export_horizon(c, run_id: str) -> int | None:
+    """1.4.17: the days per SKU x FC of the newest daily Excel written from this run (export_runs.summary_json.horizon.
+    effective; no such key = a 20-day file: 1.4.16 or horizon_days 20); None without an Excel of the run."""
+    r = db.one(c, "SELECT json_extract(summary_json, '$.horizon.effective') AS h FROM export_runs WHERE refresh_run_id=? "
+                  "ORDER BY created_at DESC, rowid DESC LIMIT 1", (run_id,))
+    if r is None:
+        return None
+    return int(r["h"]) if r["h"] in (export.H_ALL, export.H_MAX) else export.H_ALL
 
 
 def export_avg(c, run: dict, cfg=None) -> dict:
@@ -257,7 +274,7 @@ def page(v: View, keys: list[tuple], horizon: int | None, offset: int, limit: in
          date_from: str | None = None, date_to: str | None = None, h_max: int | None = None) -> tuple[int, list[dict]]:
     """(total rows, rows of one page) of these SKU x FC: horizon = one horizon, h_max = horizons 1..h_max, date_from /
     date_to = target date range; order = the order of `keys` (given by the caller), then horizon."""
-    hs = [h for h in range(1, H_ALL + 1) if (horizon is None or h == horizon) and (h_max is None or h <= h_max)
+    hs = [h for h in range(1, v.h_all + 1) if (horizon is None or h == horizon) and (h_max is None or h <= h_max)
           and (not date_from or v.days[h - 1] >= date_from) and (not date_to or v.days[h - 1] <= date_to)]
     per = len(hs)
     total = per * len(keys)
