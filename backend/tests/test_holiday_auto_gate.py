@@ -206,6 +206,104 @@ def test_gate_with_a_missing_kiem_chung_row_is_held_and_cannot_be_approved(tmp_p
     assert _status("HLR-NEW") == "HELD"
 
 
+def _during_build(monkeypatch, action):
+    """Runs `action` (another connection: the owner's click) once the gate items are computed and before run_gate
+    writes the status: the window only the final transaction can see (an earlier click is also seen by cho_duyet)."""
+    real = auto.gate
+
+    def gate(*a, **kw):
+        res = real(*a, **kw)
+        action()
+        return res
+
+    monkeypatch.setattr(auto, "gate", gate)
+
+
+def _undo():
+    conn = db.connect()
+    try:
+        store.undo_latest(conn, _scope(), "owner")
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("case", ["undo_in_use", "approve_older_held", "done_then_undone", "nothing"])
+def test_run_in_use_changed_during_the_gate_is_held_for_a_recheck(tmp_path, learned, monkeypatch, case):
+    """A2 round 3 (data-reviewer): the owner undoes the run in use / approves an older HELD run / a run becomes DONE and
+    is undone while the gate builds its workbook: the gate passed against the run in use AT ITS START, so the new run is
+    HELD lan_dang_dung_doi (recheck, never approvable, alert) instead of DONE. Nothing changed meanwhile: DONE as usual."""
+    _calendar_pe()
+    off = {"path": str(_official(tmp_path)), "forecast_date": PE_TODAY}
+    _store(learned, "HLR-OLD", "DONE")
+    if case == "approve_older_held":
+        _store(learned, "HLR-H", "CHECKING")
+        conn = db.connect()
+        try:
+            store.set_status(conn, "HLR-H", "HELD", gate={"ok": False, "failed": ["tong_ngay_le"], "items": [],
+                                                           "prev_run_id": "HLR-OLD"})
+        finally:
+            conn.close()
+    _store(learned, "HLR-NEW", "CHECKING")
+    expected_in_use = {"undo_in_use": None, "approve_older_held": "HLR-H", "done_then_undone": "HLR-OLD",
+                       "nothing": "HLR-NEW"}[case]
+    if case == "undo_in_use":
+        _during_build(monkeypatch, _undo)
+    elif case == "approve_older_held":
+        _during_build(monkeypatch, lambda: auto.approve("HLR-H", actor="owner"))
+    elif case == "done_then_undone":                    # the run in use is the same again, but an undo happened
+        def done_then_undone():
+            _store(learned, "HLR-MID", "DONE")
+            _undo()
+        _during_build(monkeypatch, done_then_undone)
+    g = auto.run_gate("HLR-NEW", _scope(), official=off, work_dir=tmp_path / "gate")
+    assert _active() == expected_in_use
+    if case == "nothing":
+        assert g["status"] == "DONE" and g["ok"] is True and g["auto_applied"] is True and _alerts() == 0
+        assert auto.STALE_ITEM not in [x["name"] for x in g["items"]]
+        return
+    assert g["status"] == "HELD" and g["failed"] == [auto.STALE_ITEM] and g["recheck"] is True
+    assert g["awaiting_approval"] is False and g["auto_applied"] is False and g["prev_run_id"] == "HLR-OLD"
+    assert g["in_use_now"] == expected_in_use and _item(g, auto.STALE_ITEM)["ok"] is False
+    assert _status("HLR-NEW") == "HELD" and _alerts() == 1
+    with db.read() as c:
+        s = store.run_summary(c, "HLR-NEW")
+        info = auto.status_info(c, PE_TODAY, _scope())
+        assert auto.reference_run(c, _scope())["run_id"] != "HLR-NEW"      # recheck: learned again later
+    assert s["gate"]["failed"] == [auto.STALE_ITEM] and s["gate"]["status"] == "HELD" and s["gate"]["recheck"] is True
+    assert info["held_warning"] is True and info["awaiting_approval"] is False
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-NEW")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and auto.STALE_ITEM in e.value.detail
+    assert _status("HLR-NEW") == "HELD" and _active() == expected_in_use
+
+
+def test_undo_while_the_workbook_is_built_holds_for_a_recheck_not_a_stuck_approval(tmp_path, learned, monkeypatch):
+    """A2 round 3: an undo while the workbook is built is also seen by cho_duyet (the run is HELD by its items); the final
+    transaction marks it lan_dang_dung_doi + recheck, so it is learned again later instead of staying the reference
+    with an approval that HOLIDAY_APPROVE_STALE would refuse."""
+    _calendar_pe()
+    off = {"path": str(_official(tmp_path)), "forecast_date": PE_TODAY}
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", "CHECKING")
+    real = auto.pe.build_parallel_workbook
+
+    def build(*a, **kw):
+        res = real(*a, **kw)
+        _undo()
+        return res
+
+    monkeypatch.setattr(auto.pe, "build_parallel_workbook", build)
+    g = auto.run_gate("HLR-NEW", _scope(), official=off, work_dir=tmp_path / "gate")
+    assert g["status"] == "HELD" and set(g["failed"]) == {"cho_duyet", auto.STALE_ITEM}
+    assert g["recheck"] is True and g["awaiting_approval"] is False and _active() is None and _alerts() == 1
+    with db.read() as c:
+        assert auto.reference_run(c, _scope())["run_id"] == "HLR-OLD"            # HLR-NEW is not a reference
+        assert auto.status_info(c, PE_TODAY, _scope())["awaiting_approval"] is False
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-NEW")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED"
+
+
 @pytest.mark.parametrize("failed, items, stored, expected", [
     (["cho_duyet_tran"], [], True, False),                     # a record of the item removed by A2: not approvable now
     (["tong_ngay_le"], [], False, True),                       # a threshold hold: approvable whatever was stored

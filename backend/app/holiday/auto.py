@@ -62,6 +62,10 @@ B-2 K1-K5 of 21/12/2026):
                         approved by the owner, and only while the run in use is still the one the gate compared with
                         (gate.prev_run_id, else HOLIDAY_APPROVE_STALE). Switched-off types (disabled_types) are never
                         compared nor held; in mode fixed no own ceiling is applied (every type carries the stored one);
+  lan_dang_dung_doi     A2 round 3 (data-reviewer): checked in the very transaction that would write DONE: the run in use
+                        is still gate.prev_run_id and no run of the scope became UNDONE since the gate started (an undo
+                        or an approval by the owner while the workbook was built); else HELD with recheck (learned
+                        again later), never approvable;
   cho_duyet             B-4: the first automatic learning AFTER THE OWNER UNDID a run (the newest DONE / UNDONE run other
                         than this one is UNDONE) is never applied by itself: HELD until the owner approves it
                         (POST /api/holiday-effect/approve).
@@ -772,6 +776,14 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
     return out
 
 
+STALE_ITEM = "lan_dang_dung_doi"     # A2 round 3: the run in use changed during the gate (hard item, recheck)
+
+
+def _undone_ids(conn, scope: str) -> set:
+    return {r[0] for r in conn.execute("SELECT run_id FROM holiday_learn_runs WHERE scope_key=? AND status=?",
+                                       (scope, store.STATUS_UNDONE))}
+
+
 def run_gate(run_id: str, scope: str, cal=None, *, history_path=None, official: dict | None = None,
              work_dir=None) -> dict:
     """Gate of an AUTO run stored CHECKING, then its status DONE / HELD (+ alert when HELD). Never raises: an error is a
@@ -779,6 +791,7 @@ def run_gate(run_id: str, scope: str, cal=None, *, history_path=None, official: 
     conn = db.connect()
     try:
         st = settings(conn) or ss.HolidayEffectSettings()
+        undone_before = _undone_ids(conn, scope)           # A2 round 3: an undo during the gate is seen at the end
         try:
             g = gate(conn, run_id, scope, st, official=official, work_dir=work_dir)
         except Exception as e:  # noqa: BLE001 - never DONE by default
@@ -792,7 +805,30 @@ def run_gate(run_id: str, scope: str, cal=None, *, history_path=None, official: 
         # B-5: the ceiling of the run is written with its status: only the types the gate compared apply their own
         # (applies_to); the others keep the ceiling in use (carried). Without it (gate error) applies_to stays []
         ceil = g.pop("ceiling_stored", None)
-        if not store.set_status(conn, run_id, g["status"], gate=g, **({"ceiling": ceil} if ceil is not None else {})):
+
+        def in_use_unchanged(c):
+            """A2 round 3 (data-reviewer): the gate compared the run with the run in use read at its start, and the
+            owner may undo / approve while the workbook is built. In the transaction that writes DONE: the run in use
+            must still be gate.prev_run_id and no run of the scope became UNDONE since the gate started; else HELD
+            lan_dang_dung_doi (learned again later, never approvable, like HOLIDAY_APPROVE_STALE). A run HELD by its
+            items is marked the same way (recheck): its comparison no longer holds either, and a HELD cho_duyet record
+            compared with an undone run would otherwise stay the reference (never learned again, approve STALE)."""
+            if "prev_run_id" not in g:          # gate error: HELD already, learned again later
+                return None
+            cur = store.latest_run(c, scope)
+            cur_id = cur["run_id"] if cur else None
+            new_undone = sorted(_undone_ids(c, scope) - undone_before)
+            if cur_id == g.get("prev_run_id") and not new_undone:
+                return None
+            g["items"].append({"name": STALE_ITEM, "ok": False,
+                               "detail": f"lan dang dung doi trong luc kiem: luc dau {g.get('prev_run_id')}, nay "
+                                         f"{cur_id}; hoan tac moi {new_undone or 'khong'}; giu lai, hoc lai sau"})
+            g.update({"ok": False, "failed": g["failed"] + [STALE_ITEM], "status": store.STATUS_HELD, "recheck": True,
+                      "awaiting_approval": False, "auto_applied": False, "in_use_now": cur_id})
+            return store.STATUS_HELD
+
+        if not store.set_status(conn, run_id, g["status"], guard=in_use_unchanged, gate=g,
+                                **({"ceiling": ceil} if ceil is not None else {})):
             # K4: the row is no longer CHECKING (closed meanwhile): never turned DONE afterwards
             g["status"] = conn.execute("SELECT status FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()[0]
             g["auto_applied"] = False

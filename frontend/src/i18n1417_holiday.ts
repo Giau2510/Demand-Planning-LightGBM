@@ -194,6 +194,7 @@ export const DICT_1417_HOLIDAY: Record<string, [string, string]> = {
   "hr.gate.he_so_file_bang_lan_dang_dung": ["hệ số trong file khác lần đang dùng", "the factors in the file differ from the run in use"],
   "hr.gate.dong_ngoai_khung_0": ["có dòng ngoài khung lễ bị đổi số", "a row outside the holiday window was changed"],
   "hr.gate.kiem_chung_thieu": ["file kiểm chứng thiếu mục bắt buộc (phải đủ 9 mục)", "the check file lacks a mandatory item (all 9 are required)"],
+  "hr.gate.lan_dang_dung_doi": ["lần đang dùng vừa đổi (hoàn tác hoặc duyệt) trong lúc kiểm; sẽ học lại sau", "the learning in use changed (undo or approval) during the check; it will be learned again later"],
   "hr.gate.loi": ["lỗi khi kiểm", "error during the check"],
   "hr.btn_undo": ["Hoàn tác về lần học trước", "Undo back to the previous learning"],
   "hr.undo_title": ["Xác nhận hoàn tác lần học", "Confirm undoing the learning"],

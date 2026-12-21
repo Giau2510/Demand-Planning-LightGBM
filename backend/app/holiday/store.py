@@ -329,16 +329,22 @@ def run_summary(conn, run_id: str) -> dict:
 TRANSITIONS = {STATUS_CHECKING: (STATUS_DONE, STATUS_HELD), STATUS_HELD: (STATUS_DONE,)}
 
 
-def set_status(conn, run_id: str, status: str, **summary_parts) -> bool:
+def set_status(conn, run_id: str, status: str, guard=None, **summary_parts) -> bool:
     """1.4.18: the status of a stored run (CHECKING -> DONE / HELD after the gate, HELD -> DONE when the owner approves)
     and more keys of its summary_json (e.g. "gate", "approve"), in ONE transaction, only for a transition of TRANSITIONS
-    (a row closed FAILED by another start is never turned DONE). True when changed. Unknown run -> KeyError."""
+    (a row closed FAILED by another start is never turned DONE). True when changed. Unknown run -> KeyError.
+    guard (A2 round 3): called as guard(c) inside the same transaction once the transition is allowed; it may return
+    another status to write instead (it may also change the summary parts passed, e.g. the gate record)."""
     with db.tx(conn) as c:
         r = c.execute("SELECT summary_json, status FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()
         if r is None:
             raise KeyError(run_id)
         if status not in TRANSITIONS.get(r[1], ()):
             return False
+        if guard is not None:
+            status = guard(c) or status
+            if status not in TRANSITIONS.get(r[1], ()):
+                return False
         s = json.loads(r[0] or "{}")
         s.update({k: _jsafe(v) for k, v in summary_parts.items()})
         return c.execute("UPDATE holiday_learn_runs SET status=?, summary_json=? WHERE run_id=? AND status=?",
