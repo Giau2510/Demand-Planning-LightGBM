@@ -240,21 +240,40 @@ def test_k5_low_ram_stops_an_auto_run_failed_and_keeps_the_learning_in_use(monke
     assert job.run_learn(fetch=_fetch(), today=TODAY)["status"] == "DONE"        # a manual run is not stopped
 
 
-def test_k5_first_auto_run_waits_for_approval_then_approve_route(tmp_path, learned, api):
+def test_a2_first_auto_run_is_applied_by_itself_and_after_an_undo_the_approve_route(tmp_path, learned, api):
+    """A2 (owner 22/12/2026, replaces K5 "the first automatic learning waits for approval"): the first AUTO run with every
+    item passed is DONE at once (auto_applied, no alert, nothing to approve); after the owner undoes it, the next AUTO
+    run is HELD cho_duyet and the approve route applies it."""
     _calendar_pe()
     off = {"path": str(_official(tmp_path)), "forecast_date": PE_TODAY}
     _store(learned, "HLR-FIRST", "CHECKING", _scope())
     g = _gate("HLR-FIRST", off, tmp_path)
+    assert g["status"] == "DONE" and g["failed"] == [] and g["awaiting_approval"] is False and g["auto_applied"] is True
+    with db.read() as c:
+        assert store.latest_run(c, _scope())["run_id"] == "HLR-FIRST"
+        info = auto.status_info(c, PE_TODAY, _scope())
+        assert info["awaiting_approval"] is False and info["held_warning"] is False
+        assert info["auto_applied_run"]["run_id"] == "HLR-FIRST" and info["auto_applied_run"]["at"] == g["at"]
+        assert c.execute("SELECT COUNT(*) FROM alerts WHERE code='HOLIDAY_LEARN_HELD'").fetchone()[0] == 0
+    r = api.post("/api/holiday-effect/approve", json={"confirm": True})
+    assert r.status_code == 409 and r.json()["code"] == "HOLIDAY_APPROVE_NOTHING"          # nothing held
+    # the owner undoes it: the next automatic learning waits for the owner (cho_duyet after an undo)
+    assert api.post("/api/holiday-effect/undo", json={"confirm": True}).status_code == 200
+    _store(learned, "HLR-AFTER-UNDO", "CHECKING", _scope())
+    g = _gate("HLR-AFTER-UNDO", off, tmp_path)
     assert g["status"] == "HELD" and g["failed"] == ["cho_duyet"] and g["awaiting_approval"] is True
+    assert g["auto_applied"] is False
     with db.read() as c:
         assert store.latest_run(c, _scope()) is None
-        assert auto.status_info(c, PE_TODAY, _scope())["awaiting_approval"] is True
+        info = auto.status_info(c, PE_TODAY, _scope())
+        assert info["awaiting_approval"] is True and info["auto_applied_run"] is None
         assert c.execute("SELECT COUNT(*) FROM alerts WHERE code='HOLIDAY_LEARN_HELD'").fetchone()[0] == 1
     assert api.post("/api/holiday-effect/approve", json={}).status_code == 422
     r = api.post("/api/holiday-effect/approve", json={"confirm": True})
-    assert r.status_code == 200 and r.json()["approved_run_id"] == "HLR-FIRST"
+    assert r.status_code == 200 and r.json()["approved_run_id"] == "HLR-AFTER-UNDO"
     with db.read() as c:
-        assert store.latest_run(c, _scope())["run_id"] == "HLR-FIRST"
+        assert store.latest_run(c, _scope())["run_id"] == "HLR-AFTER-UNDO"
+        assert auto.status_info(c, PE_TODAY, _scope())["auto_applied_run"] is None    # applied by the owner, not by itself
     r = api.post("/api/holiday-effect/approve", json={"confirm": True})
     assert r.status_code == 409 and r.json()["code"] == "HOLIDAY_APPROVE_NOTHING"
 

@@ -181,6 +181,8 @@ def test_auto_run_without_an_excel_is_held_and_the_manual_run_stays_active():
         assert c.execute("SELECT COUNT(*) FROM alerts WHERE code='HOLIDAY_LEARN_HELD'").fetchone()[0] == 1
         info = auto.status_info(c, TODAY, m["scope_key"])
     assert info["held_warning"] is True and info["held_run"]["run_id"] == a["run_id"]
+    # A2: held on what time fixes (no Excel yet: learned again later), not a hold the owner can approve
+    assert info["awaiting_approval"] is False and info["held_run"]["auto_applied"] is False
     rv = auto.runs_view()
     assert [x["status"] for x in rv["items"]] == ["HELD", "DONE"] and rv["active_run_id"] == m["run_id"]
     assert rv["items"][0]["trigger"] == "AUTO" and rv["items"][1]["active"] is True
@@ -313,3 +315,16 @@ def test_force_reload_reads_recorded_days_again_within_the_budget():
     assert job._force_ranges(None, date(2025, 1, 1), date(2025, 2, 1)) == []
     assert job._force_ranges([["2024-01-01", "2025-01-10"], ["2025-01-05", "2025-03-01"]], date(2025, 1, 1),
                              date(2025, 2, 1)) == [(date(2025, 1, 1), date(2025, 2, 1))]
+
+
+def test_scheduler_does_not_plan_inside_a_maintenance_pause(monkeypatch):
+    """22/12/2026: the first automatic learning of a fresh install must not start while the install chain keeps D-0 paused
+    (postcheck / export / data-check compare the numbers of the old version)."""
+    monkeypatch.setattr(scheduler, "_catchup_retry_guards", lambda now, conn: True)
+    _excel_today()
+    now = datetime(2026, 12, 19, 10, 0, tzinfo=VN_TZ)
+    monkeypatch.setattr(scheduler.d0_pause, "is_paused", lambda sched, at=None: True)
+    assert _plan(now) == []
+    scheduler._holiday_checked.clear()
+    monkeypatch.setattr(scheduler.d0_pause, "is_paused", lambda sched, at=None: False)
+    assert len(_plan(datetime(2026, 12, 19, 10, 31, tzinfo=VN_TZ))) == 1

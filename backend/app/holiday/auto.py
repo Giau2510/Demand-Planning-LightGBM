@@ -15,7 +15,7 @@ changed, so an undo is never overridden by the next daily check):
   NEO_DOI          adjust.frame_mismatch: the anchor days of the calendar no longer match the learned frame;
   TRAN_CHUA_TINH   (B-3) holiday_effect.max_increase_mode is auto and the reference run has no computed ceiling (learned
                    by 1.4.17): learned once more so the holiday gets its automatic ceiling (the new run goes through the
-                   gate: comparing with the 1.5 ceiling in use it may be HELD for the owner to approve);
+                   gate like any other: applied by itself when every item passes, HELD only on a failed item);
   NGUON_DOI        an OK load of the history cache that overlaps the seasons of the type finished after the reference run
                    (the days were read again, e.g. force_reload): cheap, read from the loads table only. A change of the
                    BigQuery source itself cannot be known without reading it: then force_reload is the manual option (Q7).
@@ -40,6 +40,8 @@ B-2 K1-K5 of 21/12/2026):
                         that file (temporary file under the holiday folder, deleted afterwards; disk floor checked). On a
                         file that carries the factors in use (column he_so_le, 1.4.17+) lam_tron_trung_ban_chinh_thuc is
                         informative only and tat_ca is recomputed from the other rows;
+  kiem_chung_thieu      A2 (reviewer): the workbook returned every one of the 9 KIEM_CHUNG rows (KIEM_CHUNG_ITEMS); a
+                        missing row fails it (hard: never approvable);
   dong_ngoai_khung_0    0 rows changed outside a holiday window (KIEM_CHUNG dong_doi_chi_trong_khung);
   lam_tron_file         K2: every row of the model WITH a factor in the file: forecast_used = roundup(raw_value x he_so_le)
                         (rows with he_so_le empty / 1 are counted for information only);
@@ -60,17 +62,25 @@ B-2 K1-K5 of 21/12/2026):
                         approved by the owner, and only while the run in use is still the one the gate compared with
                         (gate.prev_run_id, else HOLIDAY_APPROVE_STALE). Switched-off types (disabled_types) are never
                         compared nor held; in mode fixed no own ceiling is applied (every type carries the stored one);
-  cho_duyet_tran        B-5: the run changes the ceiling IN USE of a type it applies (ceiling.applied_types; also the first
-                        automatic ceiling over a run in use without one): HELD once for the owner, the gate records the
-                        old -> new ceiling per type (ceiling_change). The types compared day by day apply their own new
-                        ceiling (summary_json["ceiling"]["applies_to"], written with the status); every other type keeps
-                        the ceiling in use ("carried"), so a learning due for one holiday never changes the ceiling of
-                        another (due() keeps TRAN_CHUA_TINH per type);
-  cho_duyet             K5: the FIRST automatic learning (no DONE run in use) is never applied by itself: HELD until the
-                        owner approves it (POST /api/holiday-effect/approve).
-Every item passed -> DONE (applied to the next Excel files). Otherwise HELD: the DONE run before it stays applied,
-summary_json["gate"] holds the items, one WARNING alert HOLIDAY_LEARN_HELD in the app's alert list and the status flags
-held_warning / awaiting_approval (the app has no phone / Windows notification of its own; the ops notify scripts are not called).
+  cho_duyet             B-4: the first automatic learning AFTER THE OWNER UNDID a run (the newest DONE / UNDONE run other
+                        than this one is UNDONE) is never applied by itself: HELD until the owner approves it
+                        (POST /api/holiday-effect/approve).
+A2 (owner decision 22/12/2026, in writing; the risk "applied without approval" accepted by the owner): NO approval gate
+any more for the FIRST automatic learning (no run in use: applied when every other item passes; tong_ngay_le and
+doi_lon_nhat_ngay are then informative against x1.0) nor for a change of the CEILING (the former item cho_duyet_tran): a
+run that changes the ceiling in use of a type it applies (ceiling.applied_types; also the first automatic ceiling over a
+run in use without one) is applied by itself when every item passes; doi_lon_nhat_ngay compares the days with that new
+ceiling, so a ceiling change that moves a day by more than its threshold still HOLDS the run. The gate keeps the old ->
+new ceiling per type (ceiling_change, ceiling_changed_types). The types compared day by day apply their own new ceiling
+(summary_json["ceiling"]["applies_to"], written with the status); every other type keeps the ceiling in use
+("carried"), so a learning due for one holiday never changes the ceiling of another (due() keeps TRAN_CHUA_TINH per
+type). The hard ceiling max_increase_hard (setting, default 2.0) and the floor 1.5 (ceiling.py) still bound it.
+Every item passed -> DONE (applied to the next Excel files), gate.auto_applied true (UI: "applied by itself at <gate.at>,
+ceiling A -> B"; status_info auto_applied_run). Otherwise HELD: the DONE run before it stays applied, summary_json["gate"]
+holds the items, one WARNING alert HOLIDAY_LEARN_HELD in the app's alert list and the status flags held_warning /
+awaiting_approval (awaiting_approval = the held run has only failures the owner MAY approve - a threshold reached, or
+cho_duyet after an undo - and is not learned again by itself; approving it is optional) (the app has no phone / Windows
+notification of its own; the ops notify scripts are not called).
 A HELD run whose failures are only of what time fixes (file_excel, tong_ngay_le not checked: gate.recheck) is not a
 reference: it is learned again on a later day. K5: an AUTO run stops FAILED HOLIDAY_RAM_LOW between seasons when the free
 RAM is below job.RAM_STOP_MB (2560); the learning in use stays. An error inside the gate -> HELD with the error (never DONE by default)."""
@@ -100,7 +110,9 @@ log = logging.getLogger("df.holiday.auto")
 # B-4: the gate items whose failure the owner may override with POST /approve (judgement, not data safety); every other
 # failed item (co_ket_qua, khung_khop_lich, he_so_hop_le, du_lieu_day_du, file_excel errors of content, kiem_chung:*,
 # dong_ngoai_khung_0, lam_tron_file, loi) refuses the approval
-APPROVABLE = ("cho_duyet", "tong_ngay_le", "he_so_file_bang_lan_dang_dung", "cho_duyet_tran")
+# A2 (owner 22/12/2026): cho_duyet_tran is gone (a ceiling change is applied by itself); cho_duyet is left only after an
+# undo by the owner. Approving a run held on a threshold stays POSSIBLE (optional): the run is otherwise learned again
+APPROVABLE = ("cho_duyet", "tong_ngay_le", "he_so_file_bang_lan_dang_dung")
 # B-5: doi_lon_nhat_ngay may be approved ONLY when it failed on its threshold (kind DAY_THRESHOLD); not checked (days
 # beyond the file without a base) or not computable is refused
 APPROVABLE_IF_THRESHOLD = ("doi_lon_nhat_ngay",)
@@ -117,9 +129,29 @@ GATE_DAYS = 20                  # totals() only (1.4.18 first round); the gate c
 GATE_MARGIN_DAYS = 2            # K1: target days within this many days of a holiday window day are compared
 EXCEL_MAX_AGE_DAYS = 3          # K2: an official file older than this (Vietnam days) is not used by the gate
 GATE_MIN_FREE_GB = 37.0         # = history.load_range floor: the temporary workbook is never written below it
+# A2 (reviewer): the 9 required rows of the KIEM_CHUNG sheet (parallel_export._checks: 7 checks + thong_tin + tat_ca);
+# a gate whose workbook lacks one of them fails the hard item kiem_chung_thieu (never approvable). Extra rows are allowed
+KIEM_CHUNG_ITEMS = ("tong_dong_khop_ban_chinh_thuc", "dong_doi_chi_trong_khung",
+                    "ngoai_khung_forecast_used_le_bang_forecast_used", "ma_ngoai_pham_vi_van_0",
+                    "dong_khong_ap_giu_nguyen", "lam_tron_trung_ban_chinh_thuc", "he_so_hop_le", "thong_tin", "tat_ca")
 CONSIDERED = (store.STATUS_DONE, store.STATUS_HELD, store.STATUS_UNDONE)
 CHUA_HOC, KY_QUA_KHU_DOI, NEO_DOI, NGUON_DOI = "CHUA_HOC", "KY_QUA_KHU_DOI", "NEO_DOI", "NGUON_DOI"
 TRAN_CHUA_TINH = "TRAN_CHUA_TINH"      # B-3: the reference run has no automatic ceiling (1.4.17) and the mode is auto
+
+
+def hard_failures(g: dict) -> list[str]:
+    """The failed items of a gate record the owner may NOT approve (outside APPROVABLE, or doi_lon_nhat_ngay not on its
+    threshold); a record without any failed list counts as khong_co_ket_qua_cong (refused)."""
+    kinds = {i.get("name"): i.get("kind") for i in g.get("items") or [] if isinstance(i, dict)}
+    soft = set(APPROVABLE) | {n for n in APPROVABLE_IF_THRESHOLD if kinds.get(n) == DAY_THRESHOLD}
+    return sorted(set(g.get("failed") or ["khong_co_ket_qua_cong"]) - soft)
+
+
+def awaiting_approval(g: dict) -> bool:
+    """A2: a held gate record the owner MAY approve: not passed, not learned again by itself (recheck) and only soft
+    failures. Computed from the items, never read from the stored flag (a record of the former cho_duyet_tran item,
+    stored before A2, is no longer awaiting approval)."""
+    return not g.get("ok") and not g.get("recheck") and not hard_failures(g)
 
 
 def settings(conn=None):
@@ -568,8 +600,7 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
         if not ch:
             add("doi_lon_nhat_ngay", True, "khong co ngay le nao trong cac ngay toi")
         elif prev_id is None:
-            add("doi_lon_nhat_ngay", True, "chua co lan hoc dang dung: so voi x1.0 chi de tham khao (xem cho_duyet); "
-                + head)
+            add("doi_lon_nhat_ngay", True, "chua co lan hoc dang dung: so voi x1.0 chi de tham khao; " + head)
         elif nob:
             add("doi_lon_nhat_ngay", False, "KHONG KIEM DUOC: co ngay le ngoai file Excel va file khong co dong mo hinh "
                 "de uoc tinh; giu lai, hoc lai sau; " + head, kind=DAY_NOT_CHECKED)
@@ -636,6 +667,13 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
             if x["kiem_tra"] == "tat_ca":
                 ok = all(i["ok"] for i in items if i["name"].startswith("kiem_chung:"))
             add(f"kiem_chung:{x['kiem_tra']}", ok, detail)
+        # A2 (reviewer): the 9 KIEM_CHUNG rows must all be there (a missing row is never read as passed); a row added
+        # by a later parallel_export is checked by the loop above like the others
+        names = {x["kiem_tra"] for x in res["checks"]}
+        lack = [n for n in KIEM_CHUNG_ITEMS if n not in names]
+        add("kiem_chung_thieu", not lack,
+            f"{len(KIEM_CHUNG_ITEMS) - len(lack)}/{len(KIEM_CHUNG_ITEMS)} muc KIEM_CHUNG bat buoc (file co "
+            f"{len(res['checks'])} dong)" + (f"; thieu {lack}" if lack else ""))
         outside = next((x for x in res["checks"] if x["kiem_tra"] == "dong_doi_chi_trong_khung"), None)
         add("dong_ngoai_khung_0", outside is not None and outside["ket_qua"] == pe.DAT,
             outside["chi_tiet"] if outside else "khong co dong kiem")
@@ -682,7 +720,7 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
             if not (prev_id is not None and starts_in):
                 recheck.add("tong_ngay_le")
         elif prev_id is None:
-            add("tong_ngay_le", True, "chua co lan hoc dang dung: khong so sanh (xem cho_duyet)")
+            add("tong_ngay_le", True, "chua co lan hoc dang dung: khong so sanh (chi de tham khao)")
         else:
             t_new = sum(acc["days"][d][0] for d in comp)
             t_old = sum(acc["days"][d][1] for d in comp)
@@ -696,37 +734,41 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
         # more than the total of the period)
         ch = _day_changes(plan, acc, new_h, old_h)
         add_day_item(ch, prev_id)
-    # B-5: the ceiling in use changes for a type the new run applies -> HELD once for the owner (cho_duyet_tran)
+    # B-5: the ceiling in use -> the new one per type (ceiling_change). A2 (owner 22/12/2026): a change of the ceiling
+    # is NOT held for approval any more: it is applied with the run when every item passes (doi_lon_nhat_ngay already
+    # compares the days with the new ceiling); the record stays so the UI shows "ceiling changed by itself A -> B"
     base_new, per_new = ceiling.effective(out.get("ceiling_stored") or stored_ceil, st)
     cc = {}
     for t, d in sorted(((stored_ceil or {}).get("types") or {}).items()):
         cc[t] = {"old": per_prev.get(t, base_prev), "new": per_new.get(t, base_new), "learned": d.get("value"),
                  "applied": t in ceiling.applied_types(out.get("ceiling_stored"))}
     out["ceiling_change"] = cc
-    changed = sorted(t for t, v in cc.items() if v["applied"] and abs(float(v["new"]) - float(v["old"])) > 1e-4)
-    add("cho_duyet_tran", not changed,
-        "" if not changed else "tran dang dung doi: " + ", ".join(f"{t} {cc[t]['old']:g} -> {cc[t]['new']:g}"
-                                                                  for t in changed)
-        + " - cho chu du an duyet mot lan (POST /api/holiday-effect/approve)")
-    # K5: the first automatic learning (no learning run in use) is never applied by itself; B-4: neither is the first
-    # one after the owner undid a run (the newest DONE / UNDONE run other than this one is UNDONE)
+    out["ceiling_changed_types"] = sorted(t for t, v in cc.items()
+                                          if v["applied"] and abs(float(v["new"]) - float(v["old"])) > 1e-4)
+    # B-4: the first automatic learning after the owner undid a run (the newest DONE / UNDONE run other than this one
+    # is UNDONE) is never applied by itself: the owner rejected a learning, so the next one waits for the owner. A2
+    # (owner 22/12/2026): the FIRST automatic learning (no run ever in use) is no longer held: applied when every
+    # other item passes
     last = conn.execute("SELECT status FROM holiday_learn_runs WHERE scope_key=? AND run_id<>? AND status IN (?, ?) "
                         "ORDER BY started_at DESC, rowid DESC LIMIT 1",
                         (scope, run_id, store.STATUS_DONE, store.STATUS_UNDONE)).fetchone()
     after_undo = last is not None and last[0] == store.STATUS_UNDONE
-    wait = prev_id is None or after_undo
-    add("cho_duyet", not wait,
-        "" if not wait else ("lan tu hoc dau tien sau khi chu du an hoan tac" if after_undo else "lan tu hoc dau tien")
-        + ": cho chu du an duyet (POST /api/holiday-effect/approve)")
+    add("cho_duyet", not after_undo,
+        "" if not after_undo else "lan tu hoc dau tien sau khi chu du an hoan tac: cho chu du an duyet "
+        "(POST /api/holiday-effect/approve)")
     if miss_days and not warn:
         recheck.add("du_lieu_day_du")       # B-4: days not loaded yet (today's D-1): learned again on a later day
     out["items"] = items
     out["failed"] = [x["name"] for x in items if not x["ok"]]
     out["ok"] = not out["failed"]
     # learned again later when every failure other than the approval is one that time fixes
-    rest = set(out["failed"]) - {"cho_duyet", "cho_duyet_tran"}
+    rest = set(out["failed"]) - {"cho_duyet"}
     out["recheck"] = bool(rest) and rest <= recheck
-    out["awaiting_approval"] = wait or bool(changed)
+    # A2: HELD and the owner may approve it (only soft failures: a threshold reached, or after an undo); never the
+    # default of a first learning or of a ceiling change any more
+    out["awaiting_approval"] = awaiting_approval(out)
+    # A2: DONE by the gate itself, without an approval (UI: "applied by itself at <at>, ceiling A -> B")
+    out["auto_applied"] = out["ok"]
     return out
 
 
@@ -753,6 +795,7 @@ def run_gate(run_id: str, scope: str, cal=None, *, history_path=None, official: 
         if not store.set_status(conn, run_id, g["status"], gate=g, **({"ceiling": ceil} if ceil is not None else {})):
             # K4: the row is no longer CHECKING (closed meanwhile): never turned DONE afterwards
             g["status"] = conn.execute("SELECT status FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()[0]
+            g["auto_applied"] = False
             log.warning("holiday gate: run no longer CHECKING", extra={"ctx": {"run_id": run_id, "status": g["status"]}})
             return g
         if not g["ok"]:
@@ -778,7 +821,10 @@ def _gate_view(g: dict) -> dict:
             "day_methods": g.get("day_methods"), "unchecked_days": g.get("unchecked_days"),
             "prev_run_id": g.get("prev_run_id"),
             "ceiling_change": g.get("ceiling_change"), "file": g.get("file"), "forecast_date": g.get("forecast_date"),
-            "awaiting_approval": g.get("awaiting_approval")}
+            "awaiting_approval": g.get("awaiting_approval"),
+            # A2: applied by the gate itself (no approval), when, and the types whose ceiling in use changed with it
+            "auto_applied": bool(g.get("auto_applied")), "at": g.get("at"),
+            "ceiling_changed_types": g.get("ceiling_changed_types")}
 
 
 def _run_item(r: dict, active_id: str | None) -> dict:
@@ -850,8 +896,7 @@ def approve(run_id: str | None = None, actor: str = "UI") -> dict:
         summ = store.run_summary(conn, r["run_id"])
         g = summ.get("gate") or {}
         kinds = {i.get("name"): i.get("kind") for i in g.get("items") or [] if isinstance(i, dict)}
-        soft = set(APPROVABLE) | {n for n in APPROVABLE_IF_THRESHOLD if kinds.get(n) == DAY_THRESHOLD}
-        hard = sorted(set(g.get("failed") or ["khong_co_ket_qua_cong"]) - soft)
+        hard = hard_failures(g)
         if hard:
             raise AppError("HOLIDAY_APPROVE_REFUSED", 409, detail=f"failed gate items {hard}", failed=hard,
                            kinds={n: kinds.get(n) for n in hard if kinds.get(n)})
@@ -900,7 +945,15 @@ def status_info(conn, today: date, scope: str | None) -> dict:
     held = None
     if newest and newest["status"] == store.STATUS_HELD:
         g = (json.loads(newest["summary_json"] or "{}").get("gate") or {})
-        held = {"run_id": newest["run_id"], **{k: v for k, v in _gate_view(g).items() if k != "ok"}}
+        held = {"run_id": newest["run_id"], **{k: v for k, v in _gate_view(g).items() if k != "ok"},
+                "awaiting_approval": awaiting_approval(g)}      # A2: recomputed, not the stored flag
+    # A2: the run in use was applied by its gate itself (no approval): when, and the ceiling in use old -> new
+    applied = None
+    if active:
+        ag = store.run_summary(conn, active["run_id"]).get("gate") or {}
+        if ag.get("auto_applied"):
+            applied = {"run_id": active["run_id"], "at": ag.get("at"), "ceiling_change": ag.get("ceiling_change"),
+                       "ceiling_changed_types": ag.get("ceiling_changed_types")}
     relearn = {}
     if active:                          # (a) a type of the run in use whose anchor days changed: applied as x1.0
         relearn = adjust.frame_mismatch([SimpleNamespace(holiday_type=m["holiday_type"],
@@ -909,7 +962,9 @@ def status_info(conn, today: date, scope: str | None) -> dict:
                                         adjust.read_calendar(conn))
     return {"enabled": bool(st.auto_learn_enabled), "days_before": st.auto_learn_days_before,
             "relearn_types": dict(sorted(relearn.items())), "relearn_warning": bool(relearn),
-            "awaiting_approval": bool(held and (not active or held.get("awaiting_approval"))),
+            # A2: only a held run the owner may approve (threshold reached / after an undo); no longer every held run
+            # while nothing is in use (the first learning is applied by itself)
+            "awaiting_approval": bool(held and held["awaiting_approval"]), "auto_applied_run": applied,
             "check_time": CHECK_TIME, "max_total_change_pct": st.auto_learn_max_total_change_pct,
             "max_day_change_pct": st.auto_learn_max_day_change_pct,
             "upcoming": up, "held_warning": held is not None, "held_run": held,

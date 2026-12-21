@@ -320,7 +320,8 @@ def _held(learned, run_id="HLR-H", started="2026-12-10T01:00:00+00:00"):
     _store(learned, run_id, "HELD", _scope())
     with db.tx() as c:
         c.execute("UPDATE holiday_learn_runs SET started_at=? WHERE run_id=?", (started, run_id))
-        # B-4: approve() is fail-closed, so a HELD run needs a gate record; the first-learning wait is the normal reason
+        # B-4: approve() is fail-closed, so a HELD run needs a gate record; the wait after an undo by the owner is the
+        # normal reason (A2, 22/12/2026: the first learning is no longer held)
         row = c.execute("SELECT summary_json FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()
         import json as _json
         summ = _json.loads(row[0] or "{}")

@@ -980,7 +980,8 @@ class HolidayEffectSettings(BaseModel):
     # 1.4.18 (owner request A2): the in-app scheduler learns the factors by itself before a holiday period starts within
     # auto_learn_days_before days (holiday/auto.py); an automatic run becomes active only after the safety gate (the total
     # forecast of the holiday days +-2 days of the newest Excel may change at most auto_learn_max_total_change_pct %
-    # against the factors in use, else HELD); the FIRST automatic learning always waits for the owner's approval
+    # against the factors in use, else HELD); A2 (22/12/2026): the first automatic learning and a ceiling change are applied by
+    # themselves when the gate passes; only the first learning after the owner's undo waits for approval
     auto_learn_enabled: bool = True
     auto_learn_days_before: int = Field(31, ge=1, le=120)
     auto_learn_max_total_change_pct: float = Field(5.0, gt=0, le=100)

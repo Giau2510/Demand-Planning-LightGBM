@@ -22,7 +22,8 @@ POST /api/holiday-effect/undo    {confirm: true}   WRITE: the newest DONE run be
      applied again from the next Excel file (none before it: no run in use, every factor 1.0; no DONE run at all ->
      HOLIDAY_UNDO_NOTHING 409). Audit row HOLIDAY_LEARN_UNDO.
 POST /api/holiday-effect/approve {confirm: true, run_id?}   WRITE: a HELD run (the given one, else the newest) becomes
-     DONE (e.g. the first automatic learning, held for the owner); HOLIDAY_APPROVE_NOTHING 409 otherwise. Audit row
+     DONE (optional: a learning held because a threshold was reached, or the first one after an undo); HOLIDAY_APPROVE_NOTHING
+     409 otherwise. Audit row
      HOLIDAY_LEARN_APPROVE.
 Writes need the X-DF-Client header (security.LocalGuardMiddleware). The app has no login."""
 from __future__ import annotations

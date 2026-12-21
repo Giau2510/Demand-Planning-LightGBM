@@ -289,12 +289,20 @@ Khi `sel2_pipeline.enabled` = True (mặc định). `False` = công tắc khẩn
   sau vẫn chạy được).
 - Lần học đang dùng chưa có trần tự tính (học bởi 1.4.17) và chế độ trần = auto: kỳ lễ trong N ngày được coi là đến hạn
   MỘT lần (lý do `TRAN_CHUA_TINH`) để Tết 2027 nhận trần tự động. Lần học này qua cổng như mọi lần tự học: so với trần
-  1,5 cũ, tổng ngày lễ có thể đổi quá 5 % nên CÓ THỂ bị HELD và chờ chủ dự án duyệt. Có trần rồi thì không lặp lại.
+  1,5 cũ, tổng ngày lễ có thể đổi quá 5 % nên CÓ THỂ bị HELD (giữ hệ số lần trước, cảnh báo; duyệt tay là tùy chọn). Có
+  trần rồi thì không lặp lại.
 
 ### Cổng an toàn của lần tự học (Auto-learn safety gate, 1.4.18 bản sửa B-2)
 
 Lần tự học chỉ thành DONE (được áp) khi đạt MỌI mục; không đạt thì HELD (lần đang dùng giữ nguyên, cảnh báo
 `HOLIDAY_LEARN_HELD`, cờ `held_warning` trong trạng thái). Chi tiết ở `backend/app/holiday/auto.py`.
+
+**Quyết định chủ dự án 22/12/2026 (A2): KHÔNG CÒN cổng chờ duyệt.** Lần tự học đầu tiên và lần đổi trần không còn bị giữ
+chờ duyệt: đạt mọi mục kiểm thì tự áp (`gate.auto_applied`, trạng thái `auto.auto_applied_run`); chạm ngưỡng thì giữ hệ số
+lần trước, cảnh báo trên giao diện và thông báo, duyệt tay chỉ là tùy chọn. Cổng chờ duyệt chỉ còn cho lần tự học đầu
+tiên SAU KHI chủ dự án bấm Hoàn tác (`cho_duyet`). Rủi ro "áp luôn không chờ duyệt" chủ dự án đã chấp nhận bằng văn bản.
+Trần cứng (`max_increase_hard`, mặc định 2,0) vẫn chặn trên. Các dòng K5 và `cho_duyet_tran` dưới đây đã được đổi theo
+quyết định này.
 
 | Mục | Quy tắc |
 |---|---|
@@ -302,9 +310,9 @@ Lần tự học chỉ thành DONE (được áp) khi đạt MỌI mục; không
 | K2 `file_excel`, `lam_tron_file`, `he_so_file_bang_lan_dang_dung` | file Excel mới nhất không cũ hơn 3 ngày, có sheet DU_BAO và có dòng; dòng mô hình có hệ số trong file: forecast_used = làm tròn(raw_value x he_so_le) (bắt buộc); dòng không hệ số chỉ để tham khảo; hệ số trong file bằng lần đang dùng (bắt buộc khi file ghim lần đó) |
 | K3 `du_lieu_day_du` | không có ngày THIẾU trong mùa lễ = ngày nằm ngoài các lần nạp OK của tệp lịch sử (ngày đã nạp mà 0 đơn, ví dụ cả kho nghỉ Tết, KHÔNG tính là thiếu); thiếu số đếm thì không đạt; không có cảnh báo nền; dữ liệu chỉ tới ngày D-1 đã đồng bộ thành công (hôm qua nếu D-1 hôm nay SUCCEEDED, nếu không thì hôm kia) |
 | K4 | điều kiện bắt đầu ở trên; trạng thái chỉ đổi CHECKING -> DONE / HELD, HELD -> DONE (duyệt); lần học đang chạy không bị đóng FAILED |
-| K5 `cho_duyet` | lần tự học ĐẦU TIÊN (chưa có lần DONE) luôn HELD chờ chủ dự án duyệt (`POST /api/holiday-effect/approve`); RAM trống < 2560 MB giữa các mùa -> dừng FAILED `HOLIDAY_RAM_LOW`, hôm sau thử lại; hoàn tác lần DONE duy nhất -> không lần nào được dùng, hệ số 1,0 |
+| K5 `cho_duyet` | (từ 22/12/2026) chỉ còn cho lần tự học đầu tiên SAU KHI chủ dự án hoàn tác (HELD chờ duyệt, `POST /api/holiday-effect/approve`); lần đầu tiên của tool tự áp nếu đạt; RAM trống < 2560 MB giữa các mùa -> dừng FAILED `HOLIDAY_RAM_LOW`, hôm sau thử lại; hoàn tác lần DONE duy nhất -> không lần nào được dùng, hệ số 1,0 |
 | B-5 `doi_lon_nhat_ngay` | so THEO TỪNG LOẠI LỄ VÀ TỪNG NGÀY (khung lễ của lần mới hoặc lần đang dùng +- 2 ngày, từ ngày dự báo của file tới max(`auto_learn_days_before`, 31) + 2 ngày và quanh mọi kỳ lễ sắp tới): tổng dự báo của ngày với hệ số mới / hệ số đang dùng; đổi tối đa `auto_learn_max_day_change_pct` % (mặc định 15) ở MỌI ngày. Ngày có trong file: tính từ các dòng của file; ngày ngoài file: ƯỚC TÍNH = làm tròn(raw_value trung bình của từng SKU x kho trong file x hệ số ngày đó) + tổng trung bình mỗi ngày của các dòng khác; không ước tính được (file không có dòng mô hình) -> KHÔNG KIỂM ĐƯỢC, HELD, học lại sau; tổng đang dùng = 0 mà tổng mới > 0 -> đổi vô hạn, tính là VƯỢT ngưỡng. Chủ dự án CHỈ duyệt được khi mục này trượt vì vượt ngưỡng, và chỉ khi lần đang dùng vẫn là lần cổng đã so (khác: `HOLIDAY_APPROVE_STALE`, cần học lại). Loại lễ đã tắt (`disabled_types`) không bị so, không làm HELD; các ngày không có % ghi ở `unchecked_days` kèm lý do |
-| B-5 `cho_duyet_tran` | lần tự học làm ĐỔI trần đang dùng của một loại lễ nó áp (kể cả lần đầu có trần tự tính khi lần đang dùng chưa lưu trần) -> HELD chờ duyệt MỘT lần; cổng ghi trần cũ -> mới từng loại (`ceiling_change`). Chỉ các loại được cổng so theo ngày mới áp trần mới (`ceiling.applies_to`); loại khác giữ trần đang dùng (`carried`), nên lần học cho Tết Dương không đổi trần Tết Âm và lý do TRAN_CHUA_TINH tính riêng từng loại. Chế độ cố định: không loại nào áp trần mới, mọi loại giữ trần đã lưu của lần đang dùng (chuyển sang Tự động sau đó không rơi về `max_increase`) |
+| B-5 `cho_duyet_tran` (BỎ 22/12/2026: đổi trần tự áp nếu đạt; cổng ghi `ceiling_change`, `ceiling_changed_types`; mô tả cũ) | lần tự học làm ĐỔI trần đang dùng của một loại lễ nó áp (kể cả lần đầu có trần tự tính khi lần đang dùng chưa lưu trần) -> HELD chờ duyệt MỘT lần; cổng ghi trần cũ -> mới từng loại (`ceiling_change`). Chỉ các loại được cổng so theo ngày mới áp trần mới (`ceiling.applies_to`); loại khác giữ trần đang dùng (`carried`), nên lần học cho Tết Dương không đổi trần Tết Âm và lý do TRAN_CHUA_TINH tính riêng từng loại. Chế độ cố định: không loại nào áp trần mới, mọi loại giữ trần đã lưu của lần đang dùng (chuyển sang Tự động sau đó không rơi về `max_increase`) |
 | (a) | đổi ngày neo làm loại lễ đó tạm về x1,0: trạng thái có `relearn_types`, lần kiểm hằng ngày coi là đến hạn (NEO_DOI) |
 
 Cổng gặp lỗi (ổ trống dưới 37 GB, không đọc được file...) -> HELD có `recheck`, học lại hôm sau. Ngân sách 4 GiB chỉ

@@ -707,6 +707,8 @@ def _plan_holiday_auto(now: datetime, conn, existing: dict, actions: list, activ
             # too close to the next night slot: looked at again after HOLIDAY_AUTO_RECHECK (B-3: never the whole day,
             # a late D-1 poll start such as 05:00 is behind us a few hours later)
             return
+        if d0_pause.is_paused(sched or ss.get("schedule", conn), now):
+            return                              # 22/12/2026: not inside a maintenance pause (an install chain): later
         if not auto.excel_done(conn, today):
             return                              # today's Excel first: look again later
         d = auto.due(conn, today, hs)

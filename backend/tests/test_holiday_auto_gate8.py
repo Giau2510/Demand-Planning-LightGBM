@@ -83,7 +83,8 @@ def test_switched_off_type_is_neither_compared_nor_held(tmp_path, learned):
     _store(learned, "HLR-NEW", "CHECKING", _ceil({T: 1.9}))
     g = _gate(tmp_path)
     assert g["status"] == "DONE" and g["max_day_change"] is None
-    assert "khong co ngay le" in _item(g, "doi_lon_nhat_ngay")["detail"] and _item(g, "cho_duyet_tran")["ok"]
+    # A2: the item cho_duyet_tran is gone; the switched-off type changes no ceiling
+    assert "khong co ngay le" in _item(g, "doi_lon_nhat_ngay")["detail"] and g["ceiling_changed_types"] == []
     c = _summary("HLR-NEW")["ceiling"]
     assert c["applies_to"] == [] and c["carried"] == {T: 1.5}
     with db.read() as conn:

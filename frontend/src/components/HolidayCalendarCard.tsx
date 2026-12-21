@@ -64,7 +64,10 @@ interface LearnType { holiday_type: string; window: [number, number] | null; con
   n_sku_own: number | null; n_sku_group: number | null; years: number[]; last_data_day: string | null }
 // 1.4.18 part "auto" of the status: upcoming periods (learned or x1.0), types to learn again, ceiling in use
 interface AutoUpcoming { holiday_type: string; date_from: string; date_to: string; days_to_start?: number; learned?: boolean; no_learned_data?: boolean; due_reasons?: string[] }
+// A2 (22/12/2026): the latest learning was applied by the tool itself; ceiling_change = { type: { old, new } }, ceiling_changed_types = the types whose ceiling in use changed with it
+interface AutoAppliedRun { run_id: string; at: string | null; ceiling_change?: Record<string, { old?: number | null; new?: number | null }> | null; ceiling_changed_types?: string[] | null }
 interface AutoInfo {
+  auto_applied_run?: AutoAppliedRun | null;
   enabled?: boolean; days_before?: number; relearn_types?: Record<string, string>; relearn_warning?: boolean; upcoming?: AutoUpcoming[];
   ceiling_mode?: "auto" | "fixed"; ceiling_in_use?: { default?: number; by_type?: Record<string, number> };
 }
@@ -102,6 +105,10 @@ export function HolidayLearnBlock({ st, runs, cfg, onReload }: { st: Async<Learn
       const why = pick(activeRun?.ceiling?.[ty] ? { vi: activeRun.ceiling[ty].reason_vi, en: activeRun.ceiling[ty].reason_en } : null);
       return `${ty} = ${fmtX(v)}${why ? ` (${why})` : ""}`;
     }).join("; "));
+  const applied = auto?.auto_applied_run ?? null;
+  const changedCeil = applied ? (applied.ceiling_changed_types ?? []).map((ty) => [ty, applied.ceiling_change?.[ty]] as const)
+    .filter(([, c]) => typeof c?.old === "number" && typeof c?.new === "number")
+    .map(([ty, c]) => `${ty} ${fmtX(c!.old)} → ${fmtX(c!.new)}`) : [];
   const relearn = Object.keys(auto?.relearn_types ?? {});
   const upcoming = auto?.upcoming ?? [];
   const conf = (c: Record<string, number>) => Object.entries(c ?? {}).map(([k, n]) => `${t(`hl.conf.${k}`)} (${n})`).join(", ") || "—";
@@ -125,6 +132,13 @@ export function HolidayLearnBlock({ st, runs, cfg, onReload }: { st: Async<Learn
             <div className="stack tight" data-testid="hl-auto">
               <b className="small">{t("hl.auto_title")}</b>
               {ceilLine && <p className="small" data-testid="hl-ceiling">{ceilLine}</p>}
+              {applied && (
+                <div className="alert info small" data-testid="hl-autoapplied">
+                  <p>{t("hl.autoapplied").replace("{time}", fmtTime(applied.at))}</p>
+                  {changedCeil.length > 0 && <p data-testid="hl-autoapplied-ceil">{t("hl.autoapplied_ceil").replace("{list}", changedCeil.join("; "))}</p>}
+                  <p className="muted">{t("hl.autoapplied_undo")}</p>
+                </div>
+              )}
               <p className="small" data-testid="hl-up-title">{t(upcoming.length ? "hl.up_title" : "hl.up_none").replace("{d}", String(auto.days_before ?? ""))}</p>
               {upcoming.length > 0 && (
                 <ul className="small" data-testid="hl-upcoming">

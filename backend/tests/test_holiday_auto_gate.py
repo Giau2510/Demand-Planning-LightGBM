@@ -130,28 +130,111 @@ def _alerts():
 
 
 # ------------------------------------------------------------------ gate: PASS -> DONE
-def test_gate_first_auto_learning_without_a_run_in_use_is_held_for_approval_and_not_compared(tmp_path, learned):
-    """K5: no DONE run in use -> the total is not compared (nothing to compare with) but the run is never applied by itself:
-    HELD with only `cho_duyet` failing, until the owner approves it (auto.approve)."""
+def test_gate_first_auto_learning_without_a_run_in_use_is_applied_by_itself_and_not_compared(tmp_path, learned):
+    """A2 (owner 22/12/2026; replaces K5 "the first automatic learning is HELD for approval"): no DONE run in use -> the
+    total is not compared (nothing to compare with, informative) and, every other item passed, the run is DONE at once
+    (auto_applied), without any approval, alert or cho_duyet failure."""
     _calendar_pe()
     off = {"path": str(_official(tmp_path)), "forecast_date": PE_TODAY}
     _store(learned, "HLR-FIRST", "CHECKING")
     g = auto.run_gate("HLR-FIRST", _scope(), official=off, work_dir=tmp_path / "gate")
-    assert g["ok"] is False and g["status"] == "HELD" and g["failed"] == ["cho_duyet"] and g["change_pct"] is None
-    assert g["awaiting_approval"] is True and g["recheck"] is False
+    assert g["ok"] is True and g["status"] == "DONE" and g["failed"] == [] and g["change_pct"] is None
+    assert g["awaiting_approval"] is False and g["recheck"] is False and g["auto_applied"] is True
+    assert g["prev_run_id"] is None
     t = _item(g, "tong_ngay_le")
     assert t["ok"] is True and "chua co" in t["detail"]                       # nothing to compare with: passed, noted
-    assert _item(g, "cho_duyet")["ok"] is False
-    assert all(x["ok"] for x in g["items"] if x["name"] != "cho_duyet")        # approval is the only reason
-    assert _status("HLR-FIRST") == "HELD" and _active() is None and _alerts() == 1     # not applied, visible alert
-    with db.read() as c:
-        gate = store.run_summary(c, "HLR-FIRST")["gate"]
-    assert gate["status"] == "HELD" and gate["ok"] is False and gate["at"]
-    assert auto.approve() == {"approved_run_id": "HLR-FIRST", "active_run_id": "HLR-FIRST"}
-    assert _status("HLR-FIRST") == "DONE" and _active() == "HLR-FIRST"
+    assert _item(g, "cho_duyet")["ok"] is True                                # only held after an undo by the owner
+    assert "cho_duyet_tran" not in [x["name"] for x in g["items"]]             # A2: the ceiling approval item is gone
+    assert _item(g, "kiem_chung_thieu")["ok"] is True and "9/9" in _item(g, "kiem_chung_thieu")["detail"]
+    assert _status("HLR-FIRST") == "DONE" and _active() == "HLR-FIRST" and _alerts() == 0
     with db.read() as c:
         s = store.run_summary(c, "HLR-FIRST")
-    assert s["approve"]["by"] == "UI" and s["approve"]["at"] and s["gate"]["status"] == "HELD"   # the gate record stays
+    assert s["gate"]["status"] == "DONE" and s["gate"]["auto_applied"] is True and s["gate"]["at"]
+    assert "approve" not in s                                                  # applied by the gate, not by the owner
+    with pytest.raises(AppError) as e:
+        auto.approve()                                                         # nothing held: nothing to approve
+    assert e.value.code == "HOLIDAY_APPROVE_NOTHING"
+    item = next(x for x in auto.runs_view()["items"] if x["run_id"] == "HLR-FIRST")
+    assert item["active"] is True and item["gate"]["auto_applied"] is True and item["gate"]["at"] == s["gate"]["at"]
+
+
+def test_gate_first_auto_learning_with_a_hard_failure_stays_held_and_cannot_be_approved(tmp_path, learned):
+    """A2: the first automatic learning is applied only when every other item passes; a failing KIEM_CHUNG row (TOM_TAT
+    counts that do not match the sheets) holds it, nothing is in use, the owner may NOT approve it."""
+    _calendar_pe()
+    path = _adjusted_official(tmp_path, wrong_summary=True)
+    _store(learned, "HLR-FIRST", "CHECKING")
+    g = auto.run_gate("HLR-FIRST", _scope(), official={"path": str(path), "forecast_date": PE_TODAY},
+                      work_dir=tmp_path / "gate")
+    assert g["status"] == "HELD" and "kiem_chung:tong_dong_khop_ban_chinh_thuc" in g["failed"]
+    assert "cho_duyet" not in g["failed"] and g["awaiting_approval"] is False and g["auto_applied"] is False
+    assert _status("HLR-FIRST") == "HELD" and _active() is None and _alerts() == 1
+    with db.read() as c:
+        info = auto.status_info(c, PE_TODAY, _scope())
+    assert info["held_warning"] is True and info["awaiting_approval"] is False and info["auto_applied_run"] is None
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-FIRST")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and "kiem_chung:tong_dong_khop_ban_chinh_thuc" in e.value.detail
+    assert _status("HLR-FIRST") == "HELD" and _active() is None
+
+
+@pytest.mark.parametrize("drop", ["he_so_hop_le", "tat_ca", "thong_tin"])
+def test_gate_with_a_missing_kiem_chung_row_is_held_and_cannot_be_approved(tmp_path, learned, monkeypatch, drop):
+    """A2 (reviewer): the parallel workbook must return all 9 KIEM_CHUNG rows; a missing one (never read as passed)
+    fails the hard item kiem_chung_thieu: HELD, not learned again by itself, not approvable, the run in use stays."""
+    _calendar_pe()
+    real = auto.pe.build_parallel_workbook
+
+    def fewer(*a, **kw):
+        res = real(*a, **kw)
+        return {**res, "checks": [x for x in res["checks"] if x["kiem_tra"] != drop]}
+
+    monkeypatch.setattr(auto.pe, "build_parallel_workbook", fewer)
+    assert len(auto.KIEM_CHUNG_ITEMS) == 9
+    off = {"path": str(_official(tmp_path)), "forecast_date": PE_TODAY}
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", "CHECKING")
+    g = auto.run_gate("HLR-NEW", _scope(), official=off, work_dir=tmp_path / "gate")
+    it = _item(g, "kiem_chung_thieu")
+    assert it["ok"] is False and "8/9" in it["detail"] and drop in it["detail"]
+    assert g["status"] == "HELD" and "kiem_chung_thieu" in g["failed"] and g["recheck"] is False
+    assert g["awaiting_approval"] is False and g["auto_applied"] is False
+    assert _status("HLR-NEW") == "HELD" and _active() == "HLR-OLD" and _alerts() == 1
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-NEW")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and "kiem_chung_thieu" in e.value.detail
+    assert _status("HLR-NEW") == "HELD"
+
+
+@pytest.mark.parametrize("failed, items, stored, expected", [
+    (["cho_duyet_tran"], [], True, False),                     # a record of the item removed by A2: not approvable now
+    (["tong_ngay_le"], [], False, True),                       # a threshold hold: approvable whatever was stored
+    (["cho_duyet"], [], False, True),
+    (["doi_lon_nhat_ngay"], [{"name": "doi_lon_nhat_ngay", "ok": False, "kind": "nguong"}], False, True),
+    (["doi_lon_nhat_ngay"], [{"name": "doi_lon_nhat_ngay", "ok": False, "kind": "khong_kiem_duoc"}], True, False),
+    (["kiem_chung_thieu"], [], True, False),
+])
+def test_status_awaiting_approval_is_recomputed_from_the_held_record(learned, failed, items, stored, expected):
+    """A2 (reviewer): status_info never reads the stored awaiting_approval flag: HELD, no recheck and no hard failure."""
+    _calendar_pe()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-H", "CHECKING")
+    conn = db.connect()
+    try:
+        store.set_status(conn, "HLR-H", "HELD", gate={"ok": False, "failed": failed, "items": items, "recheck": False,
+                                                      "awaiting_approval": stored, "status": "HELD"})
+        info = auto.status_info(conn, PE_TODAY, _scope())
+    finally:
+        conn.close()
+    assert info["held_warning"] is True and info["held_run"]["run_id"] == "HLR-H"
+    assert info["awaiting_approval"] is expected and info["held_run"]["awaiting_approval"] is expected
+    # a record learned again by itself (recheck) is never awaiting approval
+    with db.tx() as c:
+        s = json.loads(c.execute("SELECT summary_json FROM holiday_learn_runs WHERE run_id='HLR-H'").fetchone()[0])
+        s["gate"]["recheck"] = True
+        c.execute("UPDATE holiday_learn_runs SET summary_json=? WHERE run_id='HLR-H'", (json.dumps(s),))
+    with db.read() as c:
+        assert auto.status_info(c, PE_TODAY, _scope())["awaiting_approval"] is False
 
 
 def test_gate_pass_with_a_done_run_in_use_goes_straight_to_done_without_approval(tmp_path, learned):
@@ -162,6 +245,7 @@ def test_gate_pass_with_a_done_run_in_use_goes_straight_to_done_without_approval
     g = auto.run_gate("HLR-NEXT", _scope(), official=off, work_dir=tmp_path / "gate")
     assert g["ok"] is True and g["status"] == "DONE" and g["failed"] == [] and g["awaiting_approval"] is False
     assert _item(g, "cho_duyet")["ok"] is True and _active() == "HLR-NEXT" and _alerts() == 0
+    assert g["auto_applied"] is True and g["prev_run_id"] == "HLR-OLD"
     with db.read() as c:
         assert "approve" not in store.run_summary(c, "HLR-NEXT")
 
@@ -269,10 +353,10 @@ def test_rounding_check_is_informative_on_an_official_file_that_carries_the_fact
     assert lam["ok"] is True and "tham khao" in lam["detail"] and "he_so_le" in lam["detail"]
     assert "khac lam_tron(raw_value): 0" not in lam["detail"]                     # the mismatch is real, just not fatal
     assert _item(g, "kiem_chung:tat_ca")["ok"] is True                           # tat_ca recomputed from the other rows
-    # K5: the informative rounding row is not what holds the run: no run in use -> only the owner's approval is missing
-    assert g["ok"] is False and g["status"] == "HELD" and g["failed"] == ["cho_duyet"] and _status("HLR-NEW") == "HELD"
+    # the informative rounding row is not what holds the run; A2: no run in use -> applied by itself (no approval)
+    assert g["ok"] is True and g["status"] == "DONE" and g["failed"] == [] and _status("HLR-NEW") == "DONE"
     assert _item(g, "lam_tron_file")["ok"] is True                               # the bumped rows carry no factor
-    assert auto.approve()["approved_run_id"] == "HLR-NEW" and _status("HLR-NEW") == "DONE"
+    assert _active() == "HLR-NEW"
     # with a DONE run in use the same file passes the gate straight to DONE
     _store(learned, "HLR-NEXT", "CHECKING")
     g = auto.run_gate("HLR-NEXT", _scope(), official=off, work_dir=tmp_path / "gate")
@@ -307,9 +391,16 @@ def test_unmodified_file_without_factor_columns_passes_the_rounding_row(tmp_path
         g = auto.run_gate(f"HLR-C{i}", _scope(), official=off, work_dir=tmp_path / "gate")
         assert _item(g, "kiem_chung:lam_tron_trung_ban_chinh_thuc")["ok"] is True
         assert ("tham khao" in _item(g, "kiem_chung:lam_tron_trung_ban_chinh_thuc")["detail"]) is wf
-        # K5: the first run is held for the owner's approval only (the rounding row passed)
-        assert g["status"] == "HELD" and g["failed"] == ["cho_duyet"], (wf, g["failed"])
-        assert auto.approve(f"HLR-C{i}")["active_run_id"] == f"HLR-C{i}"
+        # A2: the first run ever (i == 0, nothing in use) is applied by itself (the rounding row passed). For i == 1 the
+        # runs of i == 0 were set UNDONE above (= undone by the owner): the next AUTO run waits for the owner
+        # (cho_duyet after an undo, kept by A2), the rounding row passing all the same
+        if i == 0:
+            assert g["status"] == "DONE" and g["failed"] == [], (wf, g["failed"])
+        else:
+            assert g["status"] == "HELD" and g["failed"] == ["cho_duyet"], (wf, g["failed"])
+            assert "hoan tac" in _item(g, "cho_duyet")["detail"] and g["awaiting_approval"] is True
+            assert auto.approve(f"HLR-C{i}")["active_run_id"] == f"HLR-C{i}"
+        assert _active() == f"HLR-C{i}"
         _store(learned, f"HLR-D{i}", "CHECKING")                                 # a run in use: straight to DONE
         g = auto.run_gate(f"HLR-D{i}", _scope(), official=off, work_dir=tmp_path / "gate")
         assert g["status"] == "DONE", (wf, g["failed"])

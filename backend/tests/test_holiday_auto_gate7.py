@@ -1,12 +1,12 @@
 """1.4.18 tester round (LE22-B-TEST-4): scenarios around the B-5 gate items of the automatic holiday learning
-(holiday/auto.py): cho_duyet_tran (an AUTO run that changes the ceiling in use of a type is HELD for approval),
-doi_lon_nhat_ngay (largest per (type, day) change) and the approval of those holds.
+(holiday/auto.py): the ceiling change (A2, owner 22/12/2026: applied by itself when every item passes; was the item
+cho_duyet_tran, HELD for approval), doi_lon_nhat_ngay (largest per (type, day) change) and the approval of its holds.
 
-* Tet Duong learned over a 1.4.17 reference run (no stored ceiling): HELD cho_duyet_tran with ceiling_change old -> new
-  per type; Tet Am (not compared) keeps the ceiling in use and its TRAN_CHUA_TINH reason survives in due().
-* approve() of a cho_duyet_tran hold: the ceiling in use changes ONLY for the applies_to types.
+* Tet Duong learned over a 1.4.17 reference run (no stored ceiling): DONE at once with ceiling_change old -> new per
+  type; Tet Am (not compared) keeps the ceiling in use and its TRAN_CHUA_TINH reason survives in due().
+* the auto-applied run: the ceiling in use changes ONLY for the applies_to types.
 * approve() refused (HOLIDAY_APPROVE_REFUSED) when doi_lon_nhat_ngay failed for a hard reason (days not checked / change
-  not computable), also together with an approvable item; nothing changes.
+  not computable), also together with an approvable item; nothing changes. A stored cho_duyet_tran is refused.
 * A day beyond the Excel without any model row to estimate from -> "KHONG KIEM DUOC" -> HELD with recheck.
 Unit / integration with fakes: temporary app.db (conftest), small synthetic official workbook; no live data."""
 import dataclasses
@@ -105,22 +105,24 @@ def _tet_duong_scenario(learned):
     return cal
 
 
-def test_tet_duong_over_a_run_without_ceiling_is_held_and_tet_am_keeps_its_reason(tmp_path, learned):
+def test_tet_duong_over_a_run_without_ceiling_is_applied_by_itself_and_tet_am_keeps_its_reason(tmp_path, learned):
+    """A2 (owner 22/12/2026; was: HELD cho_duyet_tran): every item passed -> DONE at once with the new ceiling of the
+    compared type only; ceiling_change still records old -> new per type."""
     cal = _tet_duong_scenario(learned)
     g = _gate(tmp_path)
-    assert g["status"] == "HELD" and g["failed"] == ["cho_duyet_tran"] and g["awaiting_approval"] is True
+    assert g["status"] == "DONE" and g["failed"] == [] and g["awaiting_approval"] is False and g["auto_applied"] is True
     assert g["recheck"] is False and _item(g, "doi_lon_nhat_ngay")["ok"] is True
+    assert "cho_duyet_tran" not in [x["name"] for x in g["items"]]
     # old = the max_increase in use (1.5: no stored ceiling), new = the learned ceiling of the compared type only
     cc = g["ceiling_change"]
     assert cc[TD] == {"old": 1.5, "new": 1.8, "learned": 1.8, "applied": True}
     assert cc[T] == {"old": 1.5, "new": 1.5, "learned": 1.9, "applied": False}
-    assert "Tết Dương lịch 1.5 -> 1.8" in _item(g, "cho_duyet_tran")["detail"] and T not in _item(g, "cho_duyet_tran")["detail"]
+    assert g["ceiling_changed_types"] == [TD]                                         # Tet Am did not change
     c = _summary("HLR-NEW")["ceiling"]
     assert c["applies_to"] == [TD] and ceiling.applied_types(c) == {TD}
     assert ceiling.effective(c, ss.HolidayEffectSettings())[1].get(T) is None       # Tet Am: no own ceiling in use
-    assert _status("HLR-NEW") == "HELD" and _status("HLR-1417") == "DONE"
-    # the owner approves: Tet Duong is no longer due for its ceiling, Tet Am (a 2027 period now exists) still is
-    assert auto.approve(actor="owner")["approved_run_id"] == "HLR-NEW"
+    assert _status("HLR-NEW") == "DONE" and _status("HLR-1417") == "DONE" and "approve" not in _summary("HLR-NEW")
+    # Tet Duong is no longer due for its ceiling, Tet Am (a 2027 period now exists) still is
     _calendar(cal + _rename(CALENDAR, T, years=(2027,)))
     with db.read() as c:
         d = auto.due(c, datetime(2027, 1, 31).date(), scope=job.check_source())
@@ -129,24 +131,22 @@ def test_tet_duong_over_a_run_without_ceiling_is_held_and_tet_am_keeps_its_reaso
     assert "TRAN_CHUA_TINH" not in got.get(TD, [])
 
 
-# ------------------------------------------------------------------ (2) approve: ceiling changes only for applies_to
-def test_approve_of_cho_duyet_tran_changes_the_ceiling_only_for_the_compared_types(tmp_path, learned):
+# ------------------------------------------------------------------ (2) auto apply: ceiling changes only for applies_to
+def test_auto_applied_ceiling_changes_only_for_the_compared_types(tmp_path, learned):
+    """A2 (was: the approval of a cho_duyet_tran hold): the run applied by its gate changes the ceiling in use ONLY for
+    the applies_to types; nothing is left to approve."""
     _tet_duong_scenario(learned)
     st = ss.HolidayEffectSettings()
     before = ceiling.effective(_summary("HLR-1417").get("ceiling"), st)
     g = _gate(tmp_path)
-    assert "cho_duyet_tran" in g["failed"]
-    with db.read() as c:                                  # HELD: still the run without a ceiling in use
-        assert store.latest_run(c, job.check_source())["run_id"] == "HLR-1417"
-    r = auto.approve(actor="owner")
-    assert r == {"approved_run_id": "HLR-NEW", "active_run_id": "HLR-NEW"}
+    assert g["status"] == "DONE" and g["auto_applied"] is True
+    with db.read() as c:                                  # DONE: the new run is in use at once
+        assert store.latest_run(c, job.check_source())["run_id"] == "HLR-NEW"
     s = _summary("HLR-NEW")
-    assert s["approve"]["by"] == "owner" and s["approve"]["ceiling_types"] == [TD]
+    assert "approve" not in s and s["gate"]["auto_applied"] is True
     base, per = ceiling.effective(s["ceiling"], st)
     assert before == (1.5, {}) and base == 1.5 and per == {TD: 1.8}                 # Tet Am stays at max_increase
-    with db.read() as c:
-        assert store.latest_run(c, job.check_source())["run_id"] == "HLR-NEW"
-    with pytest.raises(AppError) as e:                    # a second approval finds no HELD run
+    with pytest.raises(AppError) as e:                    # nothing HELD: nothing to approve
         auto.approve()
     assert e.value.code == "HOLIDAY_APPROVE_NOTHING"
 
@@ -158,7 +158,7 @@ def test_same_ceiling_in_use_is_not_held(tmp_path, learned):
     _store([ltd], "HLR-USE", "DONE", cal, _ceil({TD: 1.8}))
     _store([ltd], "HLR-NEW", "CHECKING", cal, _ceil({TD: 1.8}))
     g = _gate(tmp_path)
-    assert _item(g, "cho_duyet_tran")["ok"] is True and g["status"] == "DONE" and g["awaiting_approval"] is False
+    assert g["ceiling_changed_types"] == [] and g["status"] == "DONE" and g["awaiting_approval"] is False
 
 
 # ------------------------------------------------------------------ (3) approve refused for a hard doi_lon_nhat_ngay
@@ -173,25 +173,34 @@ def _hold(run_id, items, learned_lt, cal):
 
 
 _DAY = {"name": "doi_lon_nhat_ngay", "ok": False, "detail": "x"}
-_TRAN = {"name": "cho_duyet_tran", "ok": False, "detail": "tran dang dung doi"}
+# A2: the former approvable companion item cho_duyet_tran is gone; tong_ngay_le (threshold) is the approvable one now
+_SOFT = {"name": "tong_ngay_le", "ok": False, "detail": "nguong"}
+_TRAN = {"name": "cho_duyet_tran", "ok": False, "detail": "tran dang dung doi"}     # record of the item before A2
 
 
 @pytest.mark.parametrize("kind", [auto.DAY_NOT_CHECKED, auto.DAY_ERROR])
-@pytest.mark.parametrize("with_tran", [False, True])
-def test_approve_refused_when_the_day_item_failed_for_a_hard_reason(learned, kind, with_tran):
+@pytest.mark.parametrize("with_soft", [False, True])
+def test_approve_refused_when_the_day_item_failed_for_a_hard_reason(learned, kind, with_soft):
     _calendar(CALENDAR)
-    items = ([_TRAN] if with_tran else []) + [{**_DAY, "kind": kind}]
+    items = ([_SOFT] if with_soft else []) + [{**_DAY, "kind": kind}]
     _hold("HLR-H", items, learned, CALENDAR)
     with pytest.raises(AppError) as e:
         auto.approve("HLR-H", actor="owner")
     assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and e.value.status == 409
-    assert "doi_lon_nhat_ngay" in e.value.detail and "cho_duyet_tran" not in e.value.detail
+    assert "doi_lon_nhat_ngay" in e.value.detail and "tong_ngay_le" not in e.value.detail
     assert _status("HLR-H") == "HELD" and "approve" not in _summary("HLR-H")
 
 
-def test_approve_of_cho_duyet_tran_together_with_a_day_over_its_threshold_is_allowed(learned):
+def test_approve_of_a_threshold_hold_is_allowed_and_a_stored_cho_duyet_tran_is_refused(learned):
+    """A2: a run held on its thresholds (total + a day over its threshold) MAY still be approved by the owner (optional);
+    a record failing the former item cho_duyet_tran is no longer approvable."""
     _calendar(CALENDAR)
-    _hold("HLR-H", [_TRAN, {**_DAY, "kind": auto.DAY_THRESHOLD}], learned, CALENDAR)
+    _hold("HLR-T", [_TRAN, {**_DAY, "kind": auto.DAY_THRESHOLD}], learned, CALENDAR)
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-T", actor="owner")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and "cho_duyet_tran" in e.value.detail
+    assert "doi_lon_nhat_ngay" not in e.value.detail and _status("HLR-T") == "HELD"
+    _hold("HLR-H", [_SOFT, {**_DAY, "kind": auto.DAY_THRESHOLD}], learned, CALENDAR)
     assert auto.approve("HLR-H", actor="owner")["approved_run_id"] == "HLR-H"
     assert _status("HLR-H") == "DONE"
 

@@ -244,8 +244,9 @@ export interface RunItem {
   types: RunType[]; ceiling: Record<string, RunCeil> | null;
   gate: Gate | null; error?: string | null;
 }
-// checks a held run may wait on without being a real failure: the owner can approve them (the backend refuses any other)
-const SOFT_GATE = new Set(["cho_duyet", "cho_duyet_tran", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung"]);
+// checks a held run may wait on without being a real failure: the owner can approve them (the backend refuses any other).
+// A2 (owner 22/12/2026): no approval gate for the first learning or a ceiling change any more ("cho_duyet_tran" is gone); "cho_duyet" is only the first learning after an undo
+const SOFT_GATE = new Set(["cho_duyet", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung"]);
 /** kind of the failed day check (backend holiday/auto.py DAY_THRESHOLD / DAY_NOT_CHECKED / DAY_ERROR): only "nguong" (over the threshold) can be approved */
 const dayKind = (r: RunItem) => (r.gate?.items ?? []).find((i) => i.name === "doi_lon_nhat_ngay" && !i.ok)?.kind;
 /** the day check failed on something other than its threshold (not checkable / not computable / unknown): the backend refuses to approve the run */
@@ -332,12 +333,21 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
   const heldIdx = items.findIndex((r) => r.status === "HELD");
   const held = heldIdx >= 0 && (activeIdx < 0 || heldIdx < activeIdx) ? items[heldIdx] : null;
   const failedNames = (r: RunItem) => (r.gate?.failed ?? []);
+  // the reason of a held run: each failed check as a sentence; a threshold reached also says "x % against the threshold y %"
   const heldReason = (r: RunItem) => {
-    const f = failedNames(r).map(gateText);
-    if (r.gate?.change_pct != null && failedNames(r).includes("tong_ngay_le")) f.push(t("hr.gate_change").replace("{p}", fmtN(r.gate.change_pct)));
+    const g = r.gate;
+    const names = failedNames(r);
+    const f = names.map(gateText);
+    if (g?.change_pct != null && names.includes("tong_ngay_le")) {
+      f.push(g.threshold_pct != null ? t("hr.gate_over_total").replace("{p}", fmtN(g.change_pct)).replace("{t}", fmtN(g.threshold_pct)) : t("hr.gate_change").replace("{p}", fmtN(g.change_pct)));
+    }
+    if (g?.max_day_change?.pct != null && g.day_threshold_pct != null && names.includes("doi_lon_nhat_ngay") && dayKind(r) === "nguong") {
+      f.push(t("hr.gate_over_day").replace("{p}", fmtN(Math.abs(g.max_day_change.pct))).replace("{t}", fmtN(g.day_threshold_pct)));
+    }
     return f.join("; ") || "—";
   };
-  const first = !!held && (!activeId || failedNames(held).includes("cho_duyet"));
+  // the first learning after the owner's undo waits for approval (backend: the only remaining "cho_duyet")
+  const afterUndo = !!held && failedNames(held).includes("cho_duyet");
   const danger = (r: RunItem) => failedNames(r).some((n) => hardGate(r, n));
 
   const done = async (path: string, body: object, okKey: string) => {
@@ -371,8 +381,9 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
       {held && (
         <div className="alert warn small" role="alert" data-testid="hr-held">
           <b>{t("hr.held_title")}</b>
-          <p data-testid="hr-held-reason">{t("hr.held_reason").replace("{r}", heldReason(held))}</p>
-          {first && <p data-testid="hr-held-first">{t("hr.held_first")}</p>}
+          <p data-testid="hr-held-reason">{t(activeId ? "hr.held_reason" : "hr.held_reason_none").replace("{r}", heldReason(held))}</p>
+          {afterUndo && <p data-testid="hr-held-after-undo">{t("hr.held_after_undo")}</p>}
+          {!danger(held) && !afterUndo && <p className="muted" data-testid="hr-held-optional">{t("hr.held_optional")}</p>}
           <GateDetail gate={held.gate} testid="hr-held-detail" />
           {dayRefused(held) && <p className="bad-t" data-testid="hr-held-refused">{t("hr.refused")}</p>}
           <div className="row">

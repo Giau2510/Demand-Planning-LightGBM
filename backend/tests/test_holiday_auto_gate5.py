@@ -66,7 +66,10 @@ def _held(run_id, failed, learned):
         conn.close()
 
 
-@pytest.mark.parametrize("failed", [["he_so_hop_le"], ["du_lieu_day_du"], ["cho_duyet", "kiem_chung:tat_ca"], ["loi"]])
+# A2 (owner 22/12/2026): cho_duyet_tran is no longer an approvable item (a ceiling change is applied by itself; a record
+# of the former item is refused like any unknown failure)
+@pytest.mark.parametrize("failed", [["he_so_hop_le"], ["du_lieu_day_du"], ["cho_duyet", "kiem_chung:tat_ca"], ["loi"],
+                                    ["cho_duyet_tran"]])
 def test_approve_refuses_a_hard_failure(api, learned, failed):
     _calendar_pe()
     _held("HLR-H", failed, learned)

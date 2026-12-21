@@ -1,8 +1,10 @@
 """1.4.18 fix round B-5 (advisor LE22-B-ADV-2): the gate compares per holiday type and per day (doi_lon_nhat_ngay, days
-beyond the file estimated), a change of the ceiling in use is held once (cho_duyet_tran), a run applies only the ceilings
+beyond the file estimated), a change of the ceiling in use is applied by itself unless a day moves over its threshold
+(A2, owner 22/12/2026; was: held once, cho_duyet_tran), a run applies only the ceilings
 of the types its gate compared (applies_to / carried; due() per type), the views show the comparison. Unit / integration
 with fakes: temporary app.db (conftest), small synthetic official workbook (3 target days, the window of Tet 2027 mostly
 beyond it); no live data."""
+import dataclasses
 import json
 from datetime import date, datetime
 
@@ -137,23 +139,74 @@ def test_approve_day_item_only_on_its_threshold(learned, kind, refused):
         assert auto.approve("HLR-H")["approved_run_id"] == "HLR-H"
 
 
-# ------------------------------------------------------------------ 2 ceiling change held once
-def test_changed_ceiling_in_use_is_held_once_for_approval(tmp_path, learned):
+# ------------------------------------------------------------------ 2 ceiling change: applied by itself (A2)
+# A2 (owner 22/12/2026; replaces B-5 "a change of the ceiling in use is HELD once for approval", item cho_duyet_tran):
+# the new ceiling is applied with the run when every item passes; doi_lon_nhat_ngay compares the days WITH the new
+# ceiling, so a change that moves a day by more than its threshold still holds the run (threshold not loosened)
+def _max_day_pct(g):
+    return abs(g["max_day_change"]["pct"])
+
+
+def test_changed_ceiling_in_use_is_applied_by_itself_when_no_day_moves_over_the_threshold(tmp_path, learned):
+    """(c) same factors, ceiling 1.5 -> 1.8 with the DEFAULT thresholds (day 15 %, total 5 %): the largest day change
+    stays within them -> DONE at once, no approval, ceiling_change recorded old -> new, the new ceiling in use."""
     _store(learned, "HLR-IN-USE", "DONE", _ceil({T: 1.5}))
     _store(learned, "HLR-NEW", "CHECKING", _ceil({T: 1.8}))
     g = _gate(tmp_path)
-    assert g["status"] == "HELD" and "cho_duyet_tran" in g["failed"] and g["awaiting_approval"] is True
+    assert g["status"] == "DONE" and g["failed"] == [] and g["awaiting_approval"] is False and g["auto_applied"] is True
+    assert g["day_threshold_pct"] == 15.0 and 0 < _max_day_pct(g) <= 15            # the ceiling did move some days
+    assert "cho_duyet_tran" not in [x["name"] for x in g["items"]]
     assert g["ceiling_change"][T] == {"old": 1.5, "new": 1.8, "learned": 1.8, "applied": True}
-    assert "1.5 -> 1.8" in _item(g, "cho_duyet_tran")["detail"]
+    assert g["ceiling_changed_types"] == [T]
     s = _summary("HLR-NEW")
-    assert s["ceiling"]["applies_to"] == [T] and s["ceiling"]["carried"] == {}
-    rest = set(g["failed"]) - {"cho_duyet_tran", "doi_lon_nhat_ngay"}
-    assert not rest and _item(g, "doi_lon_nhat_ngay").get("kind") in (None, auto.DAY_THRESHOLD)
+    assert s["ceiling"]["applies_to"] == [T] and s["ceiling"]["carried"] == {} and "approve" not in s
+    assert s["gate"]["auto_applied"] is True and s["gate"]["ceiling_change"][T]["new"] == 1.8
+    with db.read() as c:
+        assert store.latest_run(c, job.check_source())["run_id"] == "HLR-NEW"
+        info = auto.status_info(c, date(2027, 1, 31), job.check_source())
+        assert c.execute("SELECT COUNT(*) FROM alerts WHERE code='HOLIDAY_LEARN_HELD'").fetchone()[0] == 0
+    assert info["ceiling_in_use"]["by_type"][T] == 1.8 and info["held_warning"] is False
+    assert info["auto_applied_run"]["run_id"] == "HLR-NEW" and info["auto_applied_run"]["ceiling_changed_types"] == [T]
+    assert info["auto_applied_run"]["ceiling_change"][T]["old"] == 1.5
+    item = next(x for x in auto.runs_view()["items"] if x["run_id"] == "HLR-NEW")
+    assert item["gate"]["auto_applied"] is True and item["gate"]["ceiling_changed_types"] == [T]
+
+
+def _strong(lt, f=3.0):
+    """The same learning with every factor of its window = f (> both ceilings): the factor used is the ceiling itself,
+    so a ceiling change moves every window day (the fixture's own factors barely exceed 1.5: 1.5 -> 2.0 moves a day by
+    about 3 % only)."""
+    gf = lt.group_factors.copy()
+    gf["applied_factor"] = f
+    return dataclasses.replace(lt, group_factors=gf, sku_multipliers=lt.sku_multipliers.iloc[0:0])
+
+
+def test_ceiling_change_that_moves_a_day_over_the_threshold_holds_and_keeps_the_run_in_use(tmp_path, learned):
+    """(d) same (strong) factors, ceiling 1.5 -> 2.0 with the DEFAULT day threshold (15 %): the largest day change is
+    above it -> HELD on doi_lon_nhat_ngay (threshold kind: the owner MAY approve it), the run in use and its ceiling
+    stay, alert."""
+    _store(_strong(learned), "HLR-IN-USE", "DONE", _ceil({T: 1.5}))
+    _store(_strong(learned), "HLR-NEW", "CHECKING", _ceil({T: 2.0}))
+    g = _gate(tmp_path)
+    assert g["day_threshold_pct"] == 15.0 and _max_day_pct(g) > 15
+    assert g["status"] == "HELD" and "doi_lon_nhat_ngay" in g["failed"] and g["recheck"] is False
+    assert set(g["failed"]) <= {"doi_lon_nhat_ngay", "tong_ngay_le"}                # only the thresholds hold it
+    assert _item(g, "doi_lon_nhat_ngay")["kind"] == auto.DAY_THRESHOLD
+    assert g["awaiting_approval"] is True and g["auto_applied"] is False
+    assert g["ceiling_change"][T] == {"old": 1.5, "new": 2.0, "learned": 2.0, "applied": True}
+    with db.read() as c:
+        assert store.latest_run(c, job.check_source())["run_id"] == "HLR-IN-USE"     # previous factors kept
+        info = auto.status_info(c, date(2027, 1, 31), job.check_source())
+        a = c.execute("SELECT level, entity_id FROM alerts WHERE code='HOLIDAY_LEARN_HELD'").fetchall()
+    assert [tuple(x) for x in a] == [("WARNING", "HLR-NEW")]
+    assert info["ceiling_in_use"]["by_type"][T] == 1.5 and info["held_warning"] is True
+    assert info["awaiting_approval"] is True and info["auto_applied_run"] is None
+    # optional approval by the owner (threshold kind) applies it, with its own ceiling
     r = auto.approve(actor="owner")
     assert r["approved_run_id"] == "HLR-NEW" and _summary("HLR-NEW")["approve"]["ceiling_types"] == [T]
 
 
-def test_first_automatic_ceiling_over_a_run_without_one_is_held(tmp_path, learned):
+def test_first_automatic_ceiling_over_a_run_without_one_is_no_longer_held_for_approval(tmp_path, learned):
     conn = db.connect()
     try:                                  # a run in use learned by 1.4.17: no ceiling stored -> max_increase 1.5 in use
         store.write_learned(conn, "HLR-1417", job.check_source(), [learned], CALENDAR, {}, status="DONE")
@@ -161,8 +214,18 @@ def test_first_automatic_ceiling_over_a_run_without_one_is_held(tmp_path, learne
         conn.close()
     _store(learned, "HLR-NEW", "CHECKING", _ceil({T: 2.0}))
     g = _gate(tmp_path)
-    assert "cho_duyet_tran" in g["failed"] and g["ceiling_change"][T]["old"] == 1.5
-    assert g["ceiling_change"][T]["new"] == 2.0
+    assert "cho_duyet_tran" not in [x["name"] for x in g["items"]] and g["ceiling_change"][T]["old"] == 1.5
+    assert g["ceiling_change"][T]["new"] == 2.0 and g["ceiling_changed_types"] == [T]
+    # the fixture's factors barely exceed 1.5: 1.5 -> 2.0 moves the largest day by about 3 % (default thresholds: day
+    # 15 %, total 5 %) -> applied by itself, no approval
+    assert g["day_threshold_pct"] == 15.0 and 0 < abs(g["max_day_change"]["pct"]) <= 15
+    assert g["status"] == "DONE" and g["failed"] == [] and g["auto_applied"] is True and g["awaiting_approval"] is False
+    with db.read() as c:
+        assert store.latest_run(c, job.check_source())["run_id"] == "HLR-NEW"
+    # the next run with the same ceiling: 2.0 is in use already, nothing changes
+    _store(learned, "HLR-NEW2", "CHECKING", _ceil({T: 2.0}))
+    g2 = _gate(tmp_path, "HLR-NEW2")
+    assert g2["ceiling_changed_types"] == [] and g2["status"] == "DONE" and g2["auto_applied"] is True
 
 
 def test_fixed_mode_never_changes_a_ceiling(tmp_path, learned):
@@ -170,7 +233,8 @@ def test_fixed_mode_never_changes_a_ceiling(tmp_path, learned):
     _store(learned, "HLR-IN-USE", "DONE", _ceil({T: 1.5}))
     _store(learned, "HLR-NEW", "CHECKING", _ceil({T: 1.9}))
     g = _gate(tmp_path)
-    assert _item(g, "cho_duyet_tran")["ok"] is True and g["status"] == "DONE"
+    assert g["ceiling_changed_types"] == [] and g["status"] == "DONE"
+    assert g["ceiling_change"][T]["applied"] is False
 
 
 # ------------------------------------------------------------------ 3 only the compared types apply their ceiling
@@ -244,4 +308,6 @@ def test_runs_and_status_show_the_comparison(tmp_path, learned, monkeypatch):
     h = info["held_run"]
     assert h["run_id"] == "HLR-NEW" and h["max_day_change"] == gv["max_day_change"]
     assert h["ceiling_change"] == gv["ceiling_change"] and h["forecast_date"] == str(PE_TODAY)
+    # A2: awaiting_approval because the run is held on a threshold (approvable), not because the ceiling changed
     assert info["awaiting_approval"] is True and info["max_day_change_pct"] == 15.0
+    assert gv["auto_applied"] is False and "doi_lon_nhat_ngay" in gv["failed"] and "cho_duyet_tran" not in gv["failed"]

@@ -349,7 +349,8 @@ describe("1.4.18 learning runs, undo and approve", () => {
   const HELD = run("HLR-4", "HELD", { trigger: "AUTO", started_at: "2026-12-21T03:00:00Z", types: [{ holiday_type: "Giỗ Tổ", window: [-3, 2], years: [2026], ceiling: null }], ceiling: null,
     gate: { ok: false, failed: ["tong_ngay_le", "cho_duyet"], change_pct: 7.25, items: [] } });
 
-  it("a HELD run: a clear warning with the reason, 'first learning' note, and Duyệt và áp dụng behind a confirmation box", async () => {
+  // A2 (22/12/2026): "cho_duyet" is now only the first learning AFTER the owner's undo (not the first learning of the tool); the note says so
+  it("a HELD run: a clear warning with the reason, 'first learning after your undo' note, and Duyệt và áp dụng behind a confirmation box", async () => {
     runs = { scope_key: "BIGQUERY", active_run_id: null, items: [HELD] };
     status = { ...STATUS, auto: { ...AUTO, awaiting_approval: true, held_warning: true, held_run: { run_id: "HLR-4", failed: ["cho_duyet"], change_pct: null } } };
     answers["POST /api/holiday-effect/approve"] = { status: 200, body: { approved_run_id: "HLR-4", active_run_id: "HLR-4" } };
@@ -358,9 +359,10 @@ describe("1.4.18 learning runs, undo and approve", () => {
     expect(w.textContent).toContain("đang bị giữ lại, chưa áp vào số dự báo");
     expect(screen.getByTestId("hr-held-reason").textContent).toContain("tổng các ngày quanh lễ đổi quá mức cho phép");
     expect(screen.getByTestId("hr-held-reason").textContent).toContain("7,25 %");
-    expect(screen.getByTestId("hr-held-reason").textContent).toContain("lần học tự động đầu tiên, chờ duyệt");
-    expect(screen.getByTestId("hr-held-first").textContent).toContain("chờ duyệt");
-    expect(screen.getByTestId("hr-row").textContent).toContain("Đang giữ, chờ duyệt");
+    expect(screen.getByTestId("hr-held-reason").textContent).toContain("lần học đầu tiên sau khi bạn hoàn tác, chờ bạn duyệt");
+    expect(screen.getByTestId("hr-held-after-undo").textContent).toContain("sau khi bạn hoàn tác");
+    expect(screen.getByTestId("hr-held-reason").textContent).toContain("Chưa áp lần học này");       // no run in use: the days stay x1,0
+    expect(screen.getByTestId("hr-row").textContent).toContain("Đang giữ (chưa áp dụng)");
     expect(screen.getByTestId("hr-row").textContent).toContain("Không đạt");
     await click("hr-approve");
     expect(screen.getByTestId("hr-approve-text").textContent).toContain("DONE");
@@ -383,7 +385,8 @@ describe("1.4.18 learning runs, undo and approve", () => {
     runs = { scope_key: "BIGQUERY", active_run_id: "HLR-2", items: [{ ...HELD, gate: { ok: false, failed: ["tong_ngay_le"], change_pct: 9.5, items: [] } }, run("HLR-2", "DONE", { active: true })] };
     answers["POST /api/holiday-effect/approve"] = { status: 409, body: { code: "HOLIDAY_APPROVE_NOTHING", vi: "Không có lần học đang giữ lại nào duyệt được — chưa đổi gì.", en: "Nothing to approve.", category: "STATE" } };
     await mount();
-    expect(screen.queryByTestId("hr-held-first")).toBeNull();                          // a run is in use: not the first learning
+    expect(screen.queryByTestId("hr-held-after-undo")).toBeNull();                     // no "cho_duyet": not the first learning after an undo
+    expect(screen.getByTestId("hr-held-reason").textContent).toContain("Giữ hệ số lần trước");
     await click("hr-approve");
     await modalBtn("Duyệt và áp dụng");
     const alert = await screen.findAllByRole("alert");
@@ -423,7 +426,7 @@ describe("1.4.18 plain texts of the runs block (C-2)", () => {
     expect(reason).toContain("kiểm chứng file Excel song song không đạt (mã: muc la moi)");
     expect(reason).toContain("làm tròn trong file không khớp");
     expect(reason).toContain("kiểm tra an toàn không đạt (mã: ma la xyz)");
-    expect(reason).toContain("lần học tự động đầu tiên, chờ duyệt");
+    expect(reason).toContain("lần học đầu tiên sau khi bạn hoàn tác, chờ bạn duyệt");
     expect(reason).not.toMatch(RAW);
     const table = screen.getByTestId("hr-table").textContent!;
     expect(table).not.toMatch(/kiem_chung|lam_tron_|muc_la|ma_la|cho_duyet/);
@@ -485,12 +488,12 @@ describe("1.4.18 plain texts of the runs block (C-2)", () => {
 describe("1.4.18 what a run changes: day check, ceiling, top days (C-3)", () => {
   const DAY = (type: string, day: string, pct: number | null, method = "file") => ({ holiday_type: type, day, pct, method, total_new: 1, total_in_use: 1 });
   const GATE = {
-    ok: false, failed: ["doi_lon_nhat_ngay", "cho_duyet_tran"], change_pct: 3.4, threshold_pct: 5, day_threshold_pct: 15, forecast_date: "2027-01-30",
+    ok: false, failed: ["doi_lon_nhat_ngay"], change_pct: 3.4, threshold_pct: 5, day_threshold_pct: 15, forecast_date: "2027-01-30",
     max_day_change: DAY("Tết Âm lịch", "2027-02-05", 22.5),
     day_changes_top: [DAY("Tết Âm lịch", "2027-02-05", 22.5), DAY("Tết Âm lịch", "2027-02-04", -9.1, "thay_the"), DAY("Giỗ Tổ", "2027-04-16", null, "khong_kiem_duoc"),
       DAY("Tết Âm lịch", "2027-02-06", 4), DAY("Tết Âm lịch", "2027-02-07", 3), DAY("Tết Âm lịch", "2027-02-08", 2)],
     ceiling_change: { "Tết Âm lịch": { old: 1.5, new: 1.9, learned: 1.9, applied: true }, "Giỗ Tổ": { old: 1.5, new: 1.5, learned: 1.5, applied: true }, "Quốc khánh": { old: 1.5, new: 1.8, applied: false } },
-    items: [{ name: "doi_lon_nhat_ngay", ok: false, kind: "nguong" }, { name: "cho_duyet_tran", ok: false }],
+    items: [{ name: "doi_lon_nhat_ngay", ok: false, kind: "nguong" }],
   };
   const HELD2 = run("HLR-8", "HELD", { trigger: "AUTO", started_at: "2026-12-21T03:00:00Z", gate: GATE });
 
@@ -499,7 +502,10 @@ describe("1.4.18 what a run changes: day check, ceiling, top days (C-3)", () => 
     await mount();
     const reason = screen.getByTestId("hr-held-reason").textContent!;
     expect(reason).toContain("có một ngày lễ đổi nhiều hơn mức cho phép");
-    expect(reason).toContain("trần tăng đang dùng sẽ đổi, chờ chủ dự án duyệt một lần");
+    // A2: the ceiling change is no longer an approval item; the held reason names the threshold reached with both numbers
+    expect(reason).toContain("Giữ hệ số lần trước");
+    expect(reason).toContain("một ngày lễ vượt ngưỡng (22,5 % so với ngưỡng 15 %)");
+    expect(reason).not.toContain("chờ chủ dự án duyệt");
     expect(reason).not.toContain("mã:");
     expect(reason).not.toMatch(/doi_lon|cho_duyet|_/);
   });
@@ -524,7 +530,7 @@ describe("1.4.18 what a run changes: day check, ceiling, top days (C-3)", () => 
     expect(screen.getByTestId("hr-held").textContent).not.toMatch(/doi_lon|cho_duyet|thay_the|khong_kiem|day_changes/);
   });
 
-  it("the approve box shows the same details; soft checks only (day threshold + ceiling approval) are not the danger style", async () => {
+  it("the approve box shows the same details; a soft check only (day threshold) is not the danger style", async () => {
     runs = { scope_key: "BIGQUERY", active_run_id: "HLR-2", items: [HELD2, run("HLR-2", "DONE", { active: true })] };
     await mount();
     await click("hr-approve");
@@ -625,5 +631,81 @@ describe("1.4.18 what a run changes: day check, ceiling, top days (C-3)", () => 
     expect(writes()).toHaveLength(1);
     expect(writes()[0]).toMatchObject({ url: "/api/settings-advanced/preview", body: { changes: [{ section: "holiday_effect", key: "auto_learn_max_day_change_pct", value: 20 }] } });
     expect(screen.getByTestId("hs-confirm-text").textContent).toContain("Mức đổi tối đa của một ngày lễ (%): 15 → 20");
+  });
+});
+
+// A2 (owner 22/12/2026): no approval gate for the first learning or a ceiling change; applied by itself when the safety check passes;
+// a threshold reached keeps the previous factors with a warning; only the first learning after the owner's undo waits.
+describe("1.4.18 A2: applied by itself, warning when a threshold is reached, wait only after an undo", () => {
+  const APPLIED = { run_id: "HLR-2", at: "2026-12-22T03:00:00Z", ceiling_change: { "Tết Âm lịch": { old: 1.5, new: 1.62, learned: 1.62, applied: true }, "Giỗ Tổ": { old: 1.5, new: 1.5 } },
+    ceiling_changed_types: ["Tết Âm lịch"] };
+
+  it("the latest learning applied by itself: the time, the ceiling that changed (old -> new) and how to undo; nothing is waiting", async () => {
+    status = { ...STATUS, auto: { ...AUTO, auto_applied_run: APPLIED } };
+    await mount();
+    const b = screen.getByTestId("hl-autoapplied");
+    expect(b.textContent).toContain("Đã tự áp dụng lúc 22/12/2026 10:00");
+    expect(screen.getByTestId("hl-autoapplied-ceil").textContent).toContain("Trần tăng đã đổi: Tết Âm lịch x1,5 → x1,62");
+    expect(screen.getByTestId("hl-autoapplied-ceil").textContent).not.toContain("Giỗ Tổ");
+    expect(b.textContent).toContain("Hoàn tác về lần học trước");
+    expect(b.textContent).toContain("chờ bạn duyệt");                                  // after an undo the next learning waits
+    expect(screen.queryByTestId("hr-held")).toBeNull();
+    expect((screen.getByTestId("hr-undo") as HTMLButtonElement).disabled).toBe(false);   // the undo button of the history
+  });
+
+  it("applied by itself without a ceiling change: only the time line; no auto_applied_run (null / old answer): no line", async () => {
+    status = { ...STATUS, auto: { ...AUTO, auto_applied_run: { ...APPLIED, ceiling_changed_types: [], ceiling_change: {} } } };
+    await mount();
+    expect(screen.getByTestId("hl-autoapplied")).toBeTruthy();
+    expect(screen.queryByTestId("hl-autoapplied-ceil")).toBeNull();
+    cleanup();
+    status = { ...STATUS, auto: { ...AUTO, auto_applied_run: null } };
+    await mount();
+    expect(screen.queryByTestId("hl-autoapplied")).toBeNull();
+    cleanup();
+    status = STATUS;                                                                  // key absent
+    await mount();
+    expect(screen.queryByTestId("hl-autoapplied")).toBeNull();
+  });
+
+  it("a threshold reached: keeps the previous factors and says which item is over its threshold (x % against y %); approving by hand is optional", async () => {
+    const over = run("HLR-20", "HELD", { trigger: "AUTO", started_at: "2026-12-22T03:00:00Z",
+      gate: { ok: false, failed: ["tong_ngay_le"], change_pct: 7.25, threshold_pct: 5, items: [{ name: "tong_ngay_le", ok: false }] } });
+    runs = { scope_key: "BIGQUERY", active_run_id: "HLR-2", items: [over, run("HLR-2", "DONE", { active: true })] };
+    status = { ...STATUS, auto: { ...AUTO, awaiting_approval: true, held_warning: true, held_run: { run_id: "HLR-20", failed: ["tong_ngay_le"], change_pct: 7.25 } } };
+    await mount();
+    const r = screen.getByTestId("hr-held-reason").textContent!;
+    expect(r).toContain("Giữ hệ số lần trước");
+    expect(r).toContain("tổng ngày lễ vượt ngưỡng (7,25 % so với ngưỡng 5 %)");
+    expect(screen.queryByTestId("hr-held-after-undo")).toBeNull();
+    expect(screen.getByTestId("hr-held-optional").textContent).toContain("không bắt buộc");
+    expect((screen.getByTestId("hr-approve") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("after the owner's undo the first learning waits: a note says so; with a hard failure the optional line is not shown", async () => {
+    const wait = run("HLR-21", "HELD", { trigger: "AUTO", started_at: "2026-12-22T03:00:00Z", gate: { ok: false, failed: ["cho_duyet"], change_pct: null, items: [] } });
+    runs = { scope_key: "BIGQUERY", active_run_id: null, items: [wait, run("HLR-2", "UNDONE")] };
+    await mount();
+    expect(screen.getByTestId("hr-held-after-undo").textContent).toContain("sau khi bạn hoàn tác");
+    expect(screen.getByTestId("hr-held-reason").textContent).toContain("lần học đầu tiên sau khi bạn hoàn tác, chờ bạn duyệt");
+    cleanup();
+    const hard = run("HLR-22", "HELD", { trigger: "AUTO", gate: { ok: false, failed: ["lam_tron_file"], change_pct: null, items: [] } });
+    runs = { scope_key: "BIGQUERY", active_run_id: null, items: [hard] };
+    await mount();
+    expect(screen.queryByTestId("hr-held-optional")).toBeNull();
+    expect(screen.queryByTestId("hr-held-after-undo")).toBeNull();
+  });
+
+  it("the ceiling approval is gone: 'cho_duyet_tran' is not a soft check (a raw legacy code is a plain danger sentence, never approvable as soft); the texts say 'tự áp dụng'", async () => {
+    const legacy = run("HLR-23", "HELD", { trigger: "AUTO", gate: { ok: false, failed: ["cho_duyet_tran"], change_pct: null, items: [] } });
+    runs = { scope_key: "BIGQUERY", active_run_id: "HLR-2", items: [legacy, run("HLR-2", "DONE", { active: true })] };
+    await mount();
+    expect(screen.getByTestId("hr-held-reason").textContent).toContain("kiểm tra an toàn không đạt");
+    await click("hr-approve");
+    expect(screen.getByTestId("hr-approve-failed").className).toContain("bad");
+    await act(async () => { fireEvent.click(screen.getByText("Hủy")); });
+    expect(screen.getByTestId("hr-intro").textContent).toContain("tự áp dụng nếu kiểm an toàn đạt");
+    expect(screen.getByTestId("hr-intro").textContent).toContain("giữ hệ số cũ và cảnh báo");
+    expect(screen.getByTestId("hs-block").textContent).toContain("tự áp dụng nếu kiểm an toàn đạt; chạm ngưỡng thì giữ hệ số cũ và cảnh báo");
   });
 });

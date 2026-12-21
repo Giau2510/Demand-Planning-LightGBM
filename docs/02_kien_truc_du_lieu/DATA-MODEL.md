@@ -488,7 +488,7 @@ report_subdir) and `feature_table` (per-feature rules); new `model` keys `featur
     new read from BigQuery at the next `HOLIDAY_LEARN`. Never create or fill it by hand; `DF_HOLIDAY_DIR` moves it, for trials only.
 * Status contract of `holiday_learn_runs.status` (1.4.18, no migration: the column is free text; data-check WARN
   `holiday_learn_run_status`): RUNNING (learning under way), CHECKING (automatic run stored, safety gate not done yet),
-  DONE, HELD (automatic run that did not pass the gate, or the first automatic run waiting for the owner's approval),
+  DONE, HELD (automatic run that did not pass the gate - a threshold reached keeps the previous run; since 22/12/2026 only the first automatic run after the owner's undo waits for approval, the first learning of the tool is applied by itself),
   UNDONE (a DONE run the owner undid), FAILED, SKIPPED. ONLY the newest DONE run of a scope is ever applied
   (`store.latest_run`); the `holiday_factors` / `holiday_sku_multipliers` rows of a run in any other status are never
   applied and are NEVER deleted (an UNDONE run stays readable for the exports that pinned it: `adjust.from_pin`; a HELD

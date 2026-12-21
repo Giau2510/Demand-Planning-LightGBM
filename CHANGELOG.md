@@ -120,6 +120,20 @@ Every behaviour below is unchanged by default except the old-path window start (
     own ceiling is applied and every type carries the ceiling stored by the run in use (a later switch to auto never
     drops a type to max_increase without a gate). Switched-off types (`disabled_types`) are neither compared nor held.
     Tests: `backend/tests/test_holiday_auto_gate8.py`.
+  - 22/12/2026: the automatic learning is never planned while D-0 is paused for maintenance (`d0_pause.is_paused`, `jobs/scheduler.py::_plan_holiday_auto`; looked at again after HOLIDAY_AUTO_RECHECK): the first learning of a fresh install cannot start inside the install chain.
+  - Owner decision 22/12/2026 (round A2, replaces the approval rules of rounds B-2 / B-4 / B-5 above; the risk "applied
+    without waiting for approval" was accepted by the owner in writing): (a) NO approval gate for the first automatic
+    learning ("lan tu hoc dau tien luon HELD") nor for a ceiling change (the item `cho_duyet_tran` is removed): a run
+    that passes every other item is DONE and applied by itself (`gate.auto_applied`, `gate.at`,
+    `gate.ceiling_changed_types`, status `auto.auto_applied_run`); a threshold reached keeps the factors of the previous
+    run (HELD), shows a warning in the card with "x % against the threshold y %" and the alert `HOLIDAY_LEARN_HELD`;
+    approving a held run by hand stays possible but optional (`awaiting_approval`). The hard ceiling (setting, default
+    2.0) still bounds the ceiling. (b) The wait for approval stays ONLY for the first learning after the owner pressed
+    Undo (`cho_duyet`, "sau-hoan-tac"). Card "Lich ngay le": line "applied by itself at <time>" with the ceiling that
+    changed (old -> new) and a note that the next learning after an undo waits; texts of the settings, the history and
+    the held warning say "learns N days before a holiday and applies by itself when the safety check passes; a threshold
+    reached keeps the old factors and warns". Tests: backend `test_holiday_auto*.py`, frontend
+    `src/v1418-holiday-auto.test.tsx`.
 
 ## Unreleased / 1.4.17 (holiday effect: calendar, factor learning, parallel Excel - not released, not installed)
 
