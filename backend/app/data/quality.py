@@ -9,7 +9,7 @@ import pandas as pd
 from .. import db
 from .. import settings_service as ss
 from ..timeutil import now_iso, today_vn
-from .demand import data_window, load_demand
+from .demand import load_demand
 
 
 def build_report(scope: dict, conn=None, persist: bool = True) -> dict:
@@ -18,7 +18,9 @@ def build_report(scope: dict, conn=None, persist: bool = True) -> dict:
     try:
         mcfg = ss.get("model", c)
         pol = ss.get("data_policy", c)
-        win = data_window(c, scope=scope)      # 1.2.9b: same start rule as the training
+        from ..ml import pipeline   # imported here: pipeline imports this module
+        # 1.2.9b: same start rule as the training; 1.4.18: and the same open-hours start (pipeline.model_window)
+        win = pipeline.model_window(c, scope, context="data-quality report")
         # the report judges the MODEL INPUT (the data window); stored rows outside it are counted, never used
         outside = c.execute("SELECT COALESCE(SUM(order_date < ?), 0), COALESCE(SUM(order_date > ?), 0) FROM demand_daily "
                             "WHERE scope_key=?", (win["start"], win["end"], scope["scope_key"])).fetchone()

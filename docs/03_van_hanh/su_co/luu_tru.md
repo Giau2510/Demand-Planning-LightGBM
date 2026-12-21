@@ -18,7 +18,7 @@ Tài liệu gộp ngày 03/11/2026 theo bảng 1.3 (cấu trúc lại tài liệ
 
 Nguồn: `reports\demandforecast_fix_storage_report_20261014_102811.md` (worktree MAIN).
 
-Ngày: 2026-10-14 · Phiên bản: 1.0.0 → **1.1.0** · Thư mục dự án: `D:\Buymed\Lightgbm AI`
+Ngày: 2026-10-14 · Phiên bản: 1.0.0 → **1.1.0** · Thư mục dự án: `<thư mục dự án>`
 
 **Kết luận:** các tiêu chí nghiệm thu đã đạt, có bằng chứng từ lệnh đã chạy thật (mục 9).
 Trong quá trình làm có **một sự cố do tôi gây ra**: test đã ghi nhầm vào database thật. Sự cố đã được khôi phục
@@ -107,12 +107,12 @@ Runner coi `NO_ACTIVE_DATASET` là lỗi cứng nên ghi job FAILED và tạo 2 
 
 | Mục | Trước (1.0.0) | Sau (1.1.0, đang dùng) |
 |---|---|---|
-| Database | `%LOCALAPPDATA%\DemandForecast\db\app.db` | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` |
-| Mô hình | `…\DemandForecast\models` | `D:\Buymed\Lightgbm AI\data\runtime\models` |
-| Log runtime (nguồn chính duy nhất) | `…\DemandForecast\logs` | `D:\Buymed\Lightgbm AI\logs\runtime` (log cũ được **sao chép** vào `legacy-20261014_102304\`) |
-| Backup | `…\DemandForecast\backups` | `D:\Buymed\Lightgbm AI\backups` |
-| Báo cáo chẩn đoán | — | `D:\Buymed\Lightgbm AI\reports` |
-| Log phát triển/test | — | `D:\Buymed\Lightgbm AI\logs\development` |
+| Database | `%LOCALAPPDATA%\DemandForecast\db\app.db` | `<thư mục dự án>\data\runtime\db\app.db` |
+| Mô hình | `…\DemandForecast\models` | `<thư mục dự án>\data\runtime\models` |
+| Log runtime (nguồn chính duy nhất) | `…\DemandForecast\logs` | `<thư mục dự án>\logs\runtime` (log cũ được **sao chép** vào `legacy-20261014_102304\`) |
+| Backup | `…\DemandForecast\backups` | `<thư mục dự án>\backups` |
+| Báo cáo chẩn đoán | — | `<thư mục dự án>\reports` |
+| Log phát triển/test | — | `<thư mục dự án>\logs\development` |
 | File xuất | tải qua trình duyệt | tải qua trình duyệt (máy chủ không lưu) |
 | Cấu hình đường dẫn | — | `%LOCALAPPDATA%\DemandForecast\storage.json` (vị trí cố định theo người dùng; không chứa secret) |
 
@@ -120,7 +120,7 @@ Chạy từ shortcut, từ script, từ thư mục cài đặt, từ repo, hay t
 
 ### 5. Database chính hiện tại
 
-`D:\Buymed\Lightgbm AI\data\runtime\db\app.db`: schema v2, `integrity_check` ok, FK 0, 1 lô DEMO ACTIVE
+`<thư mục dự án>\data\runtime\db\app.db`: schema v2, `integrity_check` ok, FK 0, 1 lô DEMO ACTIVE
 `DEMO-20261014022115-402AB7`, 93 157 dòng đơn hàng. Ứng dụng **1.1.0 đang chạy** tại http://127.0.0.1:8765.
 
 DB cũ đã được **đổi tên** (không xóa) thành `%LOCALAPPDATA%\DemandForecast\db.migrated-20261014_102304\`.
@@ -139,7 +139,7 @@ Tại chỗ cũ có một **file** tên `db`; nếu lỡ chạy bản 1.0.0, nó
 
 | Backup | Xác minh |
 |---|---|
-| `D:\Buymed\Lightgbm AI\backups\backup-20261014-102304-pre-storage-migration.zip` | Giải nén → `integrity_check` = ok → số dòng mọi bảng, schema version và danh sách đối tượng khớp với nguồn (`counts_match: true`, `diffs: []`) |
+| `<thư mục dự án>\backups\backup-20261014-102304-pre-storage-migration.zip` | Giải nén → `integrity_check` = ok → số dòng mọi bảng, schema version và danh sách đối tượng khớp với nguồn (`counts_match: true`, `diffs: []`) |
 | `%LOCALAPPDATA%\DemandForecast\backups\backup-20261014-102159-cli.zip` (trước khi cài 1.1.0) | integrity kiểm tra lúc tạo |
 | `…\backup-20261014-100928-pre-migration-v1.zip` | Đã dùng để khôi phục sau sự cố (so khớp từng dòng) |
 | `…\backup-20261014-101210-pre-restore.zip` | Trạng thái DB bị test ghi nhầm, giữ lại để truy vết |
@@ -181,7 +181,7 @@ Blocked: BigQuery thật (chưa có dataset/credentials, không thuộc phạm v
 
 ### 10. Build & gói phát hành
 
-- `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.0-win64-portable.zip` (96,6 MB)
+- `<thư mục dự án>\dist\DemandForecast-1.1.0-win64-portable.zip` (96,6 MB)
 - `dist\DemandForecast-1.1.0\` — có runtime Python nhúng, đã tự kiểm tra LightGBM huấn luyện/dự báo được
 - Đã cài vào `%LOCALAPPDATA%\Programs\DemandForecast\1.1.0`. Bản 1.0.0 giữ nguyên bên cạnh để rollback.
 - **Chưa** kiểm tra trên một máy Windows sạch thật; mới kiểm tra trên máy này với thư mục cô lập.
@@ -203,7 +203,7 @@ Blocked: BigQuery thật (chưa có dataset/credentials, không thuộc phạm v
 1. Ứng dụng đang chạy. Nếu không, mở shortcut **Demand Forecasting** trên Desktop (trỏ tới 1.1.0).
 2. Mở http://127.0.0.1:8765 → **Tổng quan** → **Tạo dữ liệu Demo** (bấm hai lần để kiểm tra lỗi cũ) →
    **Huấn luyện & dự báo ngay**.
-3. Xem **Hệ thống & sao lưu → Vị trí lưu trữ đang dùng**: database phải ở `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`.
+3. Xem **Hệ thống & sao lưu → Vị trí lưu trữ đang dùng**: database phải ở `<thư mục dự án>\data\runtime\db\app.db`.
    Bấm *Kiểm tra toàn vẹn database*.
 
 ### 13. Xác nhận về xóa dữ liệu
@@ -226,7 +226,7 @@ Thay đổi mã ứng dụng duy nhất là nhánh Linux của `app.cli._pid_ali
 
 | | Trước | Sau |
 |---|---|---|
-| Project `D:\Buymed\Lightgbm AI` | **6.875,6 MB** (163.971 file) | **988,1 MB** (20.108 file) |
+| Project `<thư mục dự án>` | **6.875,6 MB** (163.971 file) | **988,1 MB** (20.108 file) |
 | `dist\` | 3.873,0 MB | 191,5 MB (gói 1.1.8 + 1.1.6 + `.cache`) |
 | `release\` | 2.208,0 MB | không còn |
 | `.venv\` / `backups\` / `frontend\` / `data\` | 434,3 / 209,3 / 87,8 / 54,2 MB | không đổi |
@@ -371,11 +371,11 @@ Ngày: 2026-10-14 12:19 (giờ VN).
 
 | Câu hỏi | Kết luận |
 |---|---|
-| `storage.json` có thực sự bị thiếu không? | **Không.** File tồn tại và hợp lệ tại `C:\Users\Giau Vo\AppData\Local\DemandForecast\storage.json`: 399 byte, ghi lúc 10:23:06 bởi lần di chuyển 20261014_102304, SHA-256 `8D79DBDD…FDE047`. Xác nhận độc lập bằng `Test-Path`, `cmd dir /a`, .NET `File.Exists`, và bằng API của chính ứng dụng đang chạy (`storage_config_exists=true`, mọi `sources = storage.json`). |
+| `storage.json` có thực sự bị thiếu không? | **Không.** File tồn tại và hợp lệ tại `C:\Users\<tài khoản Windows>\AppData\Local\DemandForecast\storage.json`: 399 byte, ghi lúc 10:23:06 bởi lần di chuyển 20261014_102304, SHA-256 `8D79DBDD…FDE047`. Xác nhận độc lập bằng `Test-Path`, `cmd dir /a`, .NET `File.Exists`, và bằng API của chính ứng dụng đang chạy (`storage_config_exists=true`, mọi `sources = storage.json`). |
 | Lỗi cài đặt? | **Không.** `install.ps1` không đọc, ghi hay xóa `storage.json`. |
 | Lỗi di chuyển dữ liệu? | **Không.** Lần di chuyển đã ghi `storage.json`, và lịch sử ghi nhận trạng thái `SUCCEEDED`. |
-| Lỗi phân giải đường dẫn? | **Không** với trạng thái hiện tại: ứng dụng đang dùng đúng `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`. Tuy nhiên tôi tìm thấy **một lỗ hổng tiềm ẩn** cho trường hợp file *thật sự* bị mất (mục 3), và đã sửa. |
-| Cấu hình có trỏ đúng 4 đường dẫn yêu cầu không? | **Có.** data `D:\Buymed\Lightgbm AI\data\runtime`, logs `…\logs\runtime`, backups `…\backups`, reports `…\reports`. |
+| Lỗi phân giải đường dẫn? | **Không** với trạng thái hiện tại: ứng dụng đang dùng đúng `<thư mục dự án>\data\runtime\db\app.db`. Tuy nhiên tôi tìm thấy **một lỗ hổng tiềm ẩn** cho trường hợp file *thật sự* bị mất (mục 3), và đã sửa. |
+| Cấu hình có trỏ đúng 4 đường dẫn yêu cầu không? | **Có.** data `<thư mục dự án>\data\runtime`, logs `…\logs\runtime`, backups `…\backups`, reports `…\reports`. |
 
 **Lý do có thể khiến bạn không tìm thấy file** (chưa xác minh được lý do nào là đúng):
 - `storage.json` theo thiết kế **chỉ** nằm ở `%LOCALAPPDATA%\DemandForecast`, không nằm trong thư mục runtime trên ổ D,
@@ -390,7 +390,7 @@ Ngày: 2026-10-14 12:19 (giờ VN).
 | Kiểm tra | Kết quả |
 |---|---|
 | `storage.json.storage_id` | `6cff0821634b0447` |
-| `D:\…\data\runtime\storage-id.json` | `storage_id = 6cff0821634b0447` (khớp), `migrated_from = C:\Users\Giau Vo\AppData\Local\DemandForecast` (khớp nguồn của lần di chuyển), `created_at = 2026-10-14T03:23:06Z` (bằng `finished_at` của lần di chuyển) |
+| `D:\…\data\runtime\storage-id.json` | `storage_id = 6cff0821634b0447` (khớp), `migrated_from = C:\Users\<tài khoản Windows>\AppData\Local\DemandForecast` (khớp nguồn của lần di chuyển), `created_at = 2026-10-14T03:23:06Z` (bằng `finished_at` của lần di chuyển) |
 | `storage-migrations.json` (cạnh `storage.json`) | 1 sự kiện: `20261014_102304 SUCCEEDED`; đích trùng đúng 4 đường dẫn yêu cầu |
 | `storage-migration-20261014_102304.json` (ở đích) | Trùng `stamp`, `status` và `target` với lịch sử |
 | `runtime.json` | pid 10100, port 8765 (khớp tiến trình đang chạy); token tắt máy **không được in ra** |
@@ -537,7 +537,7 @@ mã nguồn, build lại gói, rồi cài lại:
 Backup chủ động trước mỗi vòng, đều được xác minh: giải nén → `integrity_check` → so số dòng và đối tượng schema với
 DB thật → đọc lại lô ACTIVE và tổng số lượng.
 
-| File (trong `D:\Buymed\Lightgbm AI\backups\`) | Tạo bởi | Xác minh |
+| File (trong `<thư mục dự án>\backups\`) | Tạo bởi | Xác minh |
 |---|---|---|
 | `backup-20261014-135327-cli.zip` (8,6 MB) | tôi, trước vòng 1 | integrity ok; số dòng và đối tượng khớp; đọc lại: ACTIVE `CB692D`, 93 157 dòng, tổng 1 015 057 |
 | `backup-20261014-135442-cli.zip` | `install.ps1` vòng 1 | integrity kiểm tra lúc tạo |
@@ -571,7 +571,7 @@ storage 3 lần liên tiếp 22/22, toàn bộ 102/102.
 
 ### 5. Bằng chứng ứng dụng dùng đúng database thật
 
-- `GET /api/system/paths`: `db_path = D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, mọi nguồn = `storage.json`.
+- `GET /api/system/paths`: `db_path = <thư mục dự án>\data\runtime\db\app.db`, mọi nguồn = `storage.json`.
 - Log khởi động 07:45:52Z: `version 1.1.0`, cùng `db_path`, `path_sources = storage.json`, `db_created_now = false`.
 - Smoke chỉ đọc: database dự kiến, integrity + FK, lô ACTIVE không đổi, lịch sử forecast không đổi, diagnostics, UI —
   7/7 đạt.

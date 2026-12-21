@@ -166,6 +166,14 @@ blocks. Model-input start rule `data_policy.training_start_rule`:
 `OPEN_HOURS_COVERAGE` starts training, backtest, forecast panel and the checks at the first STORED day with open hours
 (computed from the rows at each use); the earlier days stay stored and loaded (never deleted), each run records what was
 left out (`data_window.excluded_summary`).
+1.4.18: the OLD LightGBM path (training `ml/pipeline.train_and_publish`, the daily refresh panel
+`ml/daily_refresh.build_refresh_panel`, the feature preview and the data-quality report; one function,
+`ml/pipeline.model_window`) also starts its model input at `max(window start, sel2_pipeline.open_hours_known_from)`
+(default 2025-01-07; the setting empty = no clamp), the rule the SEL2 path has had since 1.4.17: the BIGQUERY source writes
+NULL (2024) or 0 (01-06/01/2025) for open hours it does not know, which is no value. Only the BIGQUERY source (the
+one with open hours) is clamped; a window that starts on or after the date is unchanged. Only the model input changes:
+the stored rows are never touched, and the window of a run records the date, the start before and the demand rows left
+out (`data_window.open_hours_known_from`).
 
 Customer counts (schema 8, migration 0008, `app/data/customers.py`): `customer_count`, `repeat_customer_count`,
 `repeat_interval_days_sum` per day x SKU x FC, computed inside BigQuery from the optional `bigquery.customer_id_column`
@@ -193,7 +201,9 @@ Customer counts (schema 8, migration 0008, `app/data/customers.py`): `customer_c
 | 1.3.1 `forecast_refresh_runs.forecast_date` / `data_as_of`, `forecast_refresh_values.target_date`, `actual_daily.date`, `sku_group.computed_for` | Vietnam calendar dates (day D of the refresh = `timeutil.today_vn()`; data up to D-1) | `ml/daily_refresh.py`, `ml/sku_group.py` |
 
 **Model-input window (1.1.7).** Training, backtest, forecast panels and the data-quality report use only complete
-Vietnam days from `data_policy.window_start_date` (default 2026-01-01) to yesterday (`data.demand.data_window`).
+Vietnam days from `data_policy.window_start_date` (default 2026-01-01) to yesterday (`data.demand.data_window`;
+1.4.18: for the BIGQUERY source the start is never before `sel2_pipeline.open_hours_known_from`, default 2025-01-07, empty =
+no clamp, through `ml/pipeline.model_window`: the open hours before it are no value; stored data does not change).
 A day closes at 00:00 Asia/Ho_Chi_Minh; today's partial day is D0-only; future dates are never used. Rows stored
 outside the window are kept and counted (`demand_rows_before_window`, `demand_rows_after_window_end`). The window used
 is stored per training run (`feature_config_json.data_window`) and the run's own `train_start..train_end` is used to
@@ -423,6 +433,20 @@ report_subdir) and `feature_table` (per-feature rules); new `model` keys `featur
 * `holiday_calendar` (`id` AUTOINCREMENT, `year`, `holiday_type` free text <= 60 characters, `date_from`, `date_to` inclusive,
   `note` default '', `created_at`, `updated_at`): `UNIQUE (holiday_type, date_from, date_to)`, `CHECK (date_to >= date_from)`.
   Two periods of the same type may not share a day: enforced by the service (`HOLIDAY_OVERLAP`), not by a constraint.
+  1.4.18, migration 0015 (schema 15, additive): `anchor_date TEXT NULL` (no default, the seeded rows stay NULL), optional
+  anchor day of the period; when set it must lie in `date_from .. date_to` (service `HOLIDAY_ANCHOR_INVALID`, data-check
+  `holiday_calendar_anchor`; no constraint). NULL = the behaviour of 1.4.17 (k counted from `date_from`); set = the
+  factors are learned and applied with k = day - `anchor_date`, the base period and the excluded days staying on
+  `date_from .. date_to`; the days from `date_from` to the day before the anchor are phase PRE (k < 0). Not part of the
+  unique key. `calendar_json` of a run and the export pin carry it only when set; `summary_json` of a run records the
+  anchor days used per learned type (diagnostics `frame`, only when one was used). A learned type whose anchor days no
+  longer match the calendar is not applied until learned again (export pin `relearn_types`). A PUT without the field
+  keeps the stored anchor; null / "" clears it. Export pins with a 4th element (anchor) exist only from 1.4.18: 1.4.17
+  cannot read them (the page then shows the model's numbers), which matters only if such pins survive a rollback; the
+  rollback restores the pre-upgrade backup, which holds none.
+  Rollback of 0015 alone, on a COPY only: `ALTER TABLE holiday_calendar DROP COLUMN anchor_date`, then
+  `DELETE FROM schema_migrations WHERE version = 15`; 1.4.17 does not open a schema-15 database (restore the pre-upgrade
+  backup).
 * `holiday_calendar_history` (`id` AUTOINCREMENT, `calendar_id` kept after a DELETE, `action` CREATE / UPDATE / DELETE,
   `old_json`, `new_json`, `actor`, `at`): one row per change, written in the same transaction as the change.
 * `holiday_learn_runs` (`run_id` PK, `started_at`, `finished_at` NULL while running, `status`, `scope_key` default
@@ -442,3 +466,41 @@ report_subdir) and `feature_table` (per-feature rules); new `model` keys `featur
   database. Going back to 1.4.16 means restoring the backup taken before the upgrade (as for 0004-0013). On a COPY only,
   the reverse statements are written at the top of `0014_holiday_effect.sql`: `DROP TABLE` of the five tables, then
   `DELETE FROM schema_migrations WHERE version = 14`.
+* `history.sqlite` (outside the database; the file list is in section 7): the sales-history cache of the holiday-effect
+  learning, `<data>\le-tet\history.sqlite` (+ `-wal`, `-shm`; `paths.holiday_dir()`, `holiday/history.py`). A SEPARATE SQLite file,
+  never `app.db` (`open_history` refuses a path named `app.db*` or equal to the live database).
+  * Content: the BigQuery aggregate of `connector.fetch_daily_agg` (same filters and exclusions as the D-1 demand), one row per
+    order day x FC x SKU, including days before `data_policy.window_start_date` (owner 19/12/2026, only for learning the factors;
+    nothing else reads those days). Tables: `daily` (`order_date`, `fc_code`, `sku_code`, `qty`, `n_orders`; PK on the first three),
+    `stage_daily` (staging of the load being read, empty between loads), `loads` (one row per load: range, rows, qty,
+    estimated bytes, status OK / FAILED / RUNNING / ABANDONED), `meta` (`schema_version` = '1', `last_ok_load_id`).
+  * Who writes it: only the manual job `HOLIDAY_LEARN` (button "Lich ngay le" / `POST /api/holiday-effect/learn`; no schedule). The
+    file is created by the first run (`open_history` creates the folder, the file and the tables when missing); the job reads from
+    BigQuery only the days the OK loads do not cover yet (dry run first, `maximum_bytes_billed` cap, read-only), refuses the load when
+    the disk has less than 37 GB free (default) and stops it when the file grows by more than 2 GB (default). A load replaces exactly its day range in one
+    transaction; a broken-looking answer (no row, or a total below half of the stored one) is FAILED (`HOLIDAY_HISTORY_EMPTY`) and
+    leaves `daily` unchanged.
+  * Who reads it: the same job (`read_frame`, `coverage`) to compute the factors, and the status view of the card (`coverage`,
+    read-only, empty when the file does not exist). The daily forecast and the Excel export (`holiday/adjust.py`) never open it: they
+    use only the learned factors stored in `app.db` (`holiday_learn_runs`, `holiday_factors`, `holiday_sku_multipliers`).
+  * Not required: an installation without the file works (no learning run yet = no factor applied, the numbers are unchanged).
+    It is a rebuildable cache, not in the database backups and not in the DB comparisons of the install chain; losing it costs only a
+    new read from BigQuery at the next `HOLIDAY_LEARN`. Never create or fill it by hand; `DF_HOLIDAY_DIR` moves it, for trials only.
+* Status contract of `holiday_learn_runs.status` (1.4.18, no migration: the column is free text; data-check WARN
+  `holiday_learn_run_status`): RUNNING (learning under way), CHECKING (automatic run stored, safety gate not done yet),
+  DONE, HELD (automatic run that did not pass the gate, or the first automatic run waiting for the owner's approval),
+  UNDONE (a DONE run the owner undid), FAILED, SKIPPED. ONLY the newest DONE run of a scope is ever applied
+  (`store.latest_run`); the `holiday_factors` / `holiday_sku_multipliers` rows of a run in any other status are never
+  applied and are NEVER deleted (an UNDONE run stays readable for the exports that pinned it: `adjust.from_pin`; a HELD
+  run can become DONE through `POST /api/holiday-effect/approve`). Status changes: CHECKING -> DONE / HELD (gate),
+  HELD -> DONE (approve), DONE -> UNDONE (undo), RUNNING / CHECKING -> FAILED (error, or a killed process at the next
+  start). `summary_json` holds `types`, `ceiling` (automatic ceiling per type), `trigger`, `job`, `gate`, `undo` /
+  `approve`; closing a row merges its `job` key, never replaces the document. B-5: `ceiling.applies_to` (AUTO runs
+  only) lists the types whose own computed ceiling the run applies (those its gate compared day by day; `[]` until the
+  gate ran); every other type uses `ceiling.carried` (the ceiling in use at gate time) or `max_increase`; a ceiling
+  without `applies_to` (manual run, or stored before B-5) applies every type. B-6: in mode fixed an AUTO run applies
+  no own ceiling (`applies_to` empty) and carries the ceiling stored by the run in use for every type. Data checks (WARN only): unknown status,
+  RUNNING / CHECKING older than 1 day, factor rows without their run, DONE run without factor rows.
+* Rollback to 1.4.17 (same schema 15): 1.4.17 ignores `summary_json["ceiling"]` and the HELD / UNDONE / CHECKING rows
+  (it applies the newest DONE run), so the ceiling goes back to the fixed `holiday_effect.max_increase` and the unknown
+  settings keys are ignored; nothing has to be converted.

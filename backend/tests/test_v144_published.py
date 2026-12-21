@@ -367,7 +367,8 @@ def test_no_schema_change_in_1_4_4():
     import hashlib
     mig = db.available_migrations()
     assert [p.name for v, p in mig if v >= 12] == ["0012_sel2_pipeline.sql", "0013_spike_lines.sql",
-                                                   "0014_holiday_effect.sql"]          # + 0014 (holiday effect)
+                                                   "0014_holiday_effect.sql",          # + 0014 (holiday effect)
+                                                   "0015_holiday_anchor.sql"]          # + 0015 (1.4.18 anchor_date)
     p12 = dict(mig)[12]
     assert hashlib.sha256(p12.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == \
         "32635573dbedd777b4073db5066b2c5e32d4a8d65ac03ee039213dac08698908"

@@ -52,7 +52,7 @@ Log: `logs/development/tests_20261016_161610.log`.
 - `/api/health` ok; UI HTTP 200.
 - Nâng cấp 16:27–16:37 bằng `deploy-upgrade.ps1`: precheck OK, xác nhận `UPGRADE-1.1.9`, không cần migration (schema 3).
   Log: `logs/runtime/deploy-20261016-162709.log`.
-- DB vẫn ở `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`; `storage.json` không đổi (`8D79DBDD…`).
+- DB vẫn ở `<thư mục dự án>\data\runtime\db\app.db`; `storage.json` không đổi (`8D79DBDD…`).
 - Rollback: `scripts\rollback-version.ps1 -To 1.1.8`, hoặc `-To 1.1.6`.
 
 ## 4. BigQuery
@@ -158,7 +158,7 @@ Số chuỗi-ngày giảm tương ứng. Tôi không xác định được đây
 - Hệ quả: **hiện không có job tự động nào chạy**, và dữ liệu BigQuery chỉ được cập nhật khi chạy D-1 thủ công.
 - Scheduler chạy; không có job đang chạy hay trùng.
 
-## 10. Backup (trong `D:\Buymed\Lightgbm AI\backups`)
+## 10. Backup (trong `<thư mục dự án>\backups`)
 
 | File | Tạo lúc | Kiểm tra |
 |---|---|---|
@@ -198,14 +198,14 @@ Không backup nào bị xóa hay sửa. Model, `storage.json`, cấu hình và c
 - Báo cáo QA: `logs/development/tests_20261016_161610.log`. Log deploy: `logs/runtime/deploy-20261016-162709.log`.
 - Job: `JOB-20261016094316-E3A4B7`, `JOB-20261016095109-511472` (D-1); `JOB-20261016095355-8A6423` (huấn luyện).
 - Kết quả trung gian (scratchpad của phiên, tạm thời):
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseC_checks_119.txt`
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseD_switch_119.txt`
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseD_d1_run1_119.txt`
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseD_d1_run2_119.txt`
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\recon119_run1.json` (đối soát từng ngày)
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\recon119_run2.json` (đối soát từng ngày)
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseE_train_119.txt`
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseE_train_detail_119.txt`
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseF_schedules_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseC_checks_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseD_switch_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseD_d1_run1_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseD_d1_run2_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\recon119_run1.json` (đối soát từng ngày)
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\recon119_run2.json` (đối soát từng ngày)
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseE_train_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseE_train_detail_119.txt`
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\phaseF_schedules_119.txt`
 - Commit tài liệu sau phát hành: `72d7671` (`CHANGELOG.md`, `docs/BIGQUERY.md`, `docs/CHECKPOINT.md`), đã push. Chỉ tài
   liệu, không có trong gói.

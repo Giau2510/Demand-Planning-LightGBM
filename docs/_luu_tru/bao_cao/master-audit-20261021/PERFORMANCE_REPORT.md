@@ -3,7 +3,7 @@
 Số đo thật; chỗ nào chưa đo ghi **NOT_MEASURED**. Đo trên: (a) production 1.2.8 qua `GET` (chỉ đọc), (b) bản sao DB production
 (SQLite backup API, `mode=ro`) trong môi trường cô lập (`DF_DISABLE_SCHEDULER=1`, `LOCALAPPDATA` / `DF_DATA_DIR` riêng), (c) BigQuery
 dry-run. Không chạy `VACUUM` / `ANALYZE` / migration / xóa trên dữ liệu thật. Baseline chi tiết (bảng đầy đủ, JSON, script):
-`C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p25\perf\baseline.md`
+`C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p25\perf\baseline.md`
 và `baseline.json`. Đơn vị: MiB = 2^20 byte.
 
 ## 1. Kết quả trước / sau

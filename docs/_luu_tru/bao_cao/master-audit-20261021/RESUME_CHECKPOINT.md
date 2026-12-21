@@ -31,14 +31,14 @@
   SHA-256 `86BBDF6C41DB0B4996ED8566F21190F0B442C9A1FD985AF99E1FEB71B454C429` (git archive của `a9486bb`, 358 file).
 - Sau batch: `checkpoints\checkpoint-20261021-master-audit.zip` (diff + nội dung file đổi + thư mục báo cáo này + script/kết quả scratchpad p25;
   SHA-256 trong file `.sha256` cạnh zip và trong `docs/CHECKPOINT.md`).
-- Scratchpad: `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p25\`
+- Scratchpad: `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p25\`
   (bản sao DB `copy\`, môi trường cô lập `v\` đã migrate lên schema 9, script kiểm toán, kết quả JSON; tạm thời, có thể mất khi dọn Temp).
 
 ## Lệnh tiếp tục
 
 ```powershell
 # 1. xem thay đổi
-cd "D:\Buymed\Lightgbm AI"; git status; git diff --stat
+cd "<thư mục dự án>"; git status; git diff --stat
 # 2. test (backend ~8 min, chạy nền)
 cd backend; ..\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 cd ..\frontend; npm test; npm run typecheck; npm run build

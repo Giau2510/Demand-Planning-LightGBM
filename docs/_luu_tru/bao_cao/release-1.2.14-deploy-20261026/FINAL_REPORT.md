@@ -64,7 +64,7 @@ Không mục nào được tham chiếu bởi gói release. Ba file đang chạy
 
 | Bước | Kết quả |
 |---|---|
-| Kiểm tra trước (CheckOnly, 15:25) | **PRECHECK OK**: SHA và version gói đúng, không có credential trong gói, `storage-verify` OK, app trên cổng 8765 là bản cài của tài khoản Giau Vo, không có job đang chạy, đủ dung lượng |
+| Kiểm tra trước (CheckOnly, 15:25) | **PRECHECK OK**: SHA và version gói đúng, không có credential trong gói, `storage-verify` OK, app trên cổng 8765 là bản cài của tài khoản <tài khoản Windows>, không có job đang chạy, đủ dung lượng |
 | Deploy thật (15:26:15-15:46:01) | `scripts\deploy-upgrade.ps1 -ConfirmToken UPGRADE-1.2.14`. Backup trực tuyến `backup-20261026-152806-manual.zip` (SHA-256 `10864BD8…5E99`). Không có migration (schema 10 → 10). Integrity ok, 0 lỗi khóa ngoại. **UPGRADE OK: 1.2.13 → 1.2.14** |
 | Thời gian app ngừng | Chỉ lúc chuyển phiên bản; 1.2.14 khởi động 15:45:52 |
 | Thư mục giải nén | Lần chạy thật đầu tiên của cơ chế mới: tạo ở `%TEMP%\DemandForecast-deploy\20261026-152806`, **tự xóa** sau khi kiểm tra sau nâng cấp đạt. Thư mục gốc hiện rỗng |
@@ -144,7 +144,7 @@ Tổng hợp: kiểm tra của tôi 14/14 (`evidence/public-url-check-after.json
 ### 4.4 Phân loại thành phần
 
 **Nhóm 1: bắt buộc giữ (giữ nguyên)**
-- **Tailscale:** dịch vụ, node `log-pc`, cấu hình serve / Funnel (443 → 127.0.0.1:8766).
+- **Tailscale:** dịch vụ, node `<máy chủ>`, cấu hình serve / Funnel (443 → 127.0.0.1:8766).
 - **`%LOCALAPPDATA%\DemandForecastRemote`:**
   - `app\` (`readonly_proxy.py` 2.1.0, `link_supervisor.py`, `remote-access.ps1`, `MANIFEST.txt`);
   - `runtime\` (Python riêng);
@@ -152,7 +152,7 @@ Tổng hợp: kiểm tra của tôi 14/14 (`evidence/public-url-check-after.json
   - `run\link-status.json`;
   - log hiện tại: `link-supervisor.log`, `link-task.log`, `proxy-access.log`, `selftest-*.json`, và `cloudflared-link.log`, file rỗng mà supervisor tạo lại mỗi lần chạy.
 - **Tác vụ `DemandForecastLink`** và 4 shortcut trong Start Menu "Demand Forecasting Link" (bật lại, tạm dừng, cài đặt lại, thông tin).
-- **`bin\tailscale-setup-1.104.2-amd64.msi` + `.json`:** bộ cài đã xác minh chữ ký, dùng để khôi phục; tài khoản Giau Vo không có quyền admin.
+- **`bin\tailscale-setup-1.104.2-amd64.msi` + `.json`:** bộ cài đã xác minh chữ ký, dùng để khôi phục; tài khoản <tài khoản Windows> không có quyền admin.
 - **Trong repo, 9 mục chưa commit:**
   - mã nguồn của bản đã cài (giống từng byte);
   - 3 file `.bat` gọi `start` / `stop` / `setup` của cùng công cụ;

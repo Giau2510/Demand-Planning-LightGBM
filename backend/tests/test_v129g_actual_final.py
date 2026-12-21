@@ -414,15 +414,17 @@ def test_legacy_rows_get_no_status_from_the_migration_and_the_dry_run_measures_t
     assert res["applied"] == ["0009_actual_finalization.sql", "0010_history_sync.sql",
                               "0011_lgbm_chot.sql", "0012_sel2_pipeline.sql",
                               "0013_spike_lines.sql",
-                              "0014_holiday_effect.sql"] and res["to"] == 14   # 1.3.1: + 0011; 1.4.0: + 0012; 1.4.8: + 0013; + 0014
+                              "0014_holiday_effect.sql",
+                              "0015_holiday_anchor.sql"] and res["to"] == 15   # 1.3.1: + 0011; 1.4.0: + 0012; 1.4.8: + 0013; + 0014; 1.4.18: + 0015
     c = sqlite3.connect(src)
     assert c.execute("SELECT * FROM demand_daily ORDER BY rowid").fetchall() == before    # nothing changed
     assert [c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in FINAL_TABLES] == [0, 0]   # no status invented
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     from test_v140_t1_settings_schema import reverse_0012
-    from test_holiday_calendar import reverse_0014
+    from test_holiday_calendar import reverse_0014, reverse_0015
     from test_v148_spike import reverse_0013
-    reverse_0014(c)                                                       # the newest migration first
+    reverse_0015(c)                                                       # the newest migration first
+    reverse_0014(c)                                                       # then 0014
     reverse_0013(c)                                                       # 1.4.8: then 0013
     reverse_0012(c)                                                       # 1.4.0: then 0012
     reverse_0011(c)                                                       # 1.3.1: then 0011
@@ -434,7 +436,7 @@ def test_legacy_rows_get_no_status_from_the_migration_and_the_dry_run_measures_t
     c.close()
     assert db.migrate(src)["applied"] == ["0009_actual_finalization.sql", "0010_history_sync.sql",
                                           "0011_lgbm_chot.sql", "0012_sel2_pipeline.sql", "0013_spike_lines.sql",
-                                          "0014_holiday_effect.sql"]
+                                          "0014_holiday_effect.sql", "0015_holiday_anchor.sql"]
     assert db.migrate(src)["applied"] == []
 
 

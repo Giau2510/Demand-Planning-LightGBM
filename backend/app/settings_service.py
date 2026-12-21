@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from . import db
+from .messages import AppError, msg
 from .timeutil import now_iso, now_utc
 
 log = logging.getLogger("df.settings")
@@ -22,6 +23,8 @@ DEFAULT_HORIZON_CHOICES = [1, 3, 7, 14, 15, 21, 28, 30, 45, 60, 90, 180, 365]
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DAY_END_TIMEZONE = "Asia/Ho_Chi_Minh"       # 1.2.6 day-end flows: the only timezone of business dates
 D0_PAUSE_MAX_HOURS = 6                      # 1.4.13: longest D-0 maintenance pause
+BLOCKED_WINDOWS_DEFAULT = "23:45-00:15,00:45-03:45"     # 1.4.18: the production slots the heavy buttons keep out of (VN)
+BLOCKED_WINDOWS_MAX = 6                                 # at most this many windows in schedule.ops_blocked_windows
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,299}$")
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9\-]{4,61}[a-z0-9]$")
 INTERNAL_FIELDS = ["order_id", "created_at", "order_date", "sku_id", "fc_id", "order_qty", "unit_price",
@@ -262,6 +265,31 @@ class DataPolicySettings(BaseModel):
         return v
 
 
+def parse_blocked_windows(text) -> tuple[tuple[str, str], ...]:
+    """1.4.18: schedule.ops_blocked_windows "HH:MM-HH:MM,HH:MM-HH:MM" (Vietnam time, the end excluded; a window may pass
+    midnight, e.g. 23:45-00:15) -> (("23:45", "00:15"), ...). Empty = no window (). Spaces around the parts are ignored;
+    a window must not be empty (start = end), the same window must not be listed twice, at most BLOCKED_WINDOWS_MAX.
+    Anything else: AppError BLOCKED_WINDOWS_INVALID (422), nothing is guessed."""
+    if not isinstance(text, str):
+        raise AppError("BLOCKED_WINDOWS_INVALID", 422, detail=f"not a text: {type(text).__name__}")
+    out: list[tuple[str, str]] = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            if text.strip():                       # "a-b,,c-d" or a trailing comma: a typing slip, never guessed
+                raise AppError("BLOCKED_WINDOWS_INVALID", 422, detail=f"empty part in {text!r}")
+            continue
+        bits = [x.strip() for x in part.split("-")]
+        if len(bits) != 2 or not all(HHMM.match(x) for x in bits) or bits[0] == bits[1]:
+            raise AppError("BLOCKED_WINDOWS_INVALID", 422, detail=f"{part!r}: expected HH:MM-HH:MM, start different from end")
+        if (bits[0], bits[1]) in out:
+            raise AppError("BLOCKED_WINDOWS_INVALID", 422, detail=f"{part!r} is listed twice")
+        out.append((bits[0], bits[1]))
+    if len(out) > BLOCKED_WINDOWS_MAX:
+        raise AppError("BLOCKED_WINDOWS_INVALID", 422, detail=f"{len(out)} windows, at most {BLOCKED_WINDOWS_MAX}")
+    return tuple(out)
+
+
 class ScheduleSettings(BaseModel):
     """Automatic flows, each with its OWN switch (1.1.8): D-1 (closed days), D-0 (today) and daily training.
     Switches are changed only through /api/schedules (readiness checked), never by the generic settings editor."""
@@ -338,6 +366,11 @@ class ScheduleSettings(BaseModel):
     ops_held_daily_max_lines: int = Field(1350, ge=1, le=500000)
     ops_open_hours_max_days: int = Field(60, ge=1, le=365)
     ops_rollback_max_entries: int = Field(20000, ge=100, le=200000)
+    # 1.4.18: the production windows (Vietnam time, "HH:MM-HH:MM,HH:MM-HH:MM", end excluded, a window may pass midnight)
+    # in which the heavy-job buttons, the guarded write buttons and the catch-up retries do not start (api/data_policy_routes
+    # blocked_windows()); the default is the two slots that were fixed in the code before 1.4.18; empty = no window. The
+    # SCHEDULE of the production flows (D-0, D-1, training times) is not changed by this value
+    ops_blocked_windows: str = Field(BLOCKED_WINDOWS_DEFAULT, max_length=200)
 
     @field_validator("d0_pause_windows")
     @classmethod
@@ -381,6 +414,16 @@ class ScheduleSettings(BaseModel):
         if not HHMM.match(v):
             raise ValueError("time must be HH:MM (24h)")
         return v
+
+    @field_validator("ops_blocked_windows")
+    @classmethod
+    def _blocked_windows(cls, v):
+        try:
+            wins = parse_blocked_windows(v)
+        except AppError as e:
+            m = msg(e.code)           # a ValueError so that every caller of model_validate reports it as a bad value
+            raise ValueError(f"{e.code}: {m['vi']} / {m['en']} ({e.detail})") from None
+        return ",".join(f"{a}-{b}" for a, b in wins)       # stored normalised (no spaces)
 
     @field_validator("d0_times")
     @classmethod
@@ -929,6 +972,21 @@ class HolidayEffectSettings(BaseModel):
     # factor is NOT applied, separated by commas; empty (default) = every learned type is applied. Stored normalised:
     # names trimmed, empty / repeated names dropped, joined by ", "
     disabled_types: str = Field("", max_length=1000)
+    # 1.4.18 (owner request A1 21/12/2026): "auto" = the ceiling of the increasing part is computed after every learning
+    # run (holiday/ceiling.py) and used for that run's types, never above max_increase_hard; "fixed" = max_increase for
+    # every type (the behaviour of 1.4.17). A run learned before 1.4.18 has no computed ceiling: max_increase is used
+    max_increase_mode: Literal["auto", "fixed"] = "auto"
+    max_increase_hard: float = Field(2.0, ge=1.5, le=5)
+    # 1.4.18 (owner request A2): the in-app scheduler learns the factors by itself before a holiday period starts within
+    # auto_learn_days_before days (holiday/auto.py); an automatic run becomes active only after the safety gate (the total
+    # forecast of the holiday days +-2 days of the newest Excel may change at most auto_learn_max_total_change_pct %
+    # against the factors in use, else HELD); the FIRST automatic learning always waits for the owner's approval
+    auto_learn_enabled: bool = True
+    auto_learn_days_before: int = Field(31, ge=1, le=120)
+    auto_learn_max_total_change_pct: float = Field(5.0, gt=0, le=100)
+    # B-5 (advisor LE22-B-ADV-2): the same comparison PER holiday type and PER day (a peak day can move far more than the
+    # total): the largest change of one (type, day) may be at most auto_learn_max_day_change_pct %, else HELD
+    auto_learn_max_day_change_pct: float = Field(15.0, gt=0, le=100)
 
     @field_validator("disabled_types")
     @classmethod

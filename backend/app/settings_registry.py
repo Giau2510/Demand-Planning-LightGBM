@@ -184,6 +184,16 @@ ENTRIES: tuple[Entry, ...] = (
        "= lần quay lại giữ khóa ghi lâu, có thể làm lỡ hoặc chậm lượt chạy theo lịch.",
        "The sync rollback refuses a sync run with more change-log entries than this (default 20000). Higher = the "
        "rollback holds the write lock longer and may delay or miss a scheduled run."),
+    # 1.4.18: the production windows were fixed in api/data_policy_routes.py (BLOCKED_WINDOWS_VN) before
+    _e("schedule", "ops_blocked_windows", "HIGH", "Khung giờ không bắt đầu việc nặng (giờ Việt Nam)",
+       "Time windows without a new heavy job (Vietnam time)",
+       "Các khung giờ mà nút việc nặng, nút ghi dữ liệu và lần chạy bù không được bắt đầu, viết dạng 23:45-00:15,00:45-03:45 "
+       "(giờ bắt đầu-giờ kết thúc, ngăn bằng dấu phẩy, khung được qua nửa đêm; mặc định đúng hai khung này; CẢNH BÁO: để trống = các "
+       "nút việc nặng không còn bị chặn theo giờ, dễ chạy trùng lượt D-0/D-1 ban đêm); không đổi giờ chạy của lịch.",
+       "The windows in which the heavy-work buttons, the data-write buttons and catch-up retries must not start, written "
+       "like 23:45-00:15,00:45-03:45 (start-end, separated by commas, a window may pass midnight; the default is exactly "
+       "these two; WARNING: empty = the heavy-work buttons are no longer blocked by the time of day, so heavy work can overlap "
+       "the night D-0/D-1 runs); the schedule times of the flows are not changed."),
     *(_e("schedule", k, "OWN_PATH", f"Công tắc luồng: {k}", f"Flow switch: {k}",
          "Công tắc / thời điểm bật của luồng tự động; chỉ đổi ở trang Lịch chạy (có kiểm tra sẵn sàng).",
          "Switch / switch-on time of an automatic flow; changed only on the Schedules page (readiness checked).",
@@ -452,6 +462,48 @@ ENTRIES: tuple[Entry, ...] = (
        "Names of the holiday types (exactly as in the holiday calendar, e.g. Tết Dương lịch) whose factor is not applied; "
        "the other types are still applied. Separate several types with commas. Empty (default) = the factor of every "
        "learned type is applied. The days of a disabled type keep the model's number (ly_do_le says loai_tat). " + _NEXT_EN),
+    # 1.4.18: automatic ceiling + automatic learning (holiday/ceiling.py, holiday/auto.py)
+    _e("holiday_effect", "max_increase_mode", "PURCHASE", "Cách chọn hệ số tăng tối đa: Tự động hoặc Cố định",
+       "How the largest increase factor is chosen: auto or fixed",
+       "Tự động (auto, mặc định): sau MỖI lần học, tool tự tính trần tăng cho từng loại lễ từ chính các hệ số vừa học "
+       "(mức 85 % của các hệ số lớn hơn 1; chỉ 1 năm dữ liệu thì thu về gần 1 hơn), không thấp hơn 1,5 và không cao hơn "
+       "'Trần cứng'. Cố định (fixed): dùng đúng 'Hệ số tăng tối đa' cho mọi loại lễ như bản 1.4.17. Lần học cũ chưa có "
+       "trần tự tính thì dùng 'Hệ số tăng tối đa'. " + _NEXT,
+       "Auto (default): after EVERY learning run the tool computes the increase ceiling of each holiday type from the "
+       "factors it just learned (85th percentile of the factors above 1; with one year of data pulled closer to 1), never "
+       "below 1.5 nor above the 'Hard ceiling'. Fixed: 'Largest increase factor' for every type, as in 1.4.17. An older "
+       "learning run without a computed ceiling uses 'Largest increase factor'. " + _NEXT_EN),
+    _e("holiday_effect", "max_increase_hard", "PURCHASE", "Trần cứng của hệ số tăng khi chọn Tự động (1,5 đến 5)",
+       "Hard ceiling of the increase factor in auto mode (1.5 to 5)",
+       "Trần tự tính không bao giờ vượt mức này. Mặc định 2,0 (tăng tối đa gấp đôi). Hạ mức này có tác dụng ngay ở file "
+       "kế tiếp, kể cả với lần học đã có. " + _NEXT,
+       "The computed ceiling never goes above this value. Default 2.0 (at most double). Lowering it applies from the next "
+       "file, also to a learning run already stored. " + _NEXT_EN),
+    _e("holiday_effect", "auto_learn_enabled", "PURCHASE", "Tự học hệ số lễ trước kỳ lễ",
+       "Learn the holiday factors automatically before a holiday",
+       "BẬT (mặc định): mỗi ngày (sau 04:00) tool tự kiểm tra; khi có kỳ lễ bắt đầu trong số ngày đặt ở 'Số ngày học "
+       "trước kỳ lễ' mà chưa học, hoặc lịch lễ / dữ liệu đã đổi từ lần học trước, tool tự học lại (việc nặng: chỉ chạy "
+       "ngoài khung giờ cấm, đủ RAM, không có việc nặng khác) rồi tự áp dụng nếu qua bước kiểm an toàn; không qua thì "
+       "giữ lần học đang dùng và báo cảnh báo. TẮT: chỉ học khi bấm nút. " + _NEXT,
+       "ON (default): every day (after 04:00) the tool checks; when a holiday period starts within 'Days before the "
+       "holiday' and is not learned yet, or the calendar / data changed since the last learning, it learns again by "
+       "itself (heavy job: only outside the blocked windows, with enough RAM and no other heavy job) and applies the "
+       "result when it passes the safety check; otherwise the learning in use is kept and a warning is shown. OFF: "
+       "learned only with the button. " + _NEXT_EN),
+    _e("holiday_effect", "auto_learn_days_before", "PURCHASE", "Số ngày học trước kỳ lễ (1 đến 120)",
+       "Days before the holiday to learn (1 to 120)",
+       "Kỳ lễ bắt đầu trong vòng số ngày này (tính từ hôm nay) thì được tự học. Mặc định 31. " + _NEXT,
+       "A holiday period starting within this many days (from today) is learned automatically. Default 31. " + _NEXT_EN),
+    _e("holiday_effect", "auto_learn_max_total_change_pct", "PURCHASE",
+       "Mức đổi tối đa (%) của tổng dự báo các ngày lễ khi tự áp lần học mới",
+       "Largest change (%) of the holiday days total for an automatic learning to be applied",
+       "Sau khi tự học, tool so tổng forecast_used của các ngày trong kỳ lễ ±2 ngày có trong file Excel mới nhất, một lần với hệ số mới và một lần với hệ số đang dùng. Chênh lệch vượt mức này (mặc định 5 %) thì lần học mới bị GIỮ LẠI (HELD), không áp; lần đang dùng giữ nguyên. Lần tự học ĐẦU TIÊN (chưa có lần học nào đang dùng) luôn chờ chủ dự án duyệt. " + _NEXT,
+       "After an automatic learning the tool compares the total forecast_used of the holiday days ±2 days in the newest Excel, once with the new factors and once with the factors in use. A difference above this value (default 5 %) HOLDS the new learning (HELD, not applied); the one in use stays. The FIRST automatic learning (no learning in use yet) always waits for the owner's approval. " + _NEXT_EN),
+    _e("holiday_effect", "auto_learn_max_day_change_pct", "PURCHASE",
+       "Mức đổi tối đa (%) của MỘT ngày lễ khi tự áp lần học mới",
+       "Largest change (%) of ONE holiday day for an automatic learning to be applied",
+       "Ngoài tổng, tool so riêng TỪNG loại lễ và TỪNG ngày (kỳ lễ ±2 ngày, kể cả ngày cao điểm): tổng dự báo của ngày đó với hệ số mới và với hệ số đang dùng. Ngày nào đổi quá mức này (mặc định 15 %) thì lần học mới bị GIỮ LẠI (HELD), chờ chủ dự án duyệt. Ngày lễ nằm ngoài file Excel mới nhất được ước tính bằng hệ số x mức dự báo nền của file; không ước tính được thì cũng giữ lại. " + _NEXT,
+       "Besides the total, the tool compares EACH holiday type and EACH day (the period ±2 days, peak days included): the forecast total of that day with the new factors and with the factors in use. A day changing more than this value (default 15 %) HOLDS the new learning (HELD) until the owner approves it. Holiday days beyond the newest Excel are estimated with the factors x the base forecast of the file; when that is not possible the learning is held as well. " + _NEXT_EN),
     _e("sel2_pipeline", "avg_demand_table", "OWN_PATH", "Bảng Avg Demand", "Avg Demand table",
        "Bảng nguồn; đổi qua ô Bảng nguồn có nút Kiểm tra (quy tắc 19).", "Source table; changed in Source tables with its check (rule 19).",
        reason_code="REG_SOURCE_TABLE_CHECK", own_path=_SRC_TABLES),

@@ -2,7 +2,7 @@
 
 Nhãn loại: **unit** (DB tạm, không gọi ngoài), **integration-fake** (FakeBQ / TestClient), **real external** (BigQuery thật trên dòng
 inline: 0 byte, không đọc bảng, không ghi), **DB copy** (bản sao production cô lập), **isolated install** (không chạy trong batch này).
-Log: thư mục scratchpad `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p25\`.
+Log: thư mục scratchpad `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p25\`.
 
 ## 1. Bộ test đầy đủ
 

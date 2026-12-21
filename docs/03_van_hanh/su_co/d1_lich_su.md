@@ -186,8 +186,8 @@ BigQuery đợt này: chỉ đọc, có dry run và mức trần; 1,86 GB nội 
 
 ### 9. Checkpoint
 
-- Trước khi sửa: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129g-before.zip`, SHA-256 `02BC4A772AADD2FF9CF0A2F976F75910C7609DFE337E4BCBC0CBA403741046BC`. Gồm 80 file chưa commit + patch; đã kiểm CRC, danh sách, hash từng file, hash bằng PowerShell.
-- Cuối đợt: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129g-worktree.zip`, SHA-256 `753FC2C265DB8EA3ED98919641C6FCF5DABA97B4108606E49ADE4553B4A0D48D`, 1.301.625 byte, 107 mục: 86 file nguồn + patch, báo cáo, 18 file scratchpad p22; không gồm bản sao DB f1 / f2. Đã kiểm CRC, danh sách = manifest, hash từng file, hash bằng PowerShell. So với checkpoint trước: đúng 24 file nguồn ở mục 2. Bản báo cáo trong zip còn trống dòng này và số file đổi; hai chỗ đó được điền sau khi tạo zip.
+- Trước khi sửa: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129g-before.zip`, SHA-256 `02BC4A772AADD2FF9CF0A2F976F75910C7609DFE337E4BCBC0CBA403741046BC`. Gồm 80 file chưa commit + patch; đã kiểm CRC, danh sách, hash từng file, hash bằng PowerShell.
+- Cuối đợt: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129g-worktree.zip`, SHA-256 `753FC2C265DB8EA3ED98919641C6FCF5DABA97B4108606E49ADE4553B4A0D48D`, 1.301.625 byte, 107 mục: 86 file nguồn + patch, báo cáo, 18 file scratchpad p22; không gồm bản sao DB f1 / f2. Đã kiểm CRC, danh sách = manifest, hash từng file, hash bằng PowerShell. So với checkpoint trước: đúng 24 file nguồn ở mục 2. Bản báo cáo trong zip còn trống dòng này và số file đổi; hai chỗ đó được điền sau khi tạo zip.
 
 ### 10. Git và an toàn
 
@@ -196,8 +196,8 @@ BigQuery đợt này: chỉ đọc, có dry run và mức trần; 1,86 GB nội 
 - **Không commit, không push, không deploy, không đóng gói.** Không huấn luyện, promote hay backfill production; không chạy D-0 / D-1 / EOD; không đổi lịch hay cấu hình production.
 - Không ghi gì vào production hay BigQuery. Không xóa log, checkpoint, scratchpad hay báo cáo nào.
 - Bản sao DB dùng thử nằm trong scratchpad:
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p22\f2` (dùng để đo);
-  - `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p22\f1` (lần chạy đầu dừng vì lỗi script đo, giữ nguyên, không dùng cho số liệu).
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p22\f2` (dùng để đo);
+  - `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p22\f1` (lần chạy đầu dừng vì lỗi script đo, giữ nguyên, không dùng cho số liệu).
 - Price vẫn ON, `customer_id` vẫn OFF; không bật feature nào.
 
 ### 11. Blocker phát hành và việc tiếp theo
@@ -320,7 +320,7 @@ Sau khi bổ sung giờ mở bán cho trước tháng 03, số khóa `MULTI_ITEM
 - Nhu cầu vẫn giữ nguyên.
 - Trong 1.2.9, cổng huấn luyện `OPEN_HOURS_INVALID` sẽ chặn training BigQuery cho tới khi có quy tắc.
 
-**Workbook bổ sung:** `D:\Buymed\Lightgbm AI\reports\demandforecast_multi_item_review_20261020_v2.xlsx`
+**Workbook bổ sung:** `<thư mục dự án>\reports\demandforecast_multi_item_review_20261020_v2.xlsx`
 - SHA-256 `5B8AB0362A4344C192D543BD1869337FA8D7899DE4A4BCFC8CA3563201D265C4`; đã mở lại và kiểm tra.
 
 | Sheet | Số dòng | Nội dung |
@@ -492,7 +492,7 @@ Phần sửa là **câu chữ sai** về hậu tố, cộng test chặn việc d
 
 | Kiểm tra | Kết quả |
 |---|---|
-| Backend (unit / tích hợp với fake) | **632 passed, 10 skipped, 0 failed, exit 0** (15:49–16:02). 10 skip = các test BigQuery thật opt-in. Log: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p20\pytest_full.txt` |
+| Backend (unit / tích hợp với fake) | **632 passed, 10 skipped, 0 failed, exit 0** (15:49–16:02). 10 skip = các test BigQuery thật opt-in. Log: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p20\pytest_full.txt` |
 | BigQuery thật (opt-in, dòng inline, 0 byte) | `test_v129e_real_bq_item_suffix.py` + `test_v129c_real_bq_items_customers.py`: **2 passed** |
 | Frontend | Không đổi trong đợt này → không chạy lại (149/149 lúc 10:52) |
 | Lint | Chưa được cấu hình |
@@ -518,7 +518,7 @@ Phần sửa là **câu chữ sai** về hậu tố, cộng test chặn việc d
 
 | Mục | Giá trị |
 |---|---|
-| Bản sao | `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p20\e9` |
+| Bản sao | `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p20\e9` |
 | Cách tạo | DB production sao bằng backup API, nguồn mở chỉ đọc, lúc 15:25:57; migrate 6 → 8 bằng code 1.2.9; backfill 01/01–19/10 bằng chính code D-1 1.2.9; preview `BFP-20261020082746-E6B4D7` READY |
 | Nguồn | Bản làm mới 15:05:19 ngày 20/10/2026 |
 | Phạm vi | 01/01–19/10/2026: 292 ngày, 1.357.889 dòng ngày × SKU × FC, 42.011.108 đơn vị |
@@ -803,8 +803,8 @@ Phần sửa là **câu chữ sai** về hậu tố, cộng test chặn việc d
 
 | Checkpoint | SHA-256 | Kích thước / số mục |
 |---|---|---|
-| Trước khi sửa: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129e-before.zip` (15:17) | `A488F502984AFE50F1C3981813F4616EF610F861BA04A9540357AC498EC4E781` | 714.782 byte, 79 mục (77 file + patch + manifest); đã kiểm CRC, danh sách = manifest, hash từng file |
-| Cuối đợt: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129e-worktree.zip` | `FBD72FFD659B264632EF517DE2516A5EADA938D85C371051DEB1D9E092C35C05` | 122.118.060 byte, 159 mục (79 file + patch, báo cáo, 77 file scratchpad p20 gồm 25 npz của các fold), 17:15; đã kiểm CRC, danh sách = manifest, hash từng file, PowerShell Get-FileHash. Không gồm bản sao DB e9 (tạo lại được bằng mk_e9.py) và workbook v2 (giữ trong reports/). Bản báo cáo trong ZIP chưa có dòng SHA này |
+| Trước khi sửa: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129e-before.zip` (15:17) | `A488F502984AFE50F1C3981813F4616EF610F861BA04A9540357AC498EC4E781` | 714.782 byte, 79 mục (77 file + patch + manifest); đã kiểm CRC, danh sách = manifest, hash từng file |
+| Cuối đợt: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129e-worktree.zip` | `FBD72FFD659B264632EF517DE2516A5EADA938D85C371051DEB1D9E092C35C05` | 122.118.060 byte, 159 mục (79 file + patch, báo cáo, 77 file scratchpad p20 gồm 25 npz của các fold), 17:15; đã kiểm CRC, danh sách = manifest, hash từng file, PowerShell Get-FileHash. Không gồm bản sao DB e9 (tạo lại được bằng mk_e9.py) và workbook v2 (giữ trong reports/). Bản báo cáo trong ZIP chưa có dòng SHA này |
 
 Checkpoint cũ không bị ghi đè. `v129d-worktree` vẫn khớp hash `3E2DFAB7…BFAF7`.
 
@@ -857,7 +857,7 @@ Nguồn: `reports\demandforecast_upgrade_backfill_rehearsal_20261020.md` (worktr
 
 ### 2. Repository, phiên bản, Git
 
-- Repository `D:\Buymed\Lightgbm AI`, nhánh `main`, HEAD `0da73b6` ("Release 1.2.8…", 19/10 16:00).
+- Repository `<thư mục dự án>`, nhánh `main`, HEAD `0da73b6` ("Release 1.2.8…", 19/10 16:00).
 - Chuỗi phiên bản trong mã nguồn vẫn là `1.2.8` (`backend/app/__init__.py`, `frontend/package.json`). Đổi sang 1.2.9 là việc của bước phát hành, chưa làm.
 - **Trước diễn tập (21:11):** 86 file chưa commit (62 file đã theo dõi bị sửa, +2.618 / −332 dòng; 24 file mới).
 - **Sau diễn tập (22:35):** vẫn 86 file chưa commit, HEAD `0da73b6`. 62 file đã theo dõi bị sửa, +2.658 / −332 dòng: thêm 40 dòng, đều là 2 file tài liệu ở mục 10. 24 file mới không đổi. Không commit, không stash, không đổi nhánh.
@@ -872,11 +872,11 @@ Nguồn: `reports\demandforecast_upgrade_backfill_rehearsal_20261020.md` (worktr
 | Sao lưu `pre-backfill` (do backfill tự tạo) | `scratchpad\p23\a_backups\backup-20261020-214741-pre-backfill.zip` (95.690.282 byte) | `72762EC30291A6D0E75135317F4A947A18CF842C2C3E8393CF4538B107F68107` | zip test OK; integrity `ok`; schema 9; 0 ngày đã chốt; `demand_daily` giống hệt bản tham chiếu chụp ngay trước backfill |
 | Sao lưu an toàn `pre-restore` (do lệnh restore của 1.2.8 tự tạo) | `scratchpad\p23\r_backups\backup-20261020-222611-pre-restore.zip` | – | zip test OK; integrity `ok`; schema 9; 292 ngày đã chốt (DB trước khi khôi phục) |
 
-Đường dẫn scratchpad đầy đủ: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p23\`.
+Đường dẫn scratchpad đầy đủ: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p23\`.
 
 ### 4. Bản sao DB và cách bảo đảm cô lập
 
-- **Bản sao:** tạo lúc 21:22:11 từ `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, mở nguồn ở chế độ chỉ đọc (`mode=ro`) bằng SQLite backup API. Kết quả 726.626.304 byte, integrity `ok`, kèm `storage-id.json` và 12 file model. Không dùng lại bản sao cũ của các đợt trước; mọi số đều đo lại.
+- **Bản sao:** tạo lúc 21:22:11 từ `<thư mục dự án>\data\runtime\db\app.db`, mở nguồn ở chế độ chỉ đọc (`mode=ro`) bằng SQLite backup API. Kết quả 726.626.304 byte, integrity `ok`, kèm `storage-id.json` và 12 file model. Không dùng lại bản sao cũ của các đợt trước; mọi số đều đo lại.
 - **Cô lập:**
   - Mỗi môi trường có `DF_DATA_DIR`, `DF_LOGS_DIR`, `DF_BACKUPS_DIR`, `DF_REPORTS_DIR`, `DF_STORAGE_CONFIG`, `LOCALAPPDATA` riêng trong `scratchpad\p23`, và `DF_DISABLE_SCHEDULER=1`.
   - Script dừng trước khi nhập bất kỳ mã nào có thể ghi, nếu một đường dẫn ứng dụng phân giải ra ngoài `p23` (DB, model, log, backup, report, upload, file runtime, `storage.json`, lịch sử storage).
@@ -1359,7 +1359,7 @@ workbook mục 8.
 | Trước | **1.2.8**, schema 6, PID 10884 (từ 19/10 20:08) |
 | Sau | **1.2.10**, schema 9, PID 30096; `GET /api/health` -> `{"ok":true,"version":"1.2.10"}`; `current.txt` 1.2.10; scheduler chạy |
 | Gói | `dist\DemandForecast-1.2.10-win64-portable.zip` SHA-256 `326E358799B911607C84E693374212839B5BC86F259798AE08D18A5B37724E62` (92.366.426 byte, commit `dd0dfa1`, dirty=false, source fingerprint `2D7025F4...68C2`; 7.169 mục, không dữ liệu / credential / `__pycache__`, 74 file `.py` = git) |
-| Backup đã xác minh trước deploy | `D:\Buymed\Lightgbm AI\backups\backup-20261021-120556-manual.zip` SHA-256 `6DE2BA719B873A7355B8844312EA1DAE90901E7420A982DFAECBC8F7B2F1BC46` - CRC, `integrity_check` ok, schema 6, đủ model, có forecast / training / job hôm nay |
+| Backup đã xác minh trước deploy | `<thư mục dự án>\backups\backup-20261021-120556-manual.zip` SHA-256 `6DE2BA719B873A7355B8844312EA1DAE90901E7420A982DFAECBC8F7B2F1BC46` - CRC, `integrity_check` ok, schema 6, đủ model, có forecast / training / job hôm nay |
 | Backup của deploy-upgrade | `backup-20261021-121031-manual.zip` SHA-256 `AEFEA7516817286728A20CFFCDF6B3098E209838C4BA10580B125274C968601F` - xác minh lại: ok, schema 6 |
 | Backup trước migration / sau cài | `backup-20261021-121514-pre-migration-v6.zip`, `backup-20261021-121614-cli.zip` (do install tạo) |
 | Backup trước backfill | `backup-20261021-123506-pre-backfill.zip` SHA-256 `978F86D26D71E892C3470FDE736EAF954312D57551F3327445DE72CDCDDCC14E` (97.216.998 byte) - xác minh: ok, schema 9 |
@@ -1442,7 +1442,7 @@ Nguồn: `reports\fix71-restore-d1-20261021\RESUME_CHECKPOINT.md` (worktree MAIN
 | Checkpoint trước sửa | `checkpoints\checkpoint-20261021-fix71-before.zip` | `C0BBE91681E6B5C3105C3C9B26F9FC8AE55A339403EF1C9ED463CD6FE3304713` |
 | Checkpoint sau (báo cáo + script + kết quả + state) | `checkpoints\checkpoint-20261021-fix71-after.zip` | file `.sha256` cạnh zip; ghi trong `docs\03_van_hanh\CHECKPOINT.md` |
 | Workbook bằng chứng | `reports\fix71-restore-d1-20261021\demandforecast_fix71_duplicates_reconciliation_20261021.xlsx` | `561FB23AD5E9F9EC05D9FD33D61EDC777CD2BD41867FADA917F9B3368FD52A20` |
-| Scratchpad (tạm thời) | `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p26\` (+ `r10`, `r11` môi trường diễn tập) | - |
+| Scratchpad (tạm thời) | `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p26\` (+ `r10`, `r11` môi trường diễn tập) | - |
 
 ### Rollback (chỉ khi cần, theo quy trình đã diễn tập r10 / r11)
 
@@ -1451,7 +1451,7 @@ Nguồn: `reports\fix71-restore-d1-20261021\RESUME_CHECKPOINT.md` (worktree MAIN
 & "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\rollback-version.ps1" -To 1.2.8 -CheckOnly   # exit 3
 # Rollback = dừng 1.2.10, restore bản backup trước nâng cấp bằng restore.ps1 của 1.2.8, rồi rollback-version:
 & "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\stop.ps1"
-& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.8\scripts\restore.ps1" -File "D:\Buymed\Lightgbm AI\backups\backup-20261021-121031-manual.zip"
+& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.8\scripts\restore.ps1" -File "<thư mục dự án>\backups\backup-20261021-121031-manual.zip"
 & "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\rollback-version.ps1" -To 1.2.8 -ConfirmToken ROLLBACK-1.2.8
 ```
 
@@ -1481,7 +1481,7 @@ Nguồn: `reports\fix71-restore-d1-20261021\TEST_RESULTS.md` (worktree MAIN).
 Nhãn loại: **unit** (DB tạm, không gọi ngoài), **integration-fake** (FakeBQ / TestClient), **real external** (BigQuery
 thật; dòng inline 0 byte, hoặc bảng nguồn thật chỉ đọc), **DB copy** (bản sao production cô lập), **isolated install**
 (gói chính thức cài trong `LOCALAPPDATA` riêng trên bản sao DB). Log trong scratchpad
-`C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p26\`.
+`C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p26\`.
 
 ### 1. Bộ test đầy đủ
 

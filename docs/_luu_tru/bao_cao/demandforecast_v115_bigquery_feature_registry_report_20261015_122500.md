@@ -226,7 +226,7 @@ Mọi con số do SQL trả về khớp tính toán Python độc lập:
 
 | | Trước | Sau cài + E2E chỉ đọc |
 |---|---|---|
-| DB | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` qua `storage.json` | như cũ |
+| DB | `<thư mục dự án>\data\runtime\db\app.db` qua `storage.json` | như cũ |
 | SHA256 `storage.json` | `8D79DBDD…00FDE047` | như cũ |
 | storage ID | `6cff0821634b0447` | như cũ |
 | Nguồn / scope | DEMO / `DEMO-20261014080556-5342EB` | như cũ (không tự đổi) |

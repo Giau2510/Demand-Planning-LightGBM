@@ -214,13 +214,13 @@ Còn 23 feature, mỗi feature có |đóng góp| < 0,015. Tổng 33 đóng góp 
 
 ## 13. Gói phân phối
 
-- `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.3-win64-portable.zip`, 101 373 945 byte.
+- `<thư mục dự án>\dist\DemandForecast-1.1.3-win64-portable.zip`, 101 373 945 byte.
 - **SHA256 `5EA4A3280271650A09E90302BD6C8B50055AD717EEDCE859F53152EDDC0F64BE`**, đã băm lại lần hai và khớp.
 - Giải nén ra `release\DemandForecast-1.1.3\`: 64 file chương trình trùng khớp mã nguồn đã test; 3 script dành cho phát triển không đóng gói.
 
 ## 14. Backup
 
-- `D:\Buymed\Lightgbm AI\backups\backup-20261015-001048-manual.zip` (SHA256 `E3F7A050888BF7167166E00CAFB865E96C1F11F8BA4F5BE45BBB80B0B5082008`).
+- `<thư mục dự án>\backups\backup-20261015-001048-manual.zip` (SHA256 `E3F7A050888BF7167166E00CAFB865E96C1F11F8BA4F5BE45BBB80B0B5082008`).
   - Đã mở; integrity ok, khóa ngoại 0, schema 3, 3 run.
   - Mọi số liệu khớp DB đang chạy.
 - Installer tạo thêm `backup-20261015-001114-cli.zip`.
@@ -231,7 +231,7 @@ Còn 23 feature, mỗi feature có |đóng góp| < 0,015. Tổng 33 đóng góp 
 - **Đã cài 1.1.3** (00:11:15, 15/10/2026). Preflight đạt: không job chạy, không biến `DF_*`, `storage.json` không đổi, không autostart.
 - **Sau cài:**
   - phiên bản 1.1.3 (pid 30220, `Programs\DemandForecast\1.1.3`);
-  - DB `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` qua `storage.json`;
+  - DB `<thư mục dự án>\data\runtime\db\app.db` qua `storage.json`;
   - hash `storage.json` không đổi; marker `6cff0821634b0447`; `storage-verify` ok; integrity ok;
   - schema 3, không migration;
   - dữ liệu nghiệp vụ không đổi (chỉ thêm 1 dòng audit của lần backup);

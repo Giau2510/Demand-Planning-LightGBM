@@ -57,7 +57,7 @@ Thí nghiệm S0–S6 không chạy lại; S0 dùng lại kết quả đã lưu.
 
 | Hạng mục | Trạng thái | Tóm tắt |
 |---|---|---|
-| P0. Excel MULTI_ITEM | **PASS** (đã xuất và kiểm tra) | `D:\Buymed\Lightgbm AI\reports\demandforecast_multi_item_review_20261020.xlsx`, SHA-256 `0C4C7ADA…DEADA`, 7 sheet (Detail 15 dòng, Summary 27). Dữ kiện: 2 khóa cùng FC BD, 2 listing (`.1` / `.2`), đơn khác nhau; hai dòng `.2` cùng một đơn. Giả thuyết `.2` = listing miền HN: **cần chủ hệ thống xác nhận**; quy tắc gộp chờ quyết định |
+| P0. Excel MULTI_ITEM | **PASS** (đã xuất và kiểm tra) | `<thư mục dự án>\reports\demandforecast_multi_item_review_20261020.xlsx`, SHA-256 `0C4C7ADA…DEADA`, 7 sheet (Detail 15 dòng, Summary 27). Dữ kiện: 2 khóa cùng FC BD, 2 listing (`.1` / `.2`), đơn khác nhau; hai dòng `.2` cùng một đơn. Giả thuyết `.2` = listing miền HN: **cần chủ hệ thống xác nhận**; quy tắc gộp chờ quyết định |
 | P1. Kiểm tra chỉ số | **PASS** | Tái lập đúng +19,4% của báo cáo trước. Đó là **bias có dấu**; theo công thức B (chỉ phần dư) ngày thường là **48,6%** (giữ lại 41,7%) |
 | P1. Nguyên nhân | **PASS** (có bằng chứng) | (1) Toàn bộ bias dương ngày thường là forecast trên các ngày actual = 0 (71,6% điểm ngày thường). (2) Nhu cầu giảm từ 161k xuống 86k / ngày qua các fold: 66% phần dư ở chuỗi đang giảm, chuỗi ổn định chỉ +1,5%. Không có lỗi grain / gộp / làm tròn |
 | P1. Mục tiêu 1–5% | **Không đạt (6/6 FAIL)** | Gần nhất là K5 (trung vị): 28,1%, nhưng tổng thiếu 27% (giữ lại 48%). Hiệu chỉnh K2 / K6 cải thiện sàng lọc nhưng quá tay ở fold giữ lại (−23%). Theo công thức B ở hạt ngày, < 5% chỉ đạt khi forecast còn khoảng 20% |
@@ -71,7 +71,7 @@ Thí nghiệm S0–S6 không chạy lại; S0 dùng lại kết quả đã lưu.
 
 ### B. Kiểm tra dữ liệu MULTI_ITEM (P0)
 
-**File Excel:** `D:\Buymed\Lightgbm AI\reports\demandforecast_multi_item_review_20261020.xlsx`
+**File Excel:** `<thư mục dự án>\reports\demandforecast_multi_item_review_20261020.xlsx`
 - 35.650 byte.
 - SHA-256 `0C4C7ADAC663681B570463CB37532659A4C4B1A22FC88FC40FAC62B3FB8DEADA`.
 - Nằm ngoài Git, không upload đi đâu.
@@ -302,7 +302,7 @@ Số liệu S0, 4 fold sàng lọc, RAW, trừ khi ghi khác.
 
 ### E. Kết quả thí nghiệm
 
-**Đặt trước:** `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p19\plan_od.json`.
+**Đặt trước:** `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p19\plan_od.json`.
 - Ghi lúc 13:15, sau phần chẩn đoán S0 và **trước** mọi kết quả ứng viên.
 - Một sửa cấu trúc trước khi chạy: thêm danh sách `folds`, `configured_start`, `end` mà harness cần. Không đổi cấu hình, quy tắc hay ngưỡng nào.
 
@@ -494,7 +494,7 @@ Working tree: 77 file so với HEAD `0da73b6`.
 - `reports/demandforecast_multi_item_review_20261020.xlsx`;
 - báo cáo này.
 
-**Artifact** (`C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p19\`):
+**Artifact** (`C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p19\`):
 
 | Nhóm | File |
 |---|---|
@@ -507,7 +507,7 @@ Working tree: 77 file so với HEAD `0da73b6`.
 | Checkpoint | `src_checkpoint.py` |
 
 **Checkpoint:**
-- Trước khi sửa: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129d-before.zip`, 704.269 byte, 12:45:45, SHA-256 `F9B72DDD6FBF9ABEF0D69EB2AB53967833CDFB1AEABDEF80AF279E103ADEDA5E` (75 file, đã kiểm tra).
+- Trước khi sửa: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129d-before.zip`, 704.269 byte, 12:45:45, SHA-256 `F9B72DDD6FBF9ABEF0D69EB2AB53967833CDFB1AEABDEF80AF279E103ADEDA5E` (75 file, đã kiểm tra).
 - Sau khi xong: mục "Checkpoint cuối" ở cuối báo cáo.
 
 **Hạn chế:**
@@ -534,7 +534,7 @@ Working tree: 77 file so với HEAD `0da73b6`.
 
 ### Checkpoint cuối
 
-ZIP `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129d-worktree.zip`, tạo sau khi test và báo cáo hoàn tất. Gồm:
+ZIP `<thư mục dự án>\checkpoints\checkpoint-20261020-v129d-worktree.zip`, tạo sau khi test và báo cáo hoàn tất. Gồm:
 - 77 file working tree + patch so với HEAD;
 - báo cáo này;
 - script, kế hoạch, kết quả và log của `scratchpad\p19`.
@@ -576,7 +576,7 @@ Nguồn: `reports\demandforecast_zero_hours_followup_audit_20261020.md` (worktre
 
 ### 1. Tóm tắt
 
-1. **File Excel 931 khóa:** `D:\Buymed\Lightgbm AI\reports\demandforecast_zero_open_hours_with_orders_20261020.xlsx`
+1. **File Excel 931 khóa:** `<thư mục dự án>\reports\demandforecast_zero_open_hours_with_orders_20261020.xlsx`
    - SHA-256 `A9640616318B5BA75C941750AA9A1CCBB1CCA308A6247A65F0DEE95525301025`.
    - Có **931 khóa duy nhất / 3.017 dòng nguồn / 25.542 đơn vị**, khớp tuyệt đối với audit đợt 5.
    - Đã kiểm tra độc lập: mở lại bằng openpyxl và pandas, đối chiếu từng khóa với dữ liệu BigQuery. Mọi kiểm tra đạt.
@@ -884,7 +884,7 @@ Tôi không tuyên bố sẵn sàng phát hành.
 
 ### 9. B6 – Thí nghiệm offline tiếp theo (đã chuẩn bị, chưa chạy)
 
-- Kế hoạch ghi trước khi có kết quả: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p21\plan_next.json`.
+- Kế hoạch ghi trước khi có kết quả: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p21\plan_next.json`.
 - Tối đa 4 cấu hình, 15 lần train, 2 giờ. Cùng fold, chỉ số và quy tắc trạng thái như đợt 5. Price ON, customer OFF.
 
 | Cấu hình | Nội dung | Cần trước khi chạy |
@@ -919,8 +919,8 @@ Lý do chưa chạy:
 - Bản sao DB (`p21\livecopy`) được giải nén từ backup sẵn có của bản sao e9 trong scratchpad, mở `mode=ro`. Bản sao e9 chỉ đọc.
 - Production chỉ GET. Không ghi, không train, không promote, không backfill, không deploy, không đổi lịch hay cấu hình, không commit, không push.
 - Không xóa log, checkpoint, báo cáo hay artifact nào. Không ghi đè file nào; workbook tạo ở chế độ "x".
-- Checkpoint trước: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129f-before.zip`, SHA `C9329CCBA12E016A7573B0101F24A0B6BA56918824F239DAE7FFE9CE8585AD9D`.
-- Checkpoint cuối: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129f-worktree.zip`, SHA `8CD38C10AAE8030D8E4458A7AFF23B4D96C1B06BB775B657E37EFB70B71FDF02`, 1.577.137 byte, 116 mục: 81 file nguồn kèm patch, báo cáo, workbook, 32 file scratchpad p21; không gồm bản sao DB. Đã kiểm tra: CRC, danh sách = manifest, hash từng file, hash bằng PowerShell. Bản báo cáo trong zip còn 2 chỗ trống (giờ kết thúc và dòng này), được điền sau khi tạo zip.
+- Checkpoint trước: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129f-before.zip`, SHA `C9329CCBA12E016A7573B0101F24A0B6BA56918824F239DAE7FFE9CE8585AD9D`.
+- Checkpoint cuối: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129f-worktree.zip`, SHA `8CD38C10AAE8030D8E4458A7AFF23B4D96C1B06BB775B657E37EFB70B71FDF02`, 1.577.137 byte, 116 mục: 81 file nguồn kèm patch, báo cáo, workbook, 32 file scratchpad p21; không gồm bản sao DB. Đã kiểm tra: CRC, danh sách = manifest, hash từng file, hash bằng PowerShell. Bản báo cáo trong zip còn 2 chỗ trống (giờ kết thúc và dòng này), được điền sau khi tạo zip.
 - So với checkpoint trước, chỉ 4 file nguồn thay đổi: `CHANGELOG.md`, `docs/02_kien_truc_du_lieu/BIGQUERY.md`, `docs/03_van_hanh/CHECKPOINT.md`, `backend/tests/test_v129f_zero_open_hours.py`.
 
 ### 12. Việc tiếp theo
@@ -942,10 +942,10 @@ Lý do chưa chạy:
 
 | File | SHA-256 / ghi chú |
 |---|---|
-| `D:\Buymed\Lightgbm AI\reports\demandforecast_zero_open_hours_with_orders_20261020.xlsx` | `A9640616318B5BA75C941750AA9A1CCBB1CCA308A6247A65F0DEE95525301025` (579.162 byte) |
-| `D:\Buymed\Lightgbm AI\reports\demandforecast_zero_hours_followup_audit_20261020.md` | báo cáo này |
-| `D:\Buymed\Lightgbm AI\backend\tests\test_v129f_zero_open_hours.py` | test mới |
-| Scratchpad `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p21\` | `bq_meta.py`, `bq_meta2.py`, `bq_zero.py`, `bq_avail.py` (truy vấn); `e9_zero.py` (bằng chứng feature); `build_xlsx.py`, `verify_xlsx.py` (workbook); `b1_effect.py`, `b2_multi.py`, `b13_numbers.py` (phân tích); `prod_get.py` (GET production); `plan_next.json`; kết quả `.json` cùng tên |
+| `<thư mục dự án>\reports\demandforecast_zero_open_hours_with_orders_20261020.xlsx` | `A9640616318B5BA75C941750AA9A1CCBB1CCA308A6247A65F0DEE95525301025` (579.162 byte) |
+| `<thư mục dự án>\reports\demandforecast_zero_hours_followup_audit_20261020.md` | báo cáo này |
+| `<thư mục dự án>\backend\tests\test_v129f_zero_open_hours.py` | test mới |
+| Scratchpad `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p21\` | `bq_meta.py`, `bq_meta2.py`, `bq_zero.py`, `bq_avail.py` (truy vấn); `e9_zero.py` (bằng chứng feature); `build_xlsx.py`, `verify_xlsx.py` (workbook); `b1_effect.py`, `b2_multi.py`, `b13_numbers.py` (phân tích); `prod_get.py` (GET production); `plan_next.json`; kết quả `.json` cùng tên |
 
 ## 3. Data reconciliation - 6 khóa MULTI_ITEM và D-1 ngày 21/10/2026
 
@@ -1067,7 +1067,7 @@ Chạy thử `train_and_publish` trên bản sao cô lập: HTTP 409 trong 6,7 s
 
 ### 5. File kết quả (scratchpad p27)
 
-`C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p27\`:
+`C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p27\`:
 
 | File | Nội dung |
 |---|---|
@@ -1273,7 +1273,7 @@ Huấn luyện 22/10 07:00 sẽ thất bại `OPEN_HOURS_INVALID` nếu D-1 06:0
 | Checkpoint sau (báo cáo, workbook, script, kết quả, state, diff) | `checkpoints\checkpoint-20261021-multiitem-d1-after.zip` | `F0B2B69B240E653B596B5284A8BB870BE56287972B8A9FA75AD55162C548A80B` (bản tạo trước khi ghi dòng SHA này vào file) |
 | Workbook 6 khóa | `reports\multi-item-d1-20261021\demandforecast_multi_item_6keys_evidence_20261021.xlsx` | `745CD884DC721767ED5E93403B12F6DE6FA8D5970D40B8D930C3DD1A4F6E0CFE` |
 | Điểm rollback về 1.2.8 (không đổi) | `backups\backup-20261021-121031-manual.zip` | `AEFEA751…601F` |
-| Scratchpad | `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p27\` | - |
+| Scratchpad | `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p27\` | - |
 
 Scratchpad p27 có các bản sao DB `dbcopy_before`, `dbcopy_after`, `iso_gate` (mỗi bản ~1 GB, không đưa vào checkpoint).
 
@@ -1283,7 +1283,7 @@ D-1 hôm nay chỉ thêm dữ liệu 20/10 và chốt ngày đó. Muốn bỏ D-
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\stop.ps1"
-& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\restore.ps1" -File "D:\Buymed\Lightgbm AI\backups\backup-20261021-145525-cli.zip"
+& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\restore.ps1" -File "<thư mục dự án>\backups\backup-20261021-145525-cli.zip"
 & "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.10\scripts\start.ps1"
 ```
 
@@ -1324,7 +1324,7 @@ Nguồn: `reports\multi-item-d1-20261021\TEST_RESULTS.md` (worktree MAIN).
 | production | API thật của production |
 
 Log nằm trong scratchpad
-`C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p27\`.
+`C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p27\`.
 
 ### 1. Bộ test đầy đủ
 

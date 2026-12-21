@@ -19,7 +19,7 @@
 **Căn cứ:**
 - `reports\backtest-prereg-v2-20261027\`: V1 = trọng số horizon 3.0 khi h ≤ 7.
 - `reports\backtest-prereg-fast-20261028\`.
-- File bằng chứng `C:\Users\Giau Vo\Downloads\So sánh model LightGBM và AVG demand.xlsx`: mô phỏng tồn kho, tỷ lệ 0,35, hệ số 2,2.
+- File bằng chứng `C:\Users\<tài khoản Windows>\Downloads\So sánh model LightGBM và AVG demand.xlsx`: mô phỏng tồn kho, tỷ lệ 0,35, hệ số 2,2.
 - Khảo sát code `docs\project_map.md` (mục 1–14), kiểm lại ngày 28/10.
 
 Đường dẫn bên dưới tính từ `backend/app/`, trừ khi ghi khác.
@@ -87,7 +87,7 @@ Chưa thấy nguồn nào có "Avg của ngày D tính lúc 02:00". Lúc 05:00 s
 
 | Task | Mục tiêu | File được sửa | Tiêu chí xong |
 |---|---|---|---|
-| T0 | Sao lưu DB + cấu hình vào `D:\Buymed\Lightgbm AI\backups\`, thử khôi phục trên bản sao | (không sửa code) | Bản sao lưu đúng SHA; khôi phục trên LOCALAPPDATA riêng chạy `data-check` đạt |
+| T0 | Sao lưu DB + cấu hình vào `<thư mục dự án>\backups\`, thử khôi phục trên bản sao | (không sửa code) | Bản sao lưu đúng SHA; khôi phục trên LOCALAPPDATA riêng chạy `data-check` đạt |
 | T1 | Test viết trước: B4 (kết hợp, nhóm, thiếu Avg, cộng dồn 0,3 × 2,2 × 10 ngày = 7), B1 tắt/bật | `backend/tests/test_v130_*.py` | Test đỏ trước khi code |
 | T2 | B1 + cấu hình | `ml/model.py`, `settings_service.py` | Tắt: fingerprint và model trùng byte với bản cũ; bật: trùng V1 của backtest |
 | T3 | Migration 0011 + B2 + B3 | `migrations/0011_*.sql`, `bq/aux_sources.py`, `ml/sku_group.py` | Chạy trên bản sao DB: số dòng / khóa trước và sau, `data-check` đạt |
@@ -113,7 +113,7 @@ Phương án tạm dùng cho 7 điểm (đều sửa được qua cấu hình ho
 | 3. Avg trong công thức | `blend_avg_value = ROUNDED` (Avg làm tròn kiểu SQL ROUND), có tùy chọn `RAW` | File bằng chứng dùng Avg số nguyên; mô phỏng mục 6.4 chỉ khớp với số nguyên |
 | 4. Luật 14 ngày | Áp dụng (theo đặc tả B3). Test B8 chạy cả hai cách và ghi chênh lệch. | Đặc tả B3 ghi rõ |
 | 5. B5 lưu ở đâu | (b) bảng riêng, không tạo `forecast_runs` mới | Không đụng luồng hiện có |
-| 6. Thư mục báo cáo tuần | `paths.reports_dir()\theo-doi-tuan\` | `reports_dir` trong `storage.json` của máy này = `D:\Buymed\Lightgbm AI\reports`, nên trùng với `reports\theo-doi-tuan\` của đặc tả |
+| 6. Thư mục báo cáo tuần | `paths.reports_dir()\theo-doi-tuan\` | `reports_dir` trong `storage.json` của máy này = `<thư mục dự án>\reports`, nên trùng với `reports\theo-doi-tuan\` của đặc tả |
 | 1. Nguồn Avg hôm nay | Cấu hình `avg_today_table` mặc định **rỗng**: chưa cấu hình thì tác vụ làm mới không chạy (`AVG_SOURCE_NOT_CONFIGURED`), không đoán bảng | C1.3 |
 | `sku_system_status` | Không dùng, kể cả để lọc Avg; chỉ lọc `seller_code = MEDX` | Ràng buộc A |
 | LIVE | Chỉ chuyển cờ (có xác nhận, ghi lịch sử). Ý nghĩa với màn hình và file xuất hiện có sẽ định nghĩa ở đợt sau. | Đặc tả chưa mô tả |

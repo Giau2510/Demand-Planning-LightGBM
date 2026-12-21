@@ -1,6 +1,6 @@
 # Demand Forecasting - 1.1.6 deployment, OAuth/BigQuery, data architecture and engineering foundation
 
-Date: 2026-10-15 (Vietnam time). Machine: LOG-PC, Windows user `LOG-PC\Giau Vo`. Working folder `D:\Buymed\Lightgbm AI`
+Date: 2026-10-15 (Vietnam time). Machine: <máy chủ>, Windows user `<máy chủ>\<tài khoản Windows>`. Working folder `<thư mục dự án>`
 (not a Git repository: no branch, no commits, nothing committed or pushed).
 
 ## Final status: **READY_FOR_EXTERNAL_SETUP**
@@ -15,7 +15,7 @@ remain **OFF**.
 
 | Phase | Result |
 |---|---|
-| A Inventory | 1.1.5 running (pid 17220, port 8765); `current.txt` 1.1.5; `storage.json` SHA-256 `8D79DBDD...E047` -> data `D:\Buymed\Lightgbm AI\data\runtime` (storage id `6cff0821634b0447`); schema 3; 20 backups; package `dist\DemandForecast-1.1.6-win64-portable.zip` SHA-256 `A2E0345CEB654A281557BA1DA825E31E4DFD0A1DCA6C851166B9C144B3A19561` = expected; package files == source (0 drift); no credentials / user data / `__pycache__` in the package; required scripts present |
+| A Inventory | 1.1.5 running (pid 17220, port 8765); `current.txt` 1.1.5; `storage.json` SHA-256 `8D79DBDD...E047` -> data `<thư mục dự án>\data\runtime` (storage id `6cff0821634b0447`); schema 3; 20 backups; package `dist\DemandForecast-1.1.6-win64-portable.zip` SHA-256 `A2E0345CEB654A281557BA1DA825E31E4DFD0A1DCA6C851166B9C144B3A19561` = expected; package files == source (0 drift); no credentials / user data / `__pycache__` in the package; required scripts present |
 | B Backup + deploy safety | real `deploy-upgrade.ps1 -CheckOnly`: PRECHECK OK; new backup verified by an isolated restore (below); 74 GB free on D:; scripts reviewed (behaviour, not comments) |
 | C Data architecture | `docs/data/DATA-MODEL.md` (ER, lifecycle, keys, timezone, implicit rules, contract check, A-E assessment) and `docs/data/DATA-DICTIONARY.md` (generated from PRAGMA of a DB copy) |
 | D Validation + safe fixes | read-only `app.cli data-check` (13 invariants); deterministic newest-first ordering; new tests. Source only, not in the 1.1.6 package |
@@ -32,7 +32,7 @@ next slot 01:00. Pre-deploy facts from a fresh read-only DB copy: integrity ok, 
 38,533 rows / 1,015,057 units = `order_lines` 93,157 lines / 1,015,057 units, 3 forecast runs / 4,368 values,
 model `MV-20261014-150621-DF32.txt` SHA-256 `EC507FD6...6C26`.
 
-Backups (all in `D:\Buymed\Lightgbm AI\backups`):
+Backups (all in `<thư mục dự án>\backups`):
 
 | File | Bytes | SHA-256 | Taken by | Verification |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Backups (all in `D:\Buymed\Lightgbm AI\backups`):
 Upgrade: `scripts\deploy-upgrade.ps1 -Package ... -ExpectedSha256 A2E0345C... -ConfirmToken UPGRADE-1.1.6`. The token is
 the script's documented non-interactive form of its typed confirmation; it was used because this batch explicitly
 authorised the controlled upgrade. The app was stopped about 1.5 minutes (18:04 to 18:05:38). Transcript:
-`D:\Buymed\Lightgbm AI\logs\runtime\deploy-20261015-180140.log`.
+`<thư mục dự án>\logs\runtime\deploy-20261015-180140.log`.
 
 Post-deploy evidence:
 
@@ -66,7 +66,7 @@ Post-deploy evidence:
 
 | Check | Result |
 |---|---|
-| Windows identity of the app | `Giau Vo` on LOG-PC (from `/api/bigquery/identity`) |
+| Windows identity of the app | `<tài khoản Windows>` on <máy chủ> (from `/api/bigquery/identity`) |
 | OAuth client configured | no (`configured=false`, `client_secret_set=false`) |
 | Credential Manager entries of the app | 0 |
 | ADC for this Windows user | absent (`%APPDATA%\gcloud\application_default_credentials.json` missing); `GOOGLE_APPLICATION_CREDENTIALS` not set; gcloud not installed |

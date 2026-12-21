@@ -31,7 +31,7 @@ Mặc định thay đổi (áp dụng ngay cho các mục cấu hình chưa từ
 Làm ngoài các mốc lịch (D0 08:00–18:00 mỗi 2 giờ, D-1 từ 01:00, huấn luyện 07:00), khi không có job đang chạy.
 
 ```powershell
-cd "D:\Buymed\Lightgbm AI"
+cd "<thư mục dự án>"
 powershell -ExecutionPolicy Bypass -File scripts\deploy-upgrade.ps1 -Package dist\DemandForecast-1.1.7-win64-portable.zip -ExpectedSha256 <SHA256> -CheckOnly
 powershell -ExecutionPolicy Bypass -File scripts\deploy-upgrade.ps1 -Package dist\DemandForecast-1.1.7-win64-portable.zip -ExpectedSha256 <SHA256>
 ```

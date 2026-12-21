@@ -7,7 +7,7 @@ Trạng thái khi phát hành (15/10/2026): **READY_FOR_EXTERNAL_SETUP**.
 
 ## 1. Sao lưu và kiểm tra trước
 
-1. Mở ứng dụng → **Hệ thống & sao lưu** → *Sao lưu*. File backup nằm trong `D:\Buymed\Lightgbm AI\backups`.
+1. Mở ứng dụng → **Hệ thống & sao lưu** → *Sao lưu*. File backup nằm trong `<thư mục dự án>\backups`.
 2. Kiểm tra gói: `Get-FileHash <zip> -Algorithm SHA256` phải bằng SHA256 công bố trong báo cáo.
 3. Chạy kiểm tra chỉ-đọc (không dừng, không ghi gì):
 

@@ -43,7 +43,7 @@ Lộ trình gỡ chặn ngắn nhất ở mục 13.
 | Migration | `backend/app/migrations/0005_eod_backup_actual_close.sql`; 0001–0004 đã có trên production (schema 4) |
 | Script | `scripts/deploy-upgrade.ps1`, `install.ps1`, `release.ps1`, `build-package.ps1`, `restore.ps1`, `backup.ps1`, `rollback-version.ps1`, `_common.ps1` |
 | Mã | `backend/app/backup.py`, `db.py` (migrate), `cli.py` (backup / restore / data-check / storage-verify), `api/ops_routes.py` (POST backups), `jobs/scheduler.py`, `jobs/runner.py`, `settings_service.py`, `storage_migrate.py` |
-| Log deploy 1.2.5 | `D:\Buymed\Lightgbm AI\logs\runtime\deploy-20261018-100109.log` (đọc) |
+| Log deploy 1.2.5 | `<thư mục dự án>\logs\runtime\deploy-20261018-100109.log` (đọc) |
 | Production (chỉ GET) | `/api/health`, `/api/system/status`, `/api/schedules`, `/api/jobs`, `/api/forecast-runs`, `/api/settings`; link: GET `/api/health`, `/api/history/overview`, `/api/schedules`, `/schedules`, `/api/system/backups`; POST/PUT chỉ để xác nhận proxy chặn (mục 14) |
 
 ## 2. Phiên bản, commit, gói (tiêu chí 1)
@@ -304,7 +304,7 @@ Mỗi bước có điểm dừng: **gặp điều kiện dừng thì dừng hẳ
    SHA-256.
 3. Dừng app: `& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.6\scripts\stop.ps1"`.
 4. Khôi phục **bằng bản 1.2.5**, với đường dẫn đầy đủ:
-   `& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.5\scripts\restore.ps1" -File "D:\Buymed\Lightgbm AI\backups\backup-<time>-pre-migration-v4.zip"`
+   `& "$env:LOCALAPPDATA\Programs\DemandForecast\1.2.5\scripts\restore.ps1" -File "<thư mục dự án>\backups\backup-<time>-pre-migration-v4.zip"`
    - Lệnh này tự tạo `backup-<time>-pre-restore.zip` chứa DB schema 5 (giữ snapshot và bản chốt).
    - *Dừng nếu:* lỗi `integrity_check`, hoặc báo app còn chạy.
 5. Kiểm tra (`-CheckOnly` chỉ đọc DB, không ghi): `& "...\1.2.5\scripts\rollback-version.ps1" -To 1.2.5 -CheckOnly` →

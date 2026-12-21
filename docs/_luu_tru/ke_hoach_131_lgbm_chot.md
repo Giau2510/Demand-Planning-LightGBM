@@ -7,7 +7,7 @@
 - Danh sách thành phần dùng lại của 1.3.0: commit `969ebe2`, tài liệu `docs/thanh_phan_tai_su_dung.md` ở working tree chính.
 
 **Branch:** `feature/lgbm-chot-20261029`.
-- Tạo từ production `af835b8` (1.2.14), làm trong worktree `D:\Buymed\lgbm-chot-20261029`.
+- Tạo từ production `af835b8` (1.2.14), làm trong worktree `<thư mục chứa dự án>\lgbm-chot-20261029`.
 - Branch `feature/du-bao-moi-20261028` đóng băng, không dùng làm nền. Code 1.3.0 chỉ được chép lại theo danh sách "dùng lại được".
 
 **Nguyên tắc:** mọi thay đổi nằm sau cấu hình.

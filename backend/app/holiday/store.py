@@ -29,18 +29,38 @@ from .. import db
 from ..timeutil import now_iso
 
 STATUS_DONE = "DONE"
+# 1.4.18: an AUTOMATIC run is stored CHECKING (never read as active), then DONE (passed the safety gate, holiday/auto.py)
+# or HELD (not applied: the previous DONE run stays the active one); UNDONE = a DONE run the owner undid (the previous DONE
+# run is active again). Only DONE is ever applied (latest_run).
+STATUS_CHECKING, STATUS_HELD, STATUS_UNDONE = "CHECKING", "HELD", "UNDONE"
 DEFAULT_SCOPE = "BIGQUERY"
 META_FILE = "learned_meta.json"
 GROUP_FILE, SKU_FILE, ABC_FILE = "group_factors.csv", "sku_multipliers.csv", "sku_abc.csv"
 VALIDATE_DIAG_FILE = "diagnostics_final.json"     # written by scripts/le/validate.py final
 DIAG_KEYS = ("n_sku_participating", "n_sku_own", "n_sku_group", "base_check", "base_check_warning",
-             "n_series_valid_by_year", "sku_log_corr")
+             "n_series_valid_by_year", "sku_log_corr",
+             "frame")           # 1.4.18: [[date_from, date_to, anchor_date | None]] per learned year, only with an anchor
 
 
 # ------------------------------------------------------------------ calendar rows
-def calendar_tuples(rows) -> list[tuple]:
+def _anchor(r: dict, s: date, e: date) -> date | None:
+    """The anchor day of a calendar dict (key anchor_date, migration 0015); None when absent / empty. Outside s .. e ->
+    ValueError."""
+    v = r.get("anchor_date")
+    if v is None or not str(v).strip():
+        return None
+    a = date.fromisoformat(str(v).strip())
+    if not s <= a <= e:
+        raise ValueError(f"anchor_date outside the holiday: {r.get('holiday_type')} {s} {e} anchor {a}")
+    return a
+
+
+def calendar_tuples(rows, anchored: bool = False) -> list[tuple]:
     """[(holiday_type, S datetime64[D], L days)] from tuples (type, S, L), dicts of holiday_calendar / the seed CSV
-    (holiday_type, date_from, date_to) or dicts of validate.read_calendar (type, S, L). Types normalised (norm_type)."""
+    (holiday_type, date_from, date_to[, anchor_date]) or dicts of validate.read_calendar (type, S, L). Types normalised
+    (norm_type). S, L = the break date_from .. date_to (base period, excluded days); anchored=True: for a dict with an
+    anchor day S = anchor, L = date_to - anchor + 1 (the frame of k used to learn and apply the factors). A row without
+    an anchor gives the same tuple either way."""
     out = []
     for r in rows or []:
         if isinstance(r, dict):
@@ -48,6 +68,9 @@ def calendar_tuples(rows) -> list[tuple]:
                 s, e = date.fromisoformat(str(r["date_from"]).strip()), date.fromisoformat(str(r["date_to"]).strip())
                 if e < s:
                     raise ValueError(f"date_to before date_from: {r.get('holiday_type')} {s} {e}")
+                a = _anchor(r, s, e)
+                if anchored and a is not None:
+                    s = a
                 out.append((norm_type(r["holiday_type"]), np.datetime64(s, "D"), (e - s).days + 1))
             else:
                 out.append((norm_type(r["type"]), hl._day(r["S"]), int(r["L"])))
@@ -58,23 +81,35 @@ def calendar_tuples(rows) -> list[tuple]:
 
 
 def calendar_dicts(rows) -> list[dict]:
-    """JSON form of the calendar rows (holiday_type, date_from, date_to, length; year when given)."""
+    """JSON form of the calendar rows (holiday_type, date_from, date_to, length; year when given; anchor_date ONLY when
+    set, so a calendar without anchors gives the JSON of 1.4.17)."""
     out = []
     for r, (t, s, n) in zip(rows or [], calendar_tuples(rows)):
         d = {"holiday_type": t, "date_from": str(s), "date_to": str(s + hl._td(n - 1)), "length": int(n)}
         if isinstance(r, dict) and r.get("year") not in (None, ""):
             d["year"] = int(r["year"])
+        if isinstance(r, dict) and "date_from" in r:
+            a = _anchor(r, date.fromisoformat(d["date_from"]), date.fromisoformat(d["date_to"]))
+            if a is not None:
+                d["anchor_date"] = a.isoformat()
         out.append(d)
     return out
 
 
 def read_calendar_csv(path) -> list[dict]:
-    """The seed calendar CSV (year, holiday_type, date_from, date_to, note; UTF-8 with or without BOM)."""
+    """The seed calendar CSV (year, holiday_type, date_from, date_to, note[, anchor_date]; UTF-8 with or without BOM).
+    A file without the anchor_date column (before 1.4.18) gives the rows of 1.4.17 (no anchor_date key); with it, an
+    empty cell = None."""
     df = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
-    rows = [{"year": int(r["year"]), "holiday_type": norm_type(r["holiday_type"]),
-             "date_from": r["date_from"].strip(), "date_to": r["date_to"].strip(), "note": r.get("note", "")}
-            for r in df.to_dict("records")]
-    calendar_tuples(rows)                                   # validates the days
+    has_anchor = "anchor_date" in df.columns
+    rows = []
+    for r in df.to_dict("records"):
+        row = {"year": int(r["year"]), "holiday_type": norm_type(r["holiday_type"]),
+               "date_from": r["date_from"].strip(), "date_to": r["date_to"].strip(), "note": r.get("note", "")}
+        if has_anchor:
+            row["anchor_date"] = (r["anchor_date"] or "").strip() or None
+        rows.append(row)
+    calendar_tuples(rows)                                   # validates the days (and the anchor days)
     return rows
 
 
@@ -179,12 +214,14 @@ def _abc_frame(rows) -> pd.DataFrame:
 
 # ------------------------------------------------------------------ DB
 def write_learned(conn, run_id: str, scope_key: str, learned: list, calendar_rows, params: dict, *,
-                  started_at: str | None = None, replace_running: bool = False) -> dict:
+                  started_at: str | None = None, replace_running: bool = False, status: str = STATUS_DONE,
+                  extra_summary: dict | None = None) -> dict:
     """Store one learning run (see the module docstring) in ONE transaction; returns the counts written. A run_id
     that exists already -> sqlite3.IntegrityError, nothing written. A group factor or a SKU multiplier that is not a
     finite number is refused (ValueError) - never stored as 0. replace_running: the RUNNING row of the same run_id
     (holiday/job.py) is deleted in the SAME transaction as the inserts (a process killed in between leaves either the
-    RUNNING row or the whole DONE run, never no row)."""
+    RUNNING row or the whole DONE run, never no row). 1.4.18: status (DONE, or CHECKING for an automatic run before its
+    safety gate); extra_summary: more keys of summary_json written in the same transaction (e.g. "ceiling")."""
     scope = scope_key or DEFAULT_SCOPE
     types = [lt.holiday_type for lt in learned]
     if len(set(types)) != len(types):
@@ -218,13 +255,16 @@ def write_learned(conn, run_id: str, scope_key: str, learned: list, calendar_row
                            1 if bool(own) else 0, abc.get(key, "")))
         meta["sku_abc_extra"] = [[f, s, a] for (f, s), a in sorted(abc.items()) if (f, s) not in with_mult]
         summary["types"].append(meta)
+    for k, v in (extra_summary or {}).items():
+        if k != "types":
+            summary[k] = _jsafe(v)
     at = started_at or now_iso()
     with db.tx(conn) as c:
         if replace_running:
             c.execute("DELETE FROM holiday_learn_runs WHERE run_id=? AND status='RUNNING'", (run_id,))
         c.execute("INSERT INTO holiday_learn_runs(run_id, started_at, finished_at, status, scope_key, params_json, "
                   "summary_json, calendar_json) VALUES (?,?,?,?,?,?,?,?)",
-                  (run_id, at, now_iso(), STATUS_DONE, scope, json.dumps(_jsafe(params or {}), ensure_ascii=False),
+                  (run_id, at, now_iso(), status, scope, json.dumps(_jsafe(params or {}), ensure_ascii=False),
                    json.dumps(summary, ensure_ascii=False, allow_nan=False),
                    json.dumps(calendar_dicts(calendar_rows), ensure_ascii=False)))
         c.executemany("INSERT INTO holiday_factors(run_id, scope_key, holiday_type, level, fc_id, abc, rel_day, "
@@ -273,6 +313,68 @@ def latest_run(conn, scope_key: str = DEFAULT_SCOPE) -> dict | None:
     return db.one(conn, "SELECT run_id, started_at, finished_at, status, scope_key FROM holiday_learn_runs "
                         "WHERE scope_key=? AND status=? ORDER BY started_at DESC, rowid DESC LIMIT 1",
                   (scope_key, STATUS_DONE))
+
+
+def run_summary(conn, run_id: str) -> dict:
+    """summary_json of a run ({} for an unknown run_id or an unreadable document)."""
+    r = conn.execute("SELECT summary_json FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()
+    try:
+        return json.loads(r[0] or "{}") if r else {}
+    except ValueError:
+        return {}
+
+
+# 1.4.18 (K4): the only status changes set_status makes; anything else (e.g. a FAILED row closed meanwhile) is left as
+# it is and set_status returns False
+TRANSITIONS = {STATUS_CHECKING: (STATUS_DONE, STATUS_HELD), STATUS_HELD: (STATUS_DONE,)}
+
+
+def set_status(conn, run_id: str, status: str, **summary_parts) -> bool:
+    """1.4.18: the status of a stored run (CHECKING -> DONE / HELD after the gate, HELD -> DONE when the owner approves)
+    and more keys of its summary_json (e.g. "gate", "approve"), in ONE transaction, only for a transition of TRANSITIONS
+    (a row closed FAILED by another start is never turned DONE). True when changed. Unknown run -> KeyError."""
+    with db.tx(conn) as c:
+        r = c.execute("SELECT summary_json, status FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()
+        if r is None:
+            raise KeyError(run_id)
+        if status not in TRANSITIONS.get(r[1], ()):
+            return False
+        s = json.loads(r[0] or "{}")
+        s.update({k: _jsafe(v) for k, v in summary_parts.items()})
+        return c.execute("UPDATE holiday_learn_runs SET status=?, summary_json=? WHERE run_id=? AND status=?",
+                         (status, json.dumps(s, ensure_ascii=False, allow_nan=False), run_id, r[1])).rowcount == 1
+
+
+def list_runs(conn, scope_key: str | None = None, limit: int = 50) -> list[dict]:
+    """The learning runs, newest first (run_id, started_at, finished_at, status, scope_key, params, summary)."""
+    where, args = ("WHERE scope_key=? ", [scope_key]) if scope_key else ("", [])
+    rows = db.rows(conn, "SELECT run_id, started_at, finished_at, status, scope_key, params_json, summary_json FROM "
+                         f"holiday_learn_runs {where}ORDER BY started_at DESC, rowid DESC LIMIT ?", (*args, int(limit)))
+    for r in rows:
+        for k in ("params_json", "summary_json"):
+            try:
+                r[k[:-5]] = json.loads(r.pop(k) or "{}")
+            except ValueError:
+                r[k[:-5]] = {}
+    return rows
+
+
+def undo_latest(conn, scope_key: str, actor: str = "UI") -> dict:
+    """1.4.18: the newest DONE run of the scope becomes UNDONE so that the DONE run before it is applied again (the next
+    Excel files). K5: the ONLY DONE run can be undone too: then no learning run is in use and every factor is 1.0
+    (active_run_id None). No DONE run -> LookupError (nothing changed). Factors are never deleted."""
+    with db.tx(conn) as c:
+        done = db.rows(c, "SELECT run_id FROM holiday_learn_runs WHERE scope_key=? AND status=? "
+                          "ORDER BY started_at DESC, rowid DESC LIMIT 2", (scope_key, STATUS_DONE))
+        if not done:
+            raise LookupError("no DONE run")
+        cur, prev = done[0]["run_id"], (done[1]["run_id"] if len(done) > 1 else None)
+        r = c.execute("SELECT summary_json FROM holiday_learn_runs WHERE run_id=?", (cur,)).fetchone()
+        s = json.loads(r[0] or "{}")
+        s["undo"] = {"at": now_iso(), "by": actor, "active_again": prev}
+        c.execute("UPDATE holiday_learn_runs SET status=?, summary_json=? WHERE run_id=? AND status=?",
+                  (STATUS_UNDONE, json.dumps(s, ensure_ascii=False, allow_nan=False), cur, STATUS_DONE))
+    return {"undone_run_id": cur, "active_run_id": prev}
 
 
 def _learned(meta: dict, gf, sm, abc) -> hl.LearnedType:

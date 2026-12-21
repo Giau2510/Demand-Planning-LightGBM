@@ -1,6 +1,6 @@
 # Quy tắc dữ liệu bắt buộc
 
-Tách ngày 03/11/2026 từ mục "Quy tắc dữ liệu bắt buộc" của `CLAUDE.md` (worktree `D:\Buymed\Lightgbm AI`) theo bảng 1.3.
+Tách ngày 03/11/2026 từ mục "Quy tắc dữ liệu bắt buộc" của `CLAUDE.md` (worktree `<thư mục dự án>`) theo bảng 1.3.
 `CLAUDE.md` import file này; các quy tắc an toàn dữ liệu chung ở `AGENTS.md` mục 4.
 
 Owner rule 2026-10-31:

@@ -114,8 +114,11 @@ def _same_as_1416(a: dict, b: dict):
 
 # ------------------------------------------------------------------ the settings
 def test_defaults_ranges_and_registry():
-    assert ss.HolidayEffectSettings().model_dump() == {"enabled": True, "reduction_strength": 0.25, "max_increase": 1.5,
-                                                       "disabled_types": ""}
+    # 1.4.18 added max_increase_mode / max_increase_hard (automatic ceiling) and the three auto_learn_* keys (A1, A2)
+    assert ss.HolidayEffectSettings().model_dump() == {
+        "enabled": True, "reduction_strength": 0.25, "max_increase": 1.5, "disabled_types": "",
+        "max_increase_mode": "auto", "max_increase_hard": 2.0, "auto_learn_enabled": True, "auto_learn_days_before": 31,
+        "auto_learn_max_total_change_pct": 5.0, "auto_learn_max_day_change_pct": 15.0}
     assert ss.get("holiday_effect").enabled is True
     for key, bad in (("reduction_strength", (-0.01, 1.01, "x")), ("max_increase", (0.99, 5.01, "x")),
                      ("enabled", ("x",))):
@@ -124,12 +127,31 @@ def test_defaults_ranges_and_registry():
                 _set(**{key: v})
     _set(reduction_strength=0, max_increase=1)
     _set(reduction_strength=1, max_increase=5)
-    for k in ("enabled", "reduction_strength", "max_increase", "disabled_types"):
+    for key, bad in (("max_increase_mode", ("x", "AUTO", 1)), ("max_increase_hard", (1.49, 5.01, "x")),
+                     ("auto_learn_enabled", ("x",)), ("auto_learn_days_before", (0, 121, "x")),
+                     ("auto_learn_max_total_change_pct", (0, -1, 100.01, "x")),
+                     ("auto_learn_max_day_change_pct", (0, -1, 100.01, "x"))):
+        for v in bad:
+            with pytest.raises(ValueError):
+                _set(**{key: v})
+    _set(max_increase_mode="fixed", max_increase_hard=1.5, auto_learn_enabled=False, auto_learn_days_before=1,
+         auto_learn_max_total_change_pct=0.01)
+    _set(max_increase_mode="auto", max_increase_hard=5, auto_learn_days_before=120, auto_learn_max_total_change_pct=100)
+    _set(max_increase_mode="auto", max_increase_hard=2, auto_learn_enabled=True, auto_learn_days_before=31,
+         auto_learn_max_total_change_pct=5)                                   # back to the defaults
+    for k in ("enabled", "reduction_strength", "max_increase", "disabled_types", "max_increase_mode",
+              "max_increase_hard", "auto_learn_enabled", "auto_learn_days_before", "auto_learn_max_total_change_pct",
+              "auto_learn_max_day_change_pct"):
         e = reg.entry("holiday_effect", k)
         assert e is not None and e.risk == "PURCHASE" and reg.editable(e) and e.desc_vi and e.desc_en
         assert reg.classification()["holiday_effect"][k] == "REGISTRY"
     assert reg.constraints("holiday_effect", "reduction_strength") == {"type": "float", "ge": 0, "le": 1}
     assert reg.constraints("holiday_effect", "max_increase") == {"type": "float", "ge": 1, "le": 5}
+    assert reg.constraints("holiday_effect", "max_increase_mode")["choices"] == ["auto", "fixed"]
+    assert reg.constraints("holiday_effect", "max_increase_hard") == {"type": "float", "ge": 1.5, "le": 5}
+    assert reg.constraints("holiday_effect", "auto_learn_days_before") == {"type": "int", "ge": 1, "le": 120}
+    assert reg.constraints("holiday_effect", "auto_learn_max_total_change_pct") == {"type": "float", "gt": 0, "le": 100}
+    assert reg.constraints("holiday_effect", "auto_learn_max_day_change_pct") == {"type": "float", "gt": 0, "le": 100}
 
 
 def test_invalid_value_is_refused_by_the_api(client):

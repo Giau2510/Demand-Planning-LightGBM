@@ -50,7 +50,7 @@ của đợt tương ứng.
 Môi trường (PowerShell):
 
 ```
-$out = 'D:\Buymed\Lightgbm AI\reports\backtest-lgbm7-20261029'
+$out = '<thư mục dự án>\reports\backtest-lgbm7-20261029'
 $env:DF_DATA_DIR = '<scratchpad phiên 672ca914>\bt'            # thư mục của bản sao DB vòng 1 (giống vòng 1)
 $env:LOCALAPPDATA = "$out\env\L"                               # thư mục rỗng: không đọc storage.json thật
 $env:DF_DISABLE_SCHEDULER = '1'
@@ -58,7 +58,7 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:PYTHONPATH = "$out\code\app_af835b8\backend"              # code app của commit af835b8 (chỉ import)
 ```
 
-Python: `D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe`, gồm Python 3.14.7, LightGBM 4.7.0, numpy 2.5.4, pandas 3.0.6
+Python: `<thư mục dự án>\.venv\Scripts\python.exe`, gồm Python 3.14.7, LightGBM 4.7.0, numpy 2.5.4, pandas 3.0.6
 và pyarrow 26.0.0, giống vòng 1.
 
 ```

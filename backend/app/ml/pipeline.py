@@ -370,6 +370,29 @@ def data_lineage(c, scope: dict) -> dict:
     return out
 
 
+def model_window(c, scope: dict, today: date | None = None, context: str = "LightGBM training") -> dict:
+    """data_window(scope) as the MODEL INPUT of this LightGBM path (training here, daily_refresh.build_refresh_panel).
+    1.4.18: for the source with open hours (BIGQUERY) the start is never before sel2_pipeline.open_hours_known_from
+    (open_hours.clamp_start, the SEL2 rule of 1.4.17): the source's 0 / NULL of 12/2024 - 06/01/2025 is no value. The
+    setting empty, another source (no open hours) or a window starting on or after the date = the data_window dict
+    unchanged. A moved start logs ONE INFO line (no warning, no alert) and is recorded in the window
+    (open_hours_known_from: the date, the start before, the demand rows left out); stored rows are never touched."""
+    window = data_window(c, today=today, scope=scope)
+    if not open_hours.mandatory(scope.get("data_source")):
+        return window
+    start, known = open_hours.clamp_start(window["start"], c)
+    if known:
+        before = str(window["start"])[:10]
+        last_cut = min(date.fromisoformat(known) - timedelta(days=1), date.fromisoformat(window["end"]))
+        n_cut = c.execute("SELECT COUNT(*) FROM demand_daily NOT INDEXED WHERE scope_key=? AND order_date BETWEEN ? AND ?",
+                          (scope["scope_key"], before, str(last_cut))).fetchone()[0]
+        open_hours.clamp_log(before, start, known, context, scope_key=scope["scope_key"], rows_left_out=int(n_cut))
+        window["open_hours_known_from"] = {"open_hours_known_from": known, "configured_start": before,
+                                           "rows_left_out": int(n_cut)}
+        window["start"] = start
+    return window
+
+
 def train_and_publish(job_id: str | None = None, force: bool = False, cancel=None, source: str | None = None,
                       progress=None) -> dict:
     """Returns {status: PUBLISHED|REJECTED|SKIPPED|FAILED, reason_code, training_run_id, forecast_run_id}.
@@ -398,8 +421,8 @@ def train_and_publish(job_id: str | None = None, force: bool = False, cancel=Non
                          (scope["scope_key"], PENDING_REVIEW))
         cov = registry.coverage(c, scope["scope_key"])
         # 1.2.9b: start rule of data_policy (OPEN_HOURS_COVERAGE: first stored day with open hours); the days left out
-        # are counted with the run (excluded_summary), never deleted
-        window = data_window(c, scope=scope)
+        # are counted with the run (excluded_summary), never deleted; 1.4.18: never before open_hours_known_from
+        window = model_window(c, scope)
         if window.get("excluded"):
             window["excluded_summary"] = excluded_summary(c, scope["scope_key"], window)
         # 1.2.9: SKU open hours, mandatory input of the BIGQUERY source: status of every demand row of the window.

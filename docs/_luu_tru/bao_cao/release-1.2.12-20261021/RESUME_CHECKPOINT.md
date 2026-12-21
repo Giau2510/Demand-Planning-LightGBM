@@ -44,7 +44,7 @@
 Chạy ngoài các khung D-0 giờ chẵn, khi không có job đang chạy:
 
 ```powershell
-Set-Location "D:\Buymed\Lightgbm AI"
+Set-Location "<thư mục dự án>"
 .\scripts\deploy-upgrade.ps1 -Package "dist\DemandForecast-1.2.12-win64-portable.zip" -ExpectedSha256 "10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05" -CheckOnly
 .\scripts\deploy-upgrade.ps1 -Package "dist\DemandForecast-1.2.12-win64-portable.zip" -ExpectedSha256 "10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05" -ConfirmToken "UPGRADE-1.2.12"
 ```
@@ -52,8 +52,8 @@ Set-Location "D:\Buymed\Lightgbm AI"
 ### 2. Kiểm tra sau deploy (chỉ đọc)
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p29\post1212.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p30\state_capture.ps1" -Out "C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p30\state\post_deploy_state.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p29\post1212.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p30\state_capture.ps1" -Out "C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p30\state\post_deploy_state.json"
 ```
 
 Kỳ vọng `post1212.ps1` đạt 11 / 11:
@@ -125,8 +125,8 @@ Invoke-RestMethod "http://127.0.0.1:8765/api/jobs?limit=5"
 | Huấn luyện / forecast / weekday / customer / D-1 22/10 | `TRAINING_FORECAST_REPORT.xlsx` | `4AFBC971984CB42836D4557EC55E75364D8583A0AA40D96F3210AF4F5A318D1D` |
 | Model candidate cũ | `candidate\MV-20261022-003132-8EB8.txt` | `3073A16FD147F5A9CAE19CD884DA67D6315F559370BC6268947D11AF77747D7D` |
 | Forecast candidate cũ | `candidate\candidate_forecast_FCR-20261021173318-869CF1_15d.xlsx` | `ADB11510B39937595A324AFFAF3B0C0096420D86F401598076F4942DD213C33B` |
-| Scratchpad lượt đêm | `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p29\` | - |
-| Scratchpad lượt 22/10 | `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p30\` | - |
+| Scratchpad lượt đêm | `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p29\` | - |
+| Scratchpad lượt 22/10 | `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p30\` | - |
 
 **Scratchpad `p30`:**
 - script: `state_capture.ps1`, `pkg_check.py`, `src_agg_d1.py`, `recon_d1.py`, `bq_six.py`, `six_cmp.py`, `gate_copy.py`,

@@ -35,10 +35,10 @@ $bt = '<scratchpad>\bt'                       # thư mục dữ liệu của b�
 $env:DF_DATA_DIR = $bt
 $env:LOCALAPPDATA = "$bt\L"
 $env:DF_DISABLE_SCHEDULER = '1'
-$env:PYTHONPATH = 'D:\Buymed\Lightgbm AI\backend'      # code app: chỉ import
+$env:PYTHONPATH = '<thư mục dự án>\backend'      # code app: chỉ import
 ```
 
-Python: `D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe` (Python 3.14.7, LightGBM 4.7.0, numpy 2.5.4, pandas 3.0.6;
+Python: `<thư mục dự án>\.venv\Scripts\python.exe` (Python 3.14.7, LightGBM 4.7.0, numpy 2.5.4, pandas 3.0.6;
 giống runtime đã cài của 1.2.13). Code app không đổi về mô hình so với commit 1b00c42 của backtest cũ (chỉ thêm
 explainer và số phiên bản).
 

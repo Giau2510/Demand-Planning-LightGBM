@@ -231,6 +231,7 @@ Cả 15 ở mức HIGH: lưu cần chữ `DOI-CAI-DAT-AN-<ngày>` + lý do (xem 
 | `schedule.ops_held_daily_max_lines` | 1350 | 1–500000 | Số dòng nhả tối đa mỗi ngày |
 | `schedule.ops_open_hours_max_days` | 60 | 1–365 | Số ngày tối đa mỗi lần "Đọc lại giờ mở bán" |
 | `schedule.ops_rollback_max_entries` | 20000 | 100–200000 | Số mục nhật ký tối đa của một lần đồng bộ để "Quay lại lần đồng bộ" |
+| `schedule.ops_blocked_windows` | `23:45-00:15,00:45-03:45` | tối đa 6 khung | 1.4.18: các khung giờ (giờ Việt Nam) trong đó các nút việc nặng bị chặn; viết `HH:MM-HH:MM`, nhiều khung cách nhau dấu phẩy; khung qua nửa đêm hợp lệ (giờ bắt đầu khác giờ kết thúc, không lặp khung). **Để trống = không nút nào bị chặn theo giờ** |
 | `sel2_pipeline.spike_timeout_seconds` | 2700 | 300–14400 | Giới hạn thời gian bước SPIKE_LINES hằng đêm / nút tay (giây) |
 | `sel2_pipeline.spike_first_run_timeout_seconds` | 7200 | 600–43200 | Giới hạn lần SPIKE_LINES đầu tiên của một phạm vi (giây); không được nhỏ hơn `spike_timeout_seconds` khi lưu |
 | `sel2_pipeline.spike_wait_max_minutes` | 45 | 5–720 | Làm mới dự báo / học chờ SPIKE_LINES tối đa bao lâu (phút) |

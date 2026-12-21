@@ -11,7 +11,7 @@ ghi cài đặt / dữ liệu trên ứng dụng hoặc CSDL thật", nên nên 
 (`/api/training/week/preview`, `/api/spike-lines/run/preview`) không ghi gì (xem trước SPIKE_LINES chỉ gọi BigQuery chạy thử khi
 được yêu cầu), không cần cấm.
 
-## (i) CLAUDE.md lõi, mục "Claude Code và quy trình [§3, §4]" (dòng 41 của `D:\Buymed\Lightgbm AI\CLAUDE.md`)
+## (i) CLAUDE.md lõi, mục "Claude Code và quy trình [§3, §4]" (dòng 41 của `<thư mục dự án>\CLAUDE.md`)
 
 Ngữ cảnh diff là đúng câu chữ hiện có của dòng đó.
 
@@ -28,7 +28,7 @@ Ghi chú: cùng danh sách còn xuất hiện ở `docs/CAI-DAT-NANG-CAO.md` m�
 ## (ii) AGENTS.md mục 1, bảng tài liệu: thêm hàng `docs/NUT-MOI-1416.md`
 
 Diff dưới đây dựa trên `AGENTS.md` trong cây công việc `worktrees\ban-1414-keeplist` (tệp sẽ được đóng gói; ở đó bảng đã có hàng
-`docs/CAI-DAT-NANG-CAO.md`). Bản `AGENTS.md` ở thư mục gốc `D:\Buymed\Lightgbm AI` có bố cục tài liệu khác (không có hàng
+`docs/CAI-DAT-NANG-CAO.md`). Bản `AGENTS.md` ở thư mục gốc `<thư mục dự án>` có bố cục tài liệu khác (không có hàng
 CAI-DAT-NANG-CAO): chưa kiểm cách đồng bộ hai bản; nếu cần thêm ở bản gốc thì dùng cùng hàng mới, đặt sau hàng
 "Forecast & actual history".
 

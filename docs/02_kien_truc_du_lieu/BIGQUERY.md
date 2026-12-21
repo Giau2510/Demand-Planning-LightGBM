@@ -3,8 +3,8 @@
 > **Trạng thái kiểm chứng (15/10/2026, bản 1.1.6):**
 > - Đã triển khai; kiểm thử bằng fake client / OAuth giả lập. Logic SQL (lịch sử và D0) đã chạy trên DuckDB với dữ liệu tổng hợp.
 > - **Chưa kiểm chứng với BigQuery thật và chưa đăng nhập Google thật.**
->   - Tài khoản Windows chạy ứng dụng (`Giau Vo`) không có ADC.
->   - ADC nằm trong hồ sơ `Administrator`, tài khoản `Giau Vo` không đọc được.
+>   - Tài khoản Windows chạy ứng dụng (`<tài khoản Windows>`) không có ADC.
+>   - ADC nằm trong hồ sơ `Administrator`, tài khoản `<tài khoản Windows>` không đọc được.
 >   - Chưa có OAuth client do quản trị Google Cloud cấp.
 > - Production, đồng bộ và huấn luyện nguồn BIGQUERY vẫn bị chặn cho đến khi kiểm tra dữ liệu thật đạt.
 
@@ -27,9 +27,9 @@
 ## 2. Xác thực Google (theo từng tài khoản Windows)
 
 **Nguyên nhân lỗi "Máy này chưa có thông tin xác thực Google"** (đã xác minh 15/10/2026):
-- Backend chạy dưới tài khoản Windows `LOG-PC\Giau Vo`.
-- Thư viện Google chỉ tìm ADC tại `%APPDATA%\gcloud\application_default_credentials.json` **của chính tài khoản đó**, tức `C:\Users\Giau Vo\AppData\Roaming\...`. File này không có.
-- ADC đã tạo trong hồ sơ `Administrator` không bao giờ được backend dùng: tài khoản `Giau Vo` không có quyền đọc hồ sơ đó.
+- Backend chạy dưới tài khoản Windows `<máy chủ>\<tài khoản Windows>`.
+- Thư viện Google chỉ tìm ADC tại `%APPDATA%\gcloud\application_default_credentials.json` **của chính tài khoản đó**, tức `C:\Users\<tài khoản Windows>\AppData\Roaming\...`. File này không có.
+- ADC đã tạo trong hồ sơ `Administrator` không bao giờ được backend dùng: tài khoản `<tài khoản Windows>` không có quyền đọc hồ sơ đó.
 - Biến môi trường của cửa sổ PowerShell khác không ảnh hưởng đến backend.
 
 Trang **Kết nối BigQuery** hiển thị thông tin chẩn đoán (chỉ đường dẫn, không đọc nội dung file):
@@ -681,7 +681,7 @@ Chưa có trong bản cài 1.1.8; cần một bản phát hành mới (xem `CHAN
    thì rollback toàn bộ. Chạy lại cùng phạm vi thay đúng các dòng đó (không nhân đôi). Không chạm dữ liệu DEMO/Excel.
 
 **Báo cáo dòng trùng:** `<reports_dir>\bigquery-duplicates\bq-trung-lap_<từ ngày>_<đến ngày>_<YYYYMMDD-HHMMSS>.xlsx`
-(trên máy thật: `D:\Buymed\Lightgbm AI\reports\bigquery-duplicates\`), không bao giờ ghi đè (thêm `-2`, `-3`...).
+(trên máy thật: `<thư mục dự án>\reports\bigquery-duplicates\`), không bao giờ ghi đè (thêm `-2`, `-3`...).
 - `Summary`: thời điểm, bảng nguồn, phạm vi ngày, số dòng nguồn đã kiểm tra, số nhóm, số dòng thuộc nhóm, số dòng dư,
   trạng thái `BLOCKED`, các cột được so sánh / không so sánh, quy tắc so sánh.
 - `Duplicate_Rows`: **mọi** dòng của mọi nhóm, `duplicate_group_id` (`DUP-00001`..., theo thứ tự giá trị nên ổn định

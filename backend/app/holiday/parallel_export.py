@@ -455,7 +455,7 @@ def build_parallel_workbook(official_xlsx, learned: list, calendar_rows, out_pat
     today = _as_date(today)
     if today is None:
         raise ValueError("today: a day is needed")
-    cal = store.calendar_tuples(calendar_rows)
+    cal = store.calendar_tuples(calendar_rows, anchored=True)    # 1.4.18: k from the anchor day when set
     types = [lt.holiday_type for lt in learned]
     if len(set(types)) != len(types):
         raise ValueError(f"two learned results of the same holiday type: {types}")

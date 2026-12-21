@@ -9,11 +9,16 @@ The factor of a (SKU, FC, target day) is the learned one of learn.apply_factors,
 workbook (parallel_export._Run._factors: the nearer holiday when two windows of different types overlap, the length of the
 holiday from the calendar). The learned factor f is then USED as
     f < 1   ->  f ** reduction_strength        (1 = as learned, 0 = no reduction)
-    f >= 1  ->  min(f, max_increase)           (1 = no increase)
+    f >= 1  ->  min(f, max_increase)           (1 = no increase; 1.4.18 mode auto: the ceiling the learning run computed for
+                                               the type, holiday/ceiling.py, pinned as max_increase_by_type)
 A factor that is not a finite number >= 0 is not used (reason he_so_loi, factor 1). Outside the window of a learned holiday
 the factor is exactly 1, and so it is inside the window of a type listed in disabled_types (reason loai_tat; the learned
 factor, type and k are still reported). Only the target days inside a window cost anything: a table per such day over every SKU x FC of
 the file (vectorised, one call of apply_factors per day and holiday type), then dictionary look-ups.
+
+Anchor days (1.4.18, migration 0015): k is counted from the anchor day of a calendar row when one is set. A learned type whose
+anchor days do not match the calendar now (frame_mismatch) is not applied at all (factor 1, ngoai_khung) until it is learned
+again; the pin then lists it under relearn_types. Without any anchor day nothing changes.
 
 Pinning: Holiday.pin (export_runs.summary_json["holiday"]) holds the learning run, the calendar rows, the forecast day and
 the settings; from_pin rebuilds the same Holiday later, so a forecast page shows the numbers of the Excel it belongs to."""
@@ -28,6 +33,7 @@ from datetime import date
 
 import numpy as np
 
+from . import ceiling
 from . import parallel_export as pe
 from . import store
 from .. import settings_service as ss
@@ -77,17 +83,47 @@ def settings(conn=None):
 
 
 def read_calendar(conn) -> list[dict]:
-    return [{"holiday_type": r[0], "date_from": r[1], "date_to": r[2]} for r in conn.execute(
-        "SELECT holiday_type, date_from, date_to FROM holiday_calendar ORDER BY date_from, id")]
+    return [{"holiday_type": r[0], "date_from": r[1], "date_to": r[2], "anchor_date": r[3]} for r in conn.execute(
+        "SELECT holiday_type, date_from, date_to, anchor_date FROM holiday_calendar ORDER BY date_from, id")]
 
 
 def calendar_pin(cal_rows) -> list[list]:
-    """[[holiday_type, date_from, date_to]] sorted, the form kept in the pin (small: a few dozen rows)."""
-    return sorted([d["holiday_type"], d["date_from"], d["date_to"]] for d in store.calendar_dicts(cal_rows))
+    """[[holiday_type, date_from, date_to]] sorted, the form kept in the pin (small: a few dozen rows); a row with an
+    anchor day (migration 0015) gets it as a 4th element, so the pin / hash of a calendar without anchors is that of
+    1.4.17."""
+    return sorted([d["holiday_type"], d["date_from"], d["date_to"]] + ([d["anchor_date"]] if "anchor_date" in d else [])
+                  for d in store.calendar_dicts(cal_rows))
 
 
 def calendar_hash(cal_rows) -> str:
     return hashlib.sha256(json.dumps(calendar_pin(cal_rows), ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def frame_mismatch(learned: list, cal_rows) -> dict:
+    """{holiday_type: reason} of the learned types whose frame of k (anchor days, migration 0015) does not match the
+    calendar now: learned without anchor days but a row of the type has one now (NEO_MOI_CHUA_HOC), learned with them
+    but a row of the type has none now or the learned years mixed both (NEO_THIEU_HOAC_TRON), or the anchor day of a
+    learned period changed (NEO_DOI_SAU_KHI_HOC). Such a type must be learned again before its factors are applied.
+    An anchor equal to date_from counts as none. No anchor on both sides -> {} (the behaviour of 1.4.17)."""
+    cur: dict = {}
+    for d in store.calendar_dicts(cal_rows):
+        a = d.get("anchor_date")
+        cur.setdefault(d["holiday_type"], {})[(d["date_from"], d["date_to"])] = None if a == d["date_from"] else a
+    out = {}
+    for lt in learned:
+        rows = cur.get(lt.holiday_type, {})
+        frame = {(f[0], f[1]): (None if f[2] == f[0] else f[2]) for f in (lt.diagnostics or {}).get("frame") or []}
+        now_anchored = [a is not None for a in rows.values()]
+        learned_anchored = [a is not None for a in frame.values()]
+        if not any(now_anchored) and not any(learned_anchored):
+            continue
+        if not any(learned_anchored):
+            out[lt.holiday_type] = "NEO_MOI_CHUA_HOC"
+        elif not all(now_anchored) or not all(learned_anchored):
+            out[lt.holiday_type] = "NEO_THIEU_HOAC_TRON"
+        elif any(rows.get(k, a) != a for k, a in frame.items()):
+            out[lt.holiday_type] = "NEO_DOI_SAU_KHI_HOC"
+    return out
 
 
 class _Table:
@@ -102,13 +138,22 @@ class Holiday:
     """The factors of one export / page view. lookup() is the only thing the callers need."""
 
     def __init__(self, learned: list, cal_rows, today, strength: float, max_increase: float, run_id: str | None = None,
-                 disabled=()):
-        self.learned = list(learned)
+                 disabled=(), max_increase_by_type: dict | None = None):
+        # a type whose anchor days changed since it was learned is not applied (factor 1, outside every window) until it
+        # is learned again; without any anchor on both sides nothing is dropped (1.4.17)
+        self.relearn = frame_mismatch(learned, cal_rows)
+        if self.relearn:
+            log.warning("holiday factors not applied: anchor days changed since learning, learn again",
+                        extra={"ctx": {"run_id": run_id, "types": sorted(self.relearn)}})
+        self.learned = [lt for lt in learned if lt.holiday_type not in self.relearn]
         self.disabled_names = sorted({" ".join(str(n).split()) for n in disabled if str(n).strip()})
         self.disabled = parse_disabled(self.disabled_names)
-        self.cal = store.calendar_tuples(cal_rows)
+        self.cal = store.calendar_tuples(cal_rows, anchored=True)     # k counted from the anchor day when one is set
         self.today = pe._as_date(today)
         self.strength, self.max_increase, self.run_id = float(strength), float(max_increase), run_id
+        # 1.4.18: the automatic ceiling of each learned type (holiday/ceiling.py, mode auto); a type not listed uses
+        # max_increase (fixed mode / a run without a computed ceiling: exactly 1.4.17)
+        self.by_type = {str(t): float(v) for t, v in (max_increase_by_type or {}).items()}
         self._run = pe._Run(self.learned, self.cal, self.today, 1, None)   # its _factors = the logic of the parallel workbook
         self._types = [lt.holiday_type for lt in self.learned]
         self._keys: list = []
@@ -120,6 +165,14 @@ class Holiday:
                     "max_increase": self.max_increase, "n_rows_changed": 0}
         if self.disabled_names:                                         # only when used: a pin without it = nothing disabled
             self.pin["disabled_types"] = self.disabled_names
+        if self.relearn:                                                # only when used: {type: reason} not applied
+            self.pin["relearn_types"] = dict(sorted(self.relearn.items()))
+        if self.by_type:                                                # only when used (auto ceiling of 1.4.18)
+            self.pin["max_increase_by_type"] = dict(sorted(self.by_type.items()))
+
+    def cap(self, holiday_type) -> float:
+        """The ceiling of the increasing part used for a learned type."""
+        return self.by_type.get(holiday_type, self.max_increase)
 
     # --- the SKU x FC of the file (before the first look-up; a key not given is computed alone, slower)
     def prepare(self, keys) -> None:
@@ -147,7 +200,9 @@ class Holiday:
             self._tables[td] = None
             return None
         k, _inw, he, typ = self._calc(td, self._keys) if self._keys else (np.zeros(0), None, np.zeros(0), np.zeros(0, int))
-        used = [used_factor(x, self.strength, self.max_increase) for x in he.tolist()]
+        caps = [self.cap(t) for t in self._types]
+        used = [used_factor(x, self.strength, caps[ty] if ty >= 0 else self.max_increase)
+                for x, ty in zip(he.tolist(), typ.tolist())]
         t = _Table(self._idx, [None if x != x else int(x) for x in k.tolist()], he.tolist(), used, typ.tolist())
         self._tables[td] = t
         return t
@@ -172,7 +227,8 @@ class Holiday:
                 kk, _inw, he, typ = self._calc(td, [key])
                 f = float(he[0])
                 e = t.extra[key] = (None if kk[0] != kk[0] else int(kk[0]), f,
-                                    used_factor(f, self.strength, self.max_increase), self._types[int(typ[0])])
+                                    used_factor(f, self.strength, self.cap(self._types[int(typ[0])]) if int(typ[0]) >= 0
+                                                else self.max_increase), self._types[int(typ[0])])
             k, f, u, ty = e
         if self.disabled and _norm(ty) in self.disabled:
             return (1.0, f, ty, k, LOAI_TAT)
@@ -190,15 +246,17 @@ def load(conn, scope_key, today, st=None) -> Holiday | None:
     run = store.latest_run(conn, scope_key)
     if run is None:
         return None
-    return _build(conn, run["run_id"], read_calendar(conn), today, st.reduction_strength, st.max_increase,
-                  [n for n in st.disabled_types.split(",") if n.strip()])
+    # 1.4.18: mode auto -> the ceiling computed by the learning run (per type, never above max_increase_hard)
+    base, per_type = ceiling.effective(store.run_summary(conn, run["run_id"]).get("ceiling"), st)
+    return _build(conn, run["run_id"], read_calendar(conn), today, st.reduction_strength, base,
+                  [n for n in st.disabled_types.split(",") if n.strip()], per_type)
 
 
-def _build(conn, run_id, cal_rows, today, strength, max_increase, disabled=()) -> Holiday | None:
+def _build(conn, run_id, cal_rows, today, strength, max_increase, disabled=(), by_type=None) -> Holiday | None:
     learned = store.read_learned(conn, run_id)
     if not any(lt.window is not None for lt in learned):
         return None
-    return Holiday(learned, cal_rows, today, strength, max_increase, run_id, disabled)
+    return Holiday(learned, cal_rows, today, strength, max_increase, run_id, disabled, by_type)
 
 
 def from_pin(conn, pin) -> Holiday | None:
@@ -207,9 +265,11 @@ def from_pin(conn, pin) -> Holiday | None:
     if not isinstance(pin, dict) or not pin.get("on") or not pin.get("learn_run_id"):
         return None
     try:
-        cal = [{"holiday_type": t, "date_from": a, "date_to": b} for t, a, b in pin.get("calendar") or []]
+        # [type, date_from, date_to] (1.4.17 and rows without anchor) or [type, date_from, date_to, anchor_date]
+        cal = [{"holiday_type": r[0], "date_from": r[1], "date_to": r[2], "anchor_date": r[3] if len(r) > 3 else None}
+               for r in pin.get("calendar") or []]
         h = _build(conn, pin["learn_run_id"], cal, pin["today"], pin["strength"], pin["max_increase"],
-                   pin.get("disabled_types") or ())
+                   pin.get("disabled_types") or (), pin.get("max_increase_by_type"))
     except Exception as e:  # noqa: BLE001 - a page never fails because of this
         log.warning("holiday pin not rebuilt", extra={"ctx": {"error": f"{type(e).__name__}: {e}"[:300]}})
         return None

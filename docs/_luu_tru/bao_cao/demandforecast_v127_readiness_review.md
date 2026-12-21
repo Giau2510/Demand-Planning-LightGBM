@@ -66,7 +66,7 @@ Quy ước trong các bảng:
 
 | Hạng mục | Thực tế | So với baseline |
 |---|---|---|
-| Repository | `D:/Buymed/Lightgbm AI`, nhánh `main` | khớp |
+| Repository | `<thư mục dự án>`, nhánh `main` | khớp |
 | HEAD | `bd52203cf2bf8a06926fcd9ea5d5249819d728cf` | khớp |
 | Ahead / behind | 24 / 0 so với `origin/main` `72d7671`, ref local có sẵn, **không fetch** | khớp |
 | Working tree | 5 file sửa (`CHANGELOG.md`, `ops_routes.py`, `test_v121_remote_proxy.py`, `App.tsx`, `Dashboard.tsx`) và 2 file mới (`test_v126_status_perf.py`, `v126dash.test.tsx`). Không có file nào khác | khớp 7 file |
@@ -154,7 +154,7 @@ Diễn tập xác nhận thêm trên gói chính thức:
 | # | Lệnh | Thời gian | Exit | Kết quả |
 |---|---|---|---|---|
 | 1 | `powershell -File scripts\run-tests.ps1`, trên working tree đã nâng 1.2.7, **trước** commit. Hash cây `b4cee28accf8cd08` lúc bắt đầu và kết thúc trùng nhau | 12:10:40–12:20:21 | **0** | `backend=0 typecheck=0 frontend=0 build=0`. Backend **497 passed, 7 skipped** (496 s). Vitest **19 file, 123/123**. Build `index-C7oYoyas.js`. Log `logs\development\tests_20261019_121041.log` |
-| 2 | `scripts\release.ps1`, chạy lại chính `run-tests.ps1` trên commit `ad9505c` (cây sạch) | 13:10:36–13:30:38 | **0** | Backend **497 passed, 7 skipped** (600 s). Vitest **123/123**. Typecheck và build 0. Log `logs\development\tests_20261019_131037.log`; console tại `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p11\release127.log` |
+| 2 | `scripts\release.ps1`, chạy lại chính `run-tests.ps1` trên commit `ad9505c` (cây sạch) | 13:10:36–13:30:38 | **0** | Backend **497 passed, 7 skipped** (600 s). Vitest **123/123**. Typecheck và build 0. Log `logs\development\tests_20261019_131037.log`; console tại `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p11\release127.log` |
 
 **Theo loại test:**
 
@@ -214,7 +214,7 @@ Cả ba lần cho **cùng giá trị**.
 
 ## E. Training readiness (chỉ đọc; **lượt này không tạo job training nào**)
 
-Kiểm tra bằng GET tới `127.0.0.1:8765` lúc 12:06 và 13:57; script `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p10\train_readiness.ps1`. Tôi cố ý **không** gọi `/api/data-quality`, vì endpoint đó tự tạo và lưu một báo cáo khi chưa có.
+Kiểm tra bằng GET tới `127.0.0.1:8765` lúc 12:06 và 13:57; script `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p10\train_readiness.ps1`. Tôi cố ý **không** gọi `/api/data-quality`, vì endpoint đó tự tạo và lưu một báo cáo khi chưa có.
 
 | Điều kiện | Thực tế | Trạng thái |
 |---|---|---|
@@ -247,7 +247,7 @@ Kiểm tra bằng GET tới `127.0.0.1:8765` lúc 12:06 và 13:57; script `C:\Us
 | Hạng mục | Giá trị |
 |---|---|
 | HEAD ban đầu | `bd52203cf2bf8a06926fcd9ea5d5249819d728cf` |
-| Commit mới | **`ad9505c9275a6b39b44d5614e981baed33c019e9`**, tác giả Giau Vo, 13:10:22 +07:00, cha là `bd52203` (không amend, không viết lại lịch sử) |
+| Commit mới | **`ad9505c9275a6b39b44d5614e981baed33c019e9`**, tác giả <tài khoản Windows>, 13:10:22 +07:00, cha là `bd52203` (không amend, không viết lại lịch sử) |
 | Message | `Release 1.2.7: optimize dashboard status loading`, kèm mô tả và dòng `Co-Authored-By` |
 | File trong commit (10) | `CHANGELOG.md`, `backend/app/__init__.py`, `backend/app/api/ops_routes.py`, `backend/tests/test_v121_remote_proxy.py`, `backend/tests/test_v126_status_perf.py` (mới), `frontend/package-lock.json`, `frontend/package.json`, `frontend/src/App.tsx`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/v126dash.test.tsx` (mới). 388 dòng thêm, 54 dòng xóa |
 | Cách stage | `git add --` từng đường dẫn, không dùng `git add -A` hay `git add .`. Quét file cấm và secret theo `docs/GITHUB_WORKFLOW.md` mục 5: **0 kết quả** |
@@ -259,7 +259,7 @@ Kiểm tra bằng GET tới `127.0.0.1:8765` lúc 12:06 và 13:57; script `C:\Us
 
 | Hạng mục | Giá trị |
 |---|---|
-| Đường dẫn | `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.7-win64-portable.zip`, cùng `.zip.sha256` và `.manifest.json` |
+| Đường dẫn | `<thư mục dự án>\dist\DemandForecast-1.2.7-win64-portable.zip`, cùng `.zip.sha256` và `.manifest.json` |
 | Kích thước | 92.253.195 byte (88 MB); bản 1.2.6 là 92.248.384 byte |
 | SHA-256 | `1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B`. Kiểm độc lập: `Get-FileHash` = file `.sha256` = `zip_sha256` trong manifest |
 | Version và nguồn | `VERSION` 1.2.7. `BUILD-INFO.json`: commit `ad9505c…`, `dirty=false`, source fingerprint `15990653C86D9DD1…`, Python 3.14.7, build lúc 13:22:45. Runtime nhúng chạy được: `embedded runtime OK, app 1.2.7 lightgbm 4.7.0` |
@@ -273,7 +273,7 @@ Kiểm tra bằng GET tới `127.0.0.1:8765` lúc 12:06 và 13:57; script `C:\Us
 | Không ghi đè lịch sử | Gói 1.2.6 (`0464EEDA…`), bản `1.2.6-superseded` (`BBD73386…`) và 1.2.5 (`F502042C…`) còn nguyên, hash giống trước và sau. `dist\` từ 41 lên 44 file (3 file 1.2.7). Kế hoạch dọn của `prune-artifacts` chỉ là **dry run**, không xóa gì |
 
 **Diễn tập nâng cấp và rollback: 38/38 PASS** (13:32:07–13:56:31).
-- Script: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p11\iso127r.ps1`.
+- Script: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p11\iso127r.ps1`.
 - Kết quả: `…\scratchpad\p11\iso127r_result.json`; console: `…\scratchpad\p11\iso127r_console.txt`; môi trường: `…\scratchpad\r7`.
 - Chạy trực tiếp bằng PowerShell, **không** dùng Windows task.
 
@@ -347,7 +347,7 @@ Mọi probe ghi chỉ tới đường dẫn không tồn tại của proxy diễ
 |---|---|---|---|
 | 1 | **Review release candidate** | Chờ anh/chị | Diff `git show ad9505c`; gói và SHA ở mục G; diễn tập ở mục G |
 | 2 | **Chọn cửa sổ deploy** | Chờ anh/chị | Ngoài các slot lịch: D-0 08:00–18:00 mỗi 2 giờ, training 09:00, cuối ngày 23:55 / 23:59, D-1 từ 03:00 (dự phòng 05:00). Không có job đang chạy. Đề xuất **19:00–22:00**. Diễn tập cho thấy app ngừng phản hồi khoảng **3 phút**, tổng khoảng **10 phút**; trong lúc đó link xem từ xa trả 502 |
-| 3 | **Phê duyệt deploy riêng** | Chờ anh/chị | Đường chạy: `scripts\deploy-upgrade.ps1 -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.7-win64-portable.zip" -ExpectedSha256 1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B -CheckOnly`, rồi chạy lại không có `-CheckOnly` và gõ `UPGRADE-1.2.7`. Rollback nếu cần: `scripts\rollback-version.ps1 -To 1.2.6` (không cần restore, khoảng 10 s). Proxy và tunnel **không** cần khởi động lại, vì allowlist đã có `/summary` |
+| 3 | **Phê duyệt deploy riêng** | Chờ anh/chị | Đường chạy: `scripts\deploy-upgrade.ps1 -Package "<thư mục dự án>\dist\DemandForecast-1.2.7-win64-portable.zip" -ExpectedSha256 1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B -CheckOnly`, rồi chạy lại không có `-CheckOnly` và gõ `UPGRADE-1.2.7`. Rollback nếu cần: `scripts\rollback-version.ps1 -To 1.2.6` (không cần restore, khoảng 10 s). Proxy và tunnel **không** cần khởi động lại, vì allowlist đã có `/summary` |
 | 4 | Kiểm tra sau deploy | Checklist sẵn | Version 1.2.7 ở `/api/health`, `current.txt` và tiến trình; `storage.json` không đổi; `data-check`; lịch không đổi; proxy 403/405 qua link; đo `/api/system/status` một lần cùng số lần đọc; mở Tổng quan qua link; theo dõi slot D-0 và cuối ngày kế tiếp |
 | 5 | **Phê duyệt push riêng** (nếu cần) | Chờ anh/chị | 25 commit (1.2.0 → 1.2.7) chưa push. Theo `docs/GITHUB_WORKFLOW.md`; không force-push |
 | 6 | Commit docs checkpoint (tùy chọn) | Chờ anh/chị | Thêm dòng 1.2.7 (SHA gói, diễn tập) vào `docs/CHECKPOINT.md` bằng commit docs riêng, như `bd52203` của 1.2.6. Commit đó nằm sau gói và không làm đổi gói |

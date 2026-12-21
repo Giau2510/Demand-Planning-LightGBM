@@ -134,7 +134,7 @@ E2E dùng Chrome headless, bấm, chạm và gõ thật trên giao diện, đố
 
 ## 6. Gói phân phối và cài đặt
 
-- Gói: `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.2-win64-portable.zip`, 101 345 255 byte.
+- Gói: `<thư mục dự án>\dist\DemandForecast-1.1.2-win64-portable.zip`, 101 345 255 byte.
 - SHA256 `1093BDA1B80D46D85932C3C28A92B420FA9A68BB4F1703FAD4F42C1D2ECAAB57`.
 - Giải nén ra `release\DemandForecast-1.1.2\`: 61 file chương trình trùng khớp mã nguồn đã test; 3 script dành cho phát triển không đóng gói.
 
@@ -144,7 +144,7 @@ E2E dùng Chrome headless, bấm, chạm và gõ thật trên giao diện, đố
 - **Cài đặt:** installer tạo thêm `backup-20261014-223636-cli.zip`. **Không có migration.**
 - **Sau cài:**
   - phiên bản 1.1.2 (pid 13744, từ `Programs\DemandForecast\1.1.2`);
-  - DB `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, nguồn đường dẫn = `storage.json`;
+  - DB `<thư mục dự án>\data\runtime\db\app.db`, nguồn đường dẫn = `storage.json`;
   - `storage.json` hash không đổi; marker `6cff0821634b0447` khớp; `storage-verify` ok; integrity ok, khóa ngoại 0;
   - dữ liệu nghiệp vụ không đổi (chỉ thêm 1 dòng audit của lần sao lưu);
   - log không có lỗi;

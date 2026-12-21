@@ -20,8 +20,8 @@
 |---|---|
 | Thời gian | 19/10/2026, 14:10:33 – 14:26:18, giờ VN (UTC+07:00, Windows "SE Asia Standard Time") |
 | Máy | Máy production Windows 11 Pro, cũng là máy build |
-| Repository | `D:\Buymed\Lightgbm AI`, nhánh `main` |
-| Cách làm | Chỉ đọc: GET tới `127.0.0.1:8765` / `8766` / `8767`, một GET `/api/health` qua link công khai, đọc metadata và hash file, mở zip ở chế độ đọc. Script nằm trong `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p12\` |
+| Repository | `<thư mục dự án>`, nhánh `main` |
+| Cách làm | Chỉ đọc: GET tới `127.0.0.1:8765` / `8766` / `8767`, một GET `/api/health` qua link công khai, đọc metadata và hash file, mở zip ở chế độ đọc. Script nằm trong `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p12\` |
 
 ## 3. Kỳ vọng và thực tế
 
@@ -30,9 +30,9 @@
 | Version production | 1.2.6 | `/api/health` 1.2.6; `current.txt` 1.2.6; pid 13820 khởi động 18/10 19:15:46 | ✔ |
 | Version release candidate | 1.2.7 | `VERSION` 1.2.7; `BUILD-INFO.version` 1.2.7; manifest 1.2.7 | ✔ |
 | Commit | `ad9505c9275a6b39b44d5614e981baed33c019e9` | HEAD = `ad9505c9275a6b39b44d5614e981baed33c019e9`; `BUILD-INFO.commit` và manifest cùng giá trị; `dirty=false` | ✔ |
-| Gói | `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.7-win64-portable.zip` | Có: 92.253.195 byte, sửa lần cuối 19/10 13:30:04 | ✔ |
+| Gói | `<thư mục dự án>\dist\DemandForecast-1.2.7-win64-portable.zip` | Có: 92.253.195 byte, sửa lần cuối 19/10 13:30:04 | ✔ |
 | SHA-256 | `1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B` | Tự tính bằng `Get-FileHash`: `1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B`. File `.sha256` và `zip_sha256` của manifest cùng giá trị | ✔ |
-| Script | `D:\Buymed\Lightgbm AI\deploy-upgrade.ps1` | **Không tồn tại ở đó.** Đường dẫn đúng là `D:\Buymed\Lightgbm AI\scripts\deploy-upgrade.ps1` (SHA-256 bắt đầu `c8ed93ff98153ee8`), **giống hệt** bản trong gói 1.2.7 và 1.2.6. Cú pháp tham số đúng như mô tả | sai lệch về đường dẫn (mục 8) |
+| Script | `<thư mục dự án>\deploy-upgrade.ps1` | **Không tồn tại ở đó.** Đường dẫn đúng là `<thư mục dự án>\scripts\deploy-upgrade.ps1` (SHA-256 bắt đầu `c8ed93ff98153ee8`), **giống hệt** bản trong gói 1.2.7 và 1.2.6. Cú pháp tham số đúng như mô tả | sai lệch về đường dẫn (mục 8) |
 
 ## 4. Các cổng
 
@@ -84,7 +84,7 @@ Bằng chứng phụ: chính script này ở chế độ CheckOnly đã chạy t
 **Lệnh đã chạy** (14:14:21–14:15:48; 86,8 s; **exit 0**):
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\scripts\deploy-upgrade.ps1" -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.7-win64-portable.zip" -ExpectedSha256 "1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B" -CheckOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File "<thư mục dự án>\scripts\deploy-upgrade.ps1" -Package "<thư mục dự án>\dist\DemandForecast-1.2.7-win64-portable.zip" -ExpectedSha256 "1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B" -CheckOnly
 ```
 
 **Output** (nguyên văn, không có secret):
@@ -95,10 +95,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\scrip
   [OK]   package version 1.2.7
   [OK]   no credential files in the package
   [..]   installed version: 1.2.6
-  [..]   database: D:\Buymed\Lightgbm AI\data\runtime\db\app.db
+  [..]   database: <thư mục dự án>\data\runtime\db\app.db
   [OK]   database present (drive reachable)
   [OK]   storage-verify ok
-  [..]   storage.json: C:\Users\Giau Vo\AppData\Local\DemandForecast\storage.json sha256 8D79DBDDC960B10964F3B137F352D9AD54D39F08C52EF841418781ED00FDE047
+  [..]   storage.json: C:\Users\<tài khoản Windows>\AppData\Local\DemandForecast\storage.json sha256 8D79DBDDC960B10964F3B137F352D9AD54D39F08C52EF841418781ED00FDE047
   [OK]   running app 1.2.6 on port 8765
   [OK]   no active job
   [OK]   free space on D: ok
@@ -130,7 +130,7 @@ Chỉ đổi những thứ do app production tự cập nhật:
 
 ## 6. Backup production và rollback
 
-**Backup hiện có** (`D:\Buymed\Lightgbm AI\backups`, chỉ đọc):
+**Backup hiện có** (`<thư mục dự án>\backups`, chỉ đọc):
 - Tổng: 50 zip, 1.643.956.836 byte, từ `backup-20261014-102304-pre-storage-migration.zip` tới `backup-20261018-191344-cli.zip`.
 - Định dạng (`backup.py` của 1.2.6): `db/app.db` lấy bằng SQLite backup API (nguồn mở `mode=ro`), **được kiểm `integrity_check` trước khi ghi zip**, cùng mọi file trong `models/`.
 - Không có manifest hay checksum trong zip. Checksum bên ngoài là SHA-256 đã ghi ở báo cáo trước.
@@ -192,7 +192,7 @@ Restore backup chỉ cần khi DB hỏng, và khi đó sẽ mất những gì gh
 | Tunnel | cloudflared pid 18992 → `http://127.0.0.1:8766`; metrics `127.0.0.1:8767` `/ready` 200; hostname `automated-speak-rehabilitation-available.trycloudflare.com`. `GET https://…/api/health` 200, 1.2.6 (5,0 s) | PASS |
 | Cổng đang nghe | Chỉ 8765, 8766 và 8767, cả ba trên `127.0.0.1`. Cổng diễn tập 8878 và 8879 không mở | PASS |
 | `storage.json` | Có, đọc được, 399 byte; SHA-256 `8D79DBDD…E047` trước = sau. Chỉ ghi tên khóa, không in nội dung. `storage-verify` ok | PASS |
-| DB production | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, 642.715.648 byte. Integrity ok (qua `storage-verify`). Hai file `app.db.migrating-shm` / `-wal` từ 14/10 còn sót lại từ lần chuyển storage; không động tới | PASS |
+| DB production | `<thư mục dự án>\data\runtime\db\app.db`, 642.715.648 byte. Integrity ok (qua `storage-verify`). Hai file `app.db.migrating-shm` / `-wal` từ 14/10 còn sót lại từ lần chuyển storage; không động tới | PASS |
 | Scheduler | `running: true`, heartbeat mỗi phút, không có job đang chạy dở; cả 5 lịch được scheduler nạp | PASS |
 | Job đang chạy | 0 PENDING / RUNNING / RETRY_WAIT. Job gần nhất: D-0 14:00 SUCCEEDED (14:00:11–14:00:22) | PASS |
 | Slot kế tiếp | D-0 **16:00**, **18:00**; backup forecast cuối ngày **23:55**; chốt actual **23:59**; D-1 **03:00** (dự phòng 05:00); training **09:00** ngày 20/10 | — |
@@ -215,7 +215,7 @@ Restore backup chỉ cần khi DB hỏng, và khi đó sẽ mất những gì gh
 
 | Mức | Hạng mục | Chi tiết |
 |---|---|---|
-| Sai lệch (không chặn) | Đường dẫn script | `D:\Buymed\Lightgbm AI\deploy-upgrade.ps1` không tồn tại; đúng là `scripts\deploy-upgrade.ps1`. Tham số khớp. Không đoán: đã đối chiếu file trong repo giống hệt bản trong gói |
+| Sai lệch (không chặn) | Đường dẫn script | `<thư mục dự án>\deploy-upgrade.ps1` không tồn tại; đúng là `scripts\deploy-upgrade.ps1`. Tham số khớp. Không đoán: đã đối chiếu file trong repo giống hệt bản trong gói |
 | Medium | Backup hiện có cũ khoảng 19 giờ | Model đang dùng (promote 13:05 hôm nay) và dữ liệu ngày 19/10 chưa có trong backup nào. Bước 2 của deploy sẽ chụp lại; nếu bước đó lỗi, deploy tự dừng. Muốn khép khoảng trống **trước** deploy thì cần tạo một backup production thủ công (phê duyệt riêng) |
 | Medium | Gián đoạn khi deploy | Diễn tập trên bản sao: khoảng 184 s không phản hồi, tổng khoảng 577 s. Deploy 1.2.6 thật hôm 18/10: link không trả 200 trong 196,7 s, tổng 451 s. Trong lúc đó link xem từ xa trả 502 |
 | Low | Bước cài mở tab trình duyệt | `install.ps1` gọi `start.ps1` không kèm `-NoBrowser`, nên sẽ mở một tab tới 8765 trên máy production, như các lần deploy trước |
@@ -255,7 +255,7 @@ File tạo ra: chỉ báo cáo này, và các file kiểm tra trong `scratchpad\
 1. **Phê duyệt deploy** 1.2.7 lên production (riêng, rõ ràng).
 2. **Chọn khung giờ.** Đề xuất **hôm nay 19:00–22:00**: sau khi job D-0 18:00 xong, trước lịch cuối ngày 23:55. Khi bắt đầu, kiểm lại không có job đang chạy (script tự kiểm).
 3. **Khi deploy:**
-   - chạy lại `scripts\deploy-upgrade.ps1 -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.7-win64-portable.zip" -ExpectedSha256 1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B -CheckOnly`, rồi chạy không có `-CheckOnly`;
+   - chạy lại `scripts\deploy-upgrade.ps1 -Package "<thư mục dự án>\dist\DemandForecast-1.2.7-win64-portable.zip" -ExpectedSha256 1351C920F5C98E0B82503D8A3AE7FA2278D64B98F39A0875FCAF2F9BC1578C3B -CheckOnly`, rồi chạy không có `-CheckOnly`;
    - người vận hành gõ `UPGRADE-1.2.7`;
    - ghi lại tên và SHA-256 của backup online mà script in ra trước bước xác nhận.
 4. **Hậu kiểm sau deploy:**

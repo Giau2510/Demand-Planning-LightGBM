@@ -46,7 +46,7 @@ Công thức lấy từ `backend/app/ml/metrics.py`:
 
 **Dữ liệu và fold**
 - Dữ liệu: bản sao DB (SQLite backup API, nguồn mở chỉ đọc) trong scratchpad
-  `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\iso_exp`.
+  `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\iso_exp`.
   Scope BIGQUERY, 01/01–15/10/2026, 17.137 chuỗi SKU × FC, 288 ngày. Thử nghiệm **không truy vấn BigQuery**.
 - Fold giữ đúng cấu trúc production (`model.backtest`): 30 ngày, bước 30 ngày, cần tối thiểu 56 ngày lịch sử, nên đánh
   giá **7 fold** từ 20/03 đến 15/10.
@@ -240,9 +240,9 @@ nào khác của repo bị sửa):
 
 **Ngoài repo (scratchpad tạm, 97 MB):**
 - Mảng điểm cho phân tích:
-  `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\exp_points`
+  `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\exp_points`
 - Bản sao DB:
-  `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\iso_exp`
+  `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\iso_exp`
 
 **Tái lập** (đặt `EXP_DB`, `EXP_POINTS`, `DF_DATA_DIR`, `LOCALAPPDATA` trỏ vào scratchpad):
 `.venv\Scripts\python.exe experiments\model_tuning_20261016\run_all.py <tên…>`; cấu hình đã có kết quả sẽ được bỏ qua.

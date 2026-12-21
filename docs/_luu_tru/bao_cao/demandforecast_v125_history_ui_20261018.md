@@ -132,7 +132,7 @@ Còn hai việc chờ chủ sở hữu quyết định, xem mục 14. Bằng ch�
 
 ## 11. Backup, rollback và Git
 
-- **Backup** (`D:\Buymed\Lightgbm AI\backups\`):
+- **Backup** (`<thư mục dự án>\backups\`):
   - `backup-20261018-100109-manual.zip`: online, trước nâng cấp, SHA-256 `FCAEC813451F481C7EA22EE65835532E348F9749A9E3DFD68EB1127F0A59CDD6`;
   - `backup-20261018-100456-pre-migration-v3.zip`;
   - `backup-20261018-100541-cli.zip`.

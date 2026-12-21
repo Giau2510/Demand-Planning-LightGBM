@@ -26,10 +26,10 @@ Cố định theo thư mục dữ liệu: database `db\app.db` (+ `-wal`, `-shm`
 ```json
 {
   "version": 1,
-  "data_dir": "D:\\Buymed\\Lightgbm AI\\data\\runtime",
-  "logs_dir": "D:\\Buymed\\Lightgbm AI\\logs\\runtime",
-  "backups_dir": "D:\\Buymed\\Lightgbm AI\\backups",
-  "reports_dir": "D:\\Buymed\\Lightgbm AI\\reports",
+  "data_dir": "<thư mục dự án>\\data\\runtime",
+  "logs_dir": "<thư mục dự án>\\logs\\runtime",
+  "backups_dir": "<thư mục dự án>\\backups",
+  "reports_dir": "<thư mục dự án>\\reports",
   "storage_id": "…",
   "allow_create": false
 }
@@ -59,9 +59,9 @@ Nếu máy đã có dữ liệu, `-DataDir` **không** di chuyển dữ liệu (
 ## Di chuyển dữ liệu sang thư mục khác
 
 ```powershell
-scripts\migrate-storage.ps1 -DataDir "D:\Buymed\Lightgbm AI\data\runtime" `
-   -LogsDir "D:\Buymed\Lightgbm AI\logs\runtime" -BackupsDir "D:\Buymed\Lightgbm AI\backups" `
-   -ReportsDir "D:\Buymed\Lightgbm AI\reports"
+scripts\migrate-storage.ps1 -DataDir "<thư mục dự án>\data\runtime" `
+   -LogsDir "<thư mục dự án>\logs\runtime" -BackupsDir "<thư mục dự án>\backups" `
+   -ReportsDir "<thư mục dự án>\reports"
 # -DryRun: chỉ kiểm kê, không thay đổi
 ```
 

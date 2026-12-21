@@ -1,7 +1,7 @@
 # Demand Forecasting 1.1.8 — kiểm toán toàn diện + kiểm tra hậu push GitHub
 
-Ngày 16/10/2026, 11:14–11:45 (giờ Việt Nam). Máy LOG-PC, tài khoản Windows `LOG-PC\Giau Vo`, thư mục
-`D:\Buymed\Lightgbm AI`. Bản đang chạy: **1.1.8** (cài 08:34, pid 18608). Nguồn đang dùng: DEMO. Kiểm toán gồm đọc mã,
+Ngày 16/10/2026, 11:14–11:45 (giờ Việt Nam). Máy <máy chủ>, tài khoản Windows `<máy chủ>\<tài khoản Windows>`, thư mục
+`<thư mục dự án>`. Bản đang chạy: **1.1.8** (cài 08:34, pid 18608). Nguồn đang dùng: DEMO. Kiểm toán gồm đọc mã,
 2 reviewer chỉ đọc (dữ liệu/ML; API/UI/vận hành/bảo mật), chạy test, clone thật từ GitHub, kiểm tra BigQuery thật chỉ
 đọc. **Không commit, không push, không cài, không chạy job production, không ghi DB thật.**
 
@@ -47,7 +47,7 @@ một PC Windows khác (đã thay bằng clone + venv mới + build gói trong t
 | Submodule / LFS | không có `.gitmodules`; 0 file có filter LFS | `git check-attr filter` |
 | `.gitignore` | 31/31 đường dẫn phải loại đều bị loại (DB/WAL/SHM, models, backups, checkpoints, logs, reports, dist, release, node_modules, .venv, pycache, frontend/dist, tsbuildinfo, .env*, client_secret*, service-account*, ADC, *.pem/.p12, xlsx/csv, templates, settings.local); 11/11 đường dẫn phải giữ **không** bị loại (`backend/app/data/*`, `docs/data/*`, `config/app.env.example`, migrations, D0 SQL, scripts, lock, `.claude/settings.json`, workflow doc); 0 file đang theo dõi khớp quy tắc loại trừ | `git check-ignore --no-index`, `git ls-files -ci` |
 | `.gitattributes` | `* -text`: không chuyển đổi xuống dòng; 53 CRLF + 113 LF + 2 trộn lẫn (`backend/app/export_i18n.py`, `backend/tests/test_storage.py`, có từ trước, giữ nguyên); index = working tree | `git ls-files --eol` |
-| Secret — lịch sử | 1 commit, 169 blob, commit message: **0 secret thật**. 4 kết quả dạng `GOCSPX-…` đều là fixture giả `GOCSPX-FAKE-SECRET-0001` trong `backend/tests/test_v117.py:335-355` (test khẳng định secret chỉ vào kho bộ nhớ của test và **không** xuất hiện trong DB/API). Email: chỉ `planner@buymed.example`, `p@b.example` (test). Định danh môi trường (không phải secret): project `lakehouse-prod-394907` (25 lần, 12 file: mặc định cấu hình, 2 file SQL D0, tài liệu, test), đường dẫn `C:\Users\Giau Vo` / `LOG-PC` (≈ 9 lần trong tài liệu/test) | scratchpad `git_history_scan.py` |
+| Secret — lịch sử | 1 commit, 169 blob, commit message: **0 secret thật**. 4 kết quả dạng `GOCSPX-…` đều là fixture giả `GOCSPX-FAKE-SECRET-0001` trong `backend/tests/test_v117.py:335-355` (test khẳng định secret chỉ vào kho bộ nhớ của test và **không** xuất hiện trong DB/API). Email: chỉ `planner@buymed.example`, `p@b.example` (test). Định danh môi trường (không phải secret): project `lakehouse-prod-394907` (25 lần, 12 file: mặc định cấu hình, 2 file SQL D0, tài liệu, test), đường dẫn `C:\Users\<tài khoản Windows>` / `<máy chủ>` (≈ 9 lần trong tài liệu/test) | scratchpad `git_history_scan.py` |
 | Clone máy khác (mô phỏng) | `git clone` vào thư mục tạm trên ổ C: (máy có `core.autocrlf=true`): 173/173 file **trùng từng byte** với nguồn | so SHA-256 từng file |
 | Clone — frontend | `npm ci` (Node 24.18 / npm 11.16) đạt, typecheck đạt, **52/52** test, build đạt; cảnh báo npm 11 `allow-scripts` cho `esbuild` (không ảnh hưởng) | log tác vụ |
 | Clone — backend | `py -3.14 -m venv` mới + `pip install -r requirements-dev.txt` đạt, `pip check` sạch; pytest **274 đạt, 1 lỗi + 1 error** ở `test_storage.py::test_configured_d_drive_location_all_files_land_there` (test giả định dự án nằm trên ổ D:) → đã sửa test (J), chạy lại trong clone **22/22** | log tác vụ |
@@ -171,7 +171,7 @@ cần nhưng luôn qua dry-run + trần bytes. Điểm yếu: K-R1, K-R3, K-R8, 
   từ chối schema mới hơn; khởi động **từ chối** tạo DB rỗng khi ổ/DB cấu hình không có (chỉ tạo ở vị trí mặc định /
   DF_DATA_DIR / allow_create). `data-check` DB thật: 12 OK + 1 WARN đã biết.
 - **Backup / restore:** backup online + `integrity_check` trên bản sao; không có giới hạn số bản, zip không kiểm thử lại,
-  cùng ổ dữ liệu (P2). `restore.ps1` tìm tên file trong `<data>\backups` — máy này cấu hình `D:\Buymed\Lightgbm AI\backups`
+  cùng ổ dữ liệu (P2). `restore.ps1` tìm tên file trong `<data>\backups` — máy này cấu hình `<thư mục dự án>\backups`
   nên phải dùng đường dẫn đầy đủ (P2, chưa sửa vì không kiểm thử an toàn được). Lệnh `check-env` / `backup` của CLI tự
   chạy migrate (P2).
 

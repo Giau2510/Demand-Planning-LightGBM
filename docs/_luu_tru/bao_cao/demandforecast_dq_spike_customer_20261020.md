@@ -201,7 +201,7 @@ Fold sàng lọc: 4 fold 30 ngày (22/05, 21/06, 21/07, 20/08), 51.012 chuỗi-f
 
 ## 6. Excel kiểm tra "giờ mở bán = 0 nhưng có đơn" (Hạng mục C)
 
-**File:** `D:\Buymed\Lightgbm AI\reports\zero_open_hours_orders_20261020.xlsx`
+**File:** `<thư mục dự án>\reports\zero_open_hours_orders_20261020.xlsx`
 - SHA-256 `67FA5E809CD6F3A20F353B6A0B02E212FD73F792C60341433FA8147E15399EAD`.
 - Nằm ngoài Git, không upload đi đâu.
 
@@ -219,7 +219,7 @@ Fold sàng lọc: 4 fold 30 ngày (22/05, 21/06, 21/07, 20/08), 51.012 chuỗi-f
 
 File không có cột khách hàng (nguồn không có) và không có dữ liệu cá nhân. Mã đơn (`so_code`) và mã item là mã nội bộ, chỉ nằm trong file này.
 
-**Kết quả** (đọc lại workbook bằng `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\verify_xlsx.py`):
+**Kết quả** (đọc lại workbook bằng `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\verify_xlsx.py`):
 - **2.592 / 2.592 dòng**; mọi dòng đúng điều kiện (giờ = 0 và số lượng > 0).
 - Kiểu dữ liệu đúng: ngày là ngày, `so_code` là chữ, số lượng là số nguyên.
 - Từng trường khớp truy vấn; tổng 20.987 = 20.987.
@@ -246,7 +246,7 @@ File không có cột khách hàng (nguồn không có) và không có dữ li�
 
 ### 7.1 Thiết kế (ghi trước khi chạy)
 
-Kế hoạch đặt trước: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\exp\plan_spike.json` (ghi trước lần chạy đầu, không sửa sau đó).
+Kế hoạch đặt trước: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\exp\plan_spike.json` (ghi trước lần chạy đầu, không sửa sau đó).
 
 **Dữ liệu**
 - Bản sao `scratchpad\p18\e8`: DB production 19/10 22:38 + lần nạp diễn tập D-1 có giờ mở bán, nâng schema 8.
@@ -303,14 +303,14 @@ Nếu không thỏa, cấu hình là "đánh đổi" (TRADE_OFF). Fold giữ l�
 - **Lần chạy 1** (09:56): tạm dừng đúng trong khung 09:50–10:10, rồi lỗi ở fold đầu.
   - Nguyên nhân: `np.vstack` trên danh sách chỉ số rỗng khi không yêu cầu chỉ số (lỗi trong `_stack` của mã mới).
   - Đã sửa trước khi chạy lại.
-  - Log giữ ở `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\exp\run_console_1_failed.txt`.
+  - Log giữ ở `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\exp\run_console_1_failed.txt`.
 - **Lần chạy 2:** 10:17:37 – 11:27:38.
   - **30/30 lượt huấn luyện fold**, 1,17 giờ.
   - Không tạm dừng; RAM trống thấp nhất 1,45 GB (mẫu ghi sau mỗi fold).
   - Không có job production chạy trong thời gian đó.
 - **S0 tái lập O1 bit-for-bit** (cùng dự báo): mã mới và bản sao `e8` cho đúng kết quả của ngày 19/10.
 
-**Kết quả gốc (giữ nguyên, không ghi đè)** trong `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\exp\`:
+**Kết quả gốc (giữ nguyên, không ghi đè)** trong `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\exp\`:
 - `run\*.npz`: 30 file, dự báo / thực tế từng chuỗi, 102 MB.
 - `run\summary.jsonl`, `run\harness.log`.
 - `screen_analysis.json` và `holdout_analysis.json`: đọc lại các npz bằng `spike_analyze.py`, không huấn luyện.
@@ -554,7 +554,7 @@ Chưa có bằng chứng nào về hiệu quả thực tế.
 **Backend: lần chạy cuối, trên mã cuối của đợt**
 
 - Lệnh: `cd backend; ..\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` (gọi qua Git Bash).
-- Log: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\pytest_full2.txt`.
+- Log: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\pytest_full2.txt`.
 - 12:15:16 – 12:28:47 (13 phút 28 giây), **exit code 0**.
 
 | Kết quả | Số lượng |
@@ -637,7 +637,7 @@ Chưa có bằng chứng nào về hiệu quả thực tế.
 
 ## 14. Checkpoint
 
-ZIP: `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129c-worktree.zip`. Tạo **sau** khi test và báo cáo hoàn tất. Checkpoint cũ giữ nguyên.
+ZIP: `<thư mục dự án>\checkpoints\checkpoint-20261020-v129c-worktree.zip`. Tạo **sau** khi test và báo cáo hoàn tất. Checkpoint cũ giữ nguyên.
 
 | Thư mục trong ZIP | Nội dung |
 |---|---|
@@ -657,7 +657,7 @@ SHA-256 của ZIP không thể nằm trong chính file ở trong ZIP. Hash ghi �
 
 | | Giá trị |
 |---|---|
-| Đường dẫn | `D:\Buymed\Lightgbm AI\checkpoints\checkpoint-20261020-v129c-worktree.zip` |
+| Đường dẫn | `<thư mục dự án>\checkpoints\checkpoint-20261020-v129c-worktree.zip` |
 | Tạo lúc | 20/10/2026 12:30:37 (+07:00) |
 | Kích thước | 106.047.154 byte (~101 MB; 110,7 MB trước nén) |
 | SHA-256 | `EB7800C2E452BB8220E96D4A07599ADEFC43A11EEC3FC6AC81DF0B699AE73416`, cũng trong `checkpoint-20261020-v129c-worktree.zip.sha256` |
@@ -669,5 +669,5 @@ SHA-256 của ZIP không thể nằm trong chính file ở trong ZIP. Hash ghi �
 - SHA-256 của từng mục đọc lại từ ZIP khớp manifest.
 - Hash của ZIP tính lại bằng PowerShell `Get-FileHash` khớp.
 - Đọc lại danh sách bằng .NET `ZipFile`: không có tên file dạng credentials / token / DB / `storage.json` / `.xlsx`.
-- Script tạo: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\make_checkpoint.py`.
-- Kết quả kiểm tra: `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\checkpoint_verify.json`.
+- Script tạo: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\make_checkpoint.py`.
+- Kết quả kiểm tra: `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p18\checkpoint_verify.json`.

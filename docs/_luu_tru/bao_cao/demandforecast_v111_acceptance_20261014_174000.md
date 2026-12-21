@@ -30,14 +30,14 @@ Installer tự dừng 1.1.0 trước khi chép file, cập nhật shortcut Deskt
 
 ## 2. Gói cài đặt
 
-- `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.1-win64-portable.zip`, 101 336 734 byte.
+- `<thư mục dự án>\dist\DemandForecast-1.1.1-win64-portable.zip`, 101 336 734 byte.
 - SHA256 `9F53FF657CEDCD63A2E7B250BFB28E9385B1F244EFA01A1969F9048120D58C5B`.
 - Đã giải nén vào `release\DemandForecast-1.1.1\`. Đối chiếu: 61 file chương trình (backend, migration, giao diện, script cài đặt) trùng khớp tuyệt đối với mã nguồn đã test. 3 script chỉ dùng cho phát triển cố ý không đóng gói.
 - Gói 1.1.1 build trước (SHA256 `52A79792…DE89`, nêu trong báo cáo phát triển) **chưa từng được cài ở đâu**. Gói đó được thay vì các lỗi tìm thấy khi nghiệm thu (mục 6). Tôi giữ nguyên file, chỉ đổi tên thành `DemandForecast-1.1.1-build1-superseded-win64-portable.zip`.
 
 ## 3. Backup trước nâng cấp
 
-| File (trong `D:\Buymed\Lightgbm AI\backups`) | Tạo bởi | Kiểm tra |
+| File (trong `<thư mục dự án>\backups`) | Tạo bởi | Kiểm tra |
 |---|---|---|
 | `backup-20261014-173421-manual.zip` (SHA256 `0B3A2FF2…E774`) | Tôi, qua chức năng sao lưu của 1.1.0 | Mở được (DB + 2 file mô hình). integrity ok, khóa ngoại 0, schema 2. Mọi số liệu khớp DB đang chạy. |
 | `backup-20261014-173454-pre-migration-v2.zip` (SHA256 `3F172AEA…406C`) | Ứng dụng, tự động ngay trước migration | Mở được. Dữ liệu nghiệp vụ khớp. Chênh duy nhất là `audit_log` 15→16, do chính lần sao lưu thủ công ở trên. |
@@ -47,7 +47,7 @@ Mọi bản backup có sẵn được giữ nguyên (không xóa file nào).
 
 ## 4. Database, lưu trữ, toàn vẹn
 
-- Database: `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`. Ứng dụng báo nguồn đường dẫn là `storage.json`.
+- Database: `<thư mục dự án>\data\runtime\db\app.db`. Ứng dụng báo nguồn đường dẫn là `storage.json`.
 - `storage.json`: SHA256 `8D79DBDD…E047`, **giống hệt trước nâng cấp**. Không sửa tay, không chạy `storage-repair --apply`.
 - `storage_id` = marker = `6cff0821634b0447`. `storage-verify` của 1.1.1: `ok: true`, schema 3, integrity ok, khóa ngoại 0.
 - Số liệu sau nâng cấp, đối chiếu chỉ đọc với trước nâng cấp:

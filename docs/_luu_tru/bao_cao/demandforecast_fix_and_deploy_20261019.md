@@ -49,7 +49,7 @@ Phiên bản 1.2.8 = mọi thay đổi của 1.2.7 (bản đã đóng gói nhưn
   - "sau" = mã 1.2.8.
 - Diễn tập dùng gói chính thức trên bản sao lúc 16:13 (`scratchpad\r8`).
 
-Script và kết quả nằm trong `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\`:
+Script và kết quả nằm trong `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\`:
 - `p13\` (bench, `exbench.py`, `apit.py`, kiểm kê đĩa, script dọn);
 - `p14\` (diễn tập);
 - `p15\` (launcher deploy, hậu kiểm).
@@ -305,7 +305,7 @@ Làm phần UI mà backend không dùng tới thì không đạt yêu cầu "kh�
 | Stage và quét | `git add --` từng đường dẫn. Quét secret: 0. Quét tên file cấm chỉ trúng `backend/app/data/demand.py`, do mẫu không neo gốc khớp nhầm thư mục mã nguồn `app/data/`, không phải thư mục dữ liệu `/data` |
 | Sau | HEAD `0da73b6`, working tree **sạch**, ahead **26** / behind 0. **Không push**; không fetch hay pull |
 | Version | 1.2.8 (`__init__.py`, `package.json`, `package-lock.json` ×2) |
-| Gói | `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.8-win64-portable.zip`, 92.258.519 byte, build 16:06:31 |
+| Gói | `<thư mục dự án>\dist\DemandForecast-1.2.8-win64-portable.zip`, 92.258.519 byte, build 16:06:31 |
 | **SHA-256** | **`E6493895AACCCA1555C7452EA1528606B38347F520F78E55A717A46FB58B9EA2`**. Tự tính bằng `Get-FileHash` = file `.sha256` = `zip_sha256` trong manifest |
 | Nguồn gốc | `BUILD-INFO.json`: 1.2.8, commit `0da73b6…`, `dirty=false`, fingerprint `F8C4446E39262172…`. Runtime nhúng: `embedded runtime OK, app 1.2.8 lightgbm 4.7.0` |
 | Nội dung | `testzip` sạch; 7.137 file. **119/119** file có trong Git giống hệt từng byte blob của `0da73b6`. 0 file ngoài Git trong `backend/app` hay script, 0 file thiếu. `web/` 3/3 giống bản build của QA. **0 file cấm** (DB, `storage.json`, credential, `.env`, log, backup, model, `__pycache__` / `.pyc` của app). Migrations 0001–0006, giống 1.2.6 |
@@ -351,7 +351,7 @@ dừng, mã 14. Không đổi cấu hình nguồn điện của máy.
 **Lệnh thủ công tương đương** (nếu cần làm tay):
 
 ```
-scripts\deploy-upgrade.ps1 -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.8-win64-portable.zip" -ExpectedSha256 E6493895AACCCA1555C7452EA1528606B38347F520F78E55A717A46FB58B9EA2 -CheckOnly
+scripts\deploy-upgrade.ps1 -Package "<thư mục dự án>\dist\DemandForecast-1.2.8-win64-portable.zip" -ExpectedSha256 E6493895AACCCA1555C7452EA1528606B38347F520F78E55A717A46FB58B9EA2 -CheckOnly
 ```
 
 Sau đó chạy lại không có `-CheckOnly` và gõ `UPGRADE-1.2.8`.

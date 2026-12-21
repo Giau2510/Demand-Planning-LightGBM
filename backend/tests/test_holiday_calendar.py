@@ -22,6 +22,13 @@ SEED = [  # = reports\le-tet\lich_le_seed.csv (owner, 19/12/2026)
     (2027, "Tết Âm lịch", "2027-02-04", "2027-02-09", "Chủ dự án cung cấp 19/12/2026 (kỳ cần dự báo)"),
 ]
 MIG = "0014_holiday_effect.sql"
+MIG15 = "0015_holiday_anchor.sql"                 # 1.4.18: optional anchor_date (test_holiday_anchor.py)
+
+
+def reverse_0015(c) -> None:
+    """The reverse statements in the header of migration 0015 (copy only)."""
+    c.execute("ALTER TABLE holiday_calendar DROP COLUMN anchor_date")
+    c.execute("DELETE FROM schema_migrations WHERE version = 15")
 
 
 def reverse_0014(c) -> None:
@@ -63,7 +70,7 @@ def _schema(path):
 def test_migration_0014_on_a_fresh_database(tmp_path):
     fresh = tmp_path / "fresh.db"
     res = db.migrate(fresh)
-    assert res["from"] == 0 and res["applied"][-1] == MIG and res["to"] == 14
+    assert res["from"] == 0 and res["applied"][-2:] == [MIG, MIG15] and res["to"] == 15     # 1.4.18: + 0015
     c = sqlite3.connect(fresh)
     c.row_factory = sqlite3.Row
     try:
@@ -80,12 +87,13 @@ def test_migration_0014_on_a_fresh_database(tmp_path):
         assert len(hist) == 6
         assert all(h["action"] == "CREATE" and h["actor"] == "system" and h["old_json"] is None for h in hist)
         assert [h["calendar_id"] for h in hist] == [r["id"] for r in cal]
+        assert all(r.pop("anchor_date") is None for r in cal)          # 0015: seeded rows keep no anchor
         assert [json.loads(h["new_json"]) for h in hist] == cal
         assert [h["at"] for h in hist] == [r["created_at"] for r in cal]
     finally:
         c.close()
     again = db.migrate(fresh)
-    assert again["applied"] == [] and again["to"] == 14
+    assert again["applied"] == [] and again["to"] == 15
     assert _counts(db.connect(fresh)) == (6, 6)
 
 
@@ -115,7 +123,7 @@ def test_migration_0014_from_13_leaves_existing_tables_unchanged(tmp_path, monke
     with monkeypatch.context() as m:
         m.setattr(paths, "db_path", lambda: at13)
         res = db.migrate(at13)
-    assert res["from"] == 13 and res["applied"] == [MIG] and res["to"] == 14
+    assert res["from"] == 13 and res["applied"] == [MIG, MIG15] and res["to"] == 15    # 1.4.18: + 0015
     after = _schema(at13)
     assert before <= after                                    # every old table / index / trigger byte-identical
     assert {(t, n) for t, n, _ in after - before} == {("table", t) for t in NEW_TABLES}   # sqlite_* names excluded

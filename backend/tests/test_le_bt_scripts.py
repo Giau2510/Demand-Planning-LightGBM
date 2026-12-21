@@ -96,6 +96,17 @@ def test_refused_sandbox_and_resources():
     assert bc.resource_block(Path("D:/x"), readings={**ok, "ac": None}) is None
 
 
+def test_no_new_unit_after_env(monkeypatch):
+    ok = {"free_gib": 60.0, "ram_free": 4000, "ac": True}
+    monkeypatch.delenv("BT_NO_NEW_UNIT_AFTER", raising=False)
+    assert bc.no_new_unit_after() is None
+    monkeypatch.setenv("BT_NO_NEW_UNIT_AFTER", "2000-01-01 00:00")          # already past
+    assert bc.no_new_unit_after() == datetime(2000, 1, 1, 0, 0)
+    assert bc.resource_block(Path("D:/x"), readings=ok).startswith("STOP_AT")
+    monkeypatch.setenv("BT_NO_NEW_UNIT_AFTER", "2999-01-01 00:00")          # far future
+    assert bc.resource_block(Path("D:/x"), readings=ok) is None
+
+
 # ------------------------------------------------------------------ plan + checkpoint
 def test_plan_units_tet_range():
     u = rr.plan_units(date(2026, 1, 11), date(2026, 2, 19))

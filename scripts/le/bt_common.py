@@ -155,10 +155,22 @@ def on_ac_power() -> bool | None:
     return None
 
 
+def no_new_unit_after() -> datetime | None:
+    """Optional Vietnam wall-clock deadline from the environment variable BT_NO_NEW_UNIT_AFTER ("YYYY-MM-DD HH:MM"): a
+    unit / batch that has not started by then is not started (clean stop, exit 3, checkpoint kept). None when unset."""
+    v = os.environ.get("BT_NO_NEW_UNIT_AFTER", "").strip()
+    if not v:
+        return None
+    return datetime.strptime(v, "%Y-%m-%d %H:%M")
+
+
 def resource_block(sbx: Path, min_free_gib: float = MIN_FREE_GIB, min_ram_mb: int = MIN_RAM_MB,
                    readings: dict | None = None) -> str | None:
     """None when a unit may start, else the STOP reason (drive D below the floor, RAM below the limit, battery).
     readings (tests): {"free_gib", "ram_free", "ac"} instead of the machine's."""
+    stop = no_new_unit_after()
+    if stop is not None and now_vn() >= stop:
+        return f"STOP_AT: no new unit after {stop:%Y-%m-%d %H:%M} (BT_NO_NEW_UNIT_AFTER)"
     r = readings if readings is not None else {"free_gib": free_gib(sbx), **memory_mb(), "ac": on_ac_power()}
     if r.get("free_gib") is not None and r["free_gib"] < min_free_gib:
         return f"DISK_LOW: drive D free {r['free_gib']:.2f} GiB < {min_free_gib} GiB"

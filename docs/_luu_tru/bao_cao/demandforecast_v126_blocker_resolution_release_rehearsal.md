@@ -154,7 +154,7 @@ Không chạy được hoặc không chạy:
 
 | Mục | Giá trị |
 |---|---|
-| File | `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.6-win64-portable.zip` |
+| File | `<thư mục dự án>\dist\DemandForecast-1.2.6-win64-portable.zip` |
 | Kích thước | 92.241.672 byte |
 | SHA-256 (đo lại bằng hashlib và `Get-FileHash`) | `BBD73386D698A789A2A75DBECDC252ABCD7B1A5E26B98D8B3E35970A9A7F09C3` (= file `.sha256` = manifest) |
 | Tạo lúc | 18/10/2026 14:12:25 (`built_at` 14:05:25) |
@@ -168,7 +168,7 @@ Không chạy được hoặc không chạy:
 
 ## E. Diễn tập deploy 1.2.5 → 1.2.6 (bản sao cách ly)
 
-**Kịch bản:** `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p4\iso126r.ps1`. Kết quả: `…\scratchpad\p4\iso126r_result.json`, log: `…\scratchpad\p4\iso126r_console.txt`.
+**Kịch bản:** `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p4\iso126r.ps1`. Kết quả: `…\scratchpad\p4\iso126r_result.json`, log: `…\scratchpad\p4\iso126r_console.txt`.
 
 **Cách ly:**
 
@@ -280,7 +280,7 @@ Thao tác duy nhất chạm DB production là **đọc** để tạo bản sao (
   - `2070ff2`: sửa một byte CR lạc trong dòng "Release" của `CHECKPOINT.md`, do lỗi escape khi ghi file. Chính message của commit này cũng dính một CR ở chữ `scripts\release.ps1`.
 - Không amend, không reset, không push; `main` đi trước `origin/main` 22 commit.
 - Báo cáo này và `checkpoints/` nằm ngoài Git (`reports/` bị ignore theo quy định).
-- Bằng chứng tạm nằm trong `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p4\`:
+- Bằng chứng tạm nằm trong `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p4\`:
   - `integ126b_copyB.json`, `release126.log`;
   - `iso126r_result.json`, `iso126r_result_run1.json`.
 
@@ -288,7 +288,7 @@ Thao tác duy nhất chạm DB production là **đọc** để tạo bản sao (
 
 1. **Khung giờ:** 19:00–22:00, sau mốc D-0 18:00 và trước 23:55. Không có job đang chạy. Dự kiến khoảng 7 phút, gián đoạn khoảng 2 phút (đo trên bản sao).
 2. **Kiểm tra trước:**
-   - `scripts\deploy-upgrade.ps1 -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.6-win64-portable.zip" -ExpectedSha256 BBD73386D698A789A2A75DBECDC252ABCD7B1A5E26B98D8B3E35970A9A7F09C3 -CheckOnly`, chạy từ thư mục gói 1.2.6.
+   - `scripts\deploy-upgrade.ps1 -Package "<thư mục dự án>\dist\DemandForecast-1.2.6-win64-portable.zip" -ExpectedSha256 BBD73386D698A789A2A75DBECDC252ABCD7B1A5E26B98D8B3E35970A9A7F09C3 -CheckOnly`, chạy từ thư mục gói 1.2.6.
    - Dừng nếu SHA sai, có job đang chạy, hoặc thiếu chỗ trống.
 3. **Deploy thật** bằng cùng lệnh với `-ConfirmToken UPGRADE-1.2.6`. Bước này ghi một backup online và một dòng audit trước khi hỏi xác nhận.
 4. **Sau deploy** (chỉ đọc):

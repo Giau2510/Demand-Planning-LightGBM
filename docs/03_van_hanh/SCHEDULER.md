@@ -264,6 +264,60 @@ Khi `sel2_pipeline.enabled` = True (mặc định). `False` = công tắc khẩn
   bộ lập lịch 1.4.7). CLI: `spike-lines --date D [--initial] [--dry-run] [--yes]` (`--dry-run`: chỉ ước tính byte
   BigQuery; không `--yes`: chỉ in kế hoạch).
 
+## Tự học hệ số lễ (1.4.18)
+
+- Công tắc riêng `holiday_effect.auto_learn_enabled` (mặc định BẬT; Cài đặt nâng cao), chỉ với nguồn BIGQUERY. Không có
+  tác vụ Windows mới: scheduler trong app tự kiểm.
+- Từ 04:00 (giờ Việt Nam, sau khung cấm 00:45-03:45) scheduler kiểm một lần mỗi ngày quy tắc "đến hạn" của
+  `backend/app/holiday/auto.py`; sửa / thêm / xóa kỳ lễ (API lịch lễ) ghi một dấu yêu cầu (`sync_state`
+  `holiday_auto_learn_request`) để tick kế tiếp kiểm lại ngay. Kỳ lễ "sắp tới" = loại không nằm trong `disabled_types`,
+  chưa kết thúc và bắt đầu trong `auto_learn_days_before` ngày (mặc định 31). Đến hạn khi loại đó có kỳ đã qua và: chưa
+  học (CHUA_HOC), các kỳ đã qua đổi so với lần học tham chiếu (KY_QUA_KHU_DOI), ngày neo đổi (NEO_DOI), hoặc tệp lịch sử
+  có lần nạp OK phủ mùa lễ xong sau lần học tham chiếu (NGUON_DOI). Lần học tham chiếu = lần mới nhất có trạng thái DONE,
+  HELD hoặc UNDONE: không học lại khi lịch / nguồn không đổi, và không học đè lên một lần đã hoàn tác.
+- Đến hạn: MỘT job `HOLIDAY_LEARN:AUTO:<ngày>:<chữ ký>` (trigger SCHEDULE, params trigger AUTO), chỉ khi qua các chốt của
+  nút việc nặng (ngoài khung cấm, không có OPS_LOCK / HEAVY_LOCK, RAM / commit trống đủ ngưỡng); bị chốt chặn hoặc đang có
+  lần học khác thì kiểm lại sau 30 phút. Không bao giờ thử lại (runner coi khóa `:AUTO:` như job tay); lỗi thì hôm sau kiểm
+  lại. Runner vẫn giữ một việc nặng mỗi lúc.
+- Kết quả của lần tự học được lưu trạng thái CHECKING (không áp), rồi qua bước kiểm an toàn: đạt -> DONE (áp vào các file
+  Excel kế tiếp), không đạt -> HELD (lần DONE trước vẫn áp, một cảnh báo WARNING `HOLIDAY_LEARN_HELD`). Lịch sử học:
+  `GET /api/holiday-effect/runs`; quay về lần trước: `POST /api/holiday-effect/undo`.
+- Điều kiện bắt đầu (bản sửa B-2, K4): file Excel hằng ngày của hôm nay đã có; không có D-1 / SEL2 / xuất Excel / việc
+  nặng khác đang chờ hay chạy (kiểm lại sau 30 phút); còn ít nhất 4 giờ tới "khung đêm" = sớm nhất của giờ bắt đầu
+  D-1 (`schedule.d1_signal_poll_start`) và giờ bắt đầu các khung cấm (`schedule.ops_blocked_windows`), đọc từ cài đặt;
+  thiếu 4 giờ thì chưa chạy, 30 phút sau kiểm lại (bản sửa B-3: không bao giờ bỏ cả ngày, vd D-1 đặt 05:00 thì vài giờ
+  sau vẫn chạy được).
+- Lần học đang dùng chưa có trần tự tính (học bởi 1.4.17) và chế độ trần = auto: kỳ lễ trong N ngày được coi là đến hạn
+  MỘT lần (lý do `TRAN_CHUA_TINH`) để Tết 2027 nhận trần tự động. Lần học này qua cổng như mọi lần tự học: so với trần
+  1,5 cũ, tổng ngày lễ có thể đổi quá 5 % nên CÓ THỂ bị HELD và chờ chủ dự án duyệt. Có trần rồi thì không lặp lại.
+
+### Cổng an toàn của lần tự học (Auto-learn safety gate, 1.4.18 bản sửa B-2)
+
+Lần tự học chỉ thành DONE (được áp) khi đạt MỌI mục; không đạt thì HELD (lần đang dùng giữ nguyên, cảnh báo
+`HOLIDAY_LEARN_HELD`, cờ `held_warning` trong trạng thái). Chi tiết ở `backend/app/holiday/auto.py`.
+
+| Mục | Quy tắc |
+|---|---|
+| K1 `tong_ngay_le` | tổng forecast_used của các ngày trong file nằm trong khung lễ (lần mới hoặc lần đang dùng) +- 2 ngày, tính lại từ raw_value với hệ số thật sự dùng; đổi tối đa `auto_learn_max_total_change_pct` % (mặc định 5). Không có ngày nào để so: KHÔNG KIỂM ĐƯỢC -> HELD, hôm sau học lại |
+| K2 `file_excel`, `lam_tron_file`, `he_so_file_bang_lan_dang_dung` | file Excel mới nhất không cũ hơn 3 ngày, có sheet DU_BAO và có dòng; dòng mô hình có hệ số trong file: forecast_used = làm tròn(raw_value x he_so_le) (bắt buộc); dòng không hệ số chỉ để tham khảo; hệ số trong file bằng lần đang dùng (bắt buộc khi file ghim lần đó) |
+| K3 `du_lieu_day_du` | không có ngày THIẾU trong mùa lễ = ngày nằm ngoài các lần nạp OK của tệp lịch sử (ngày đã nạp mà 0 đơn, ví dụ cả kho nghỉ Tết, KHÔNG tính là thiếu); thiếu số đếm thì không đạt; không có cảnh báo nền; dữ liệu chỉ tới ngày D-1 đã đồng bộ thành công (hôm qua nếu D-1 hôm nay SUCCEEDED, nếu không thì hôm kia) |
+| K4 | điều kiện bắt đầu ở trên; trạng thái chỉ đổi CHECKING -> DONE / HELD, HELD -> DONE (duyệt); lần học đang chạy không bị đóng FAILED |
+| K5 `cho_duyet` | lần tự học ĐẦU TIÊN (chưa có lần DONE) luôn HELD chờ chủ dự án duyệt (`POST /api/holiday-effect/approve`); RAM trống < 2560 MB giữa các mùa -> dừng FAILED `HOLIDAY_RAM_LOW`, hôm sau thử lại; hoàn tác lần DONE duy nhất -> không lần nào được dùng, hệ số 1,0 |
+| B-5 `doi_lon_nhat_ngay` | so THEO TỪNG LOẠI LỄ VÀ TỪNG NGÀY (khung lễ của lần mới hoặc lần đang dùng +- 2 ngày, từ ngày dự báo của file tới max(`auto_learn_days_before`, 31) + 2 ngày và quanh mọi kỳ lễ sắp tới): tổng dự báo của ngày với hệ số mới / hệ số đang dùng; đổi tối đa `auto_learn_max_day_change_pct` % (mặc định 15) ở MỌI ngày. Ngày có trong file: tính từ các dòng của file; ngày ngoài file: ƯỚC TÍNH = làm tròn(raw_value trung bình của từng SKU x kho trong file x hệ số ngày đó) + tổng trung bình mỗi ngày của các dòng khác; không ước tính được (file không có dòng mô hình) -> KHÔNG KIỂM ĐƯỢC, HELD, học lại sau; tổng đang dùng = 0 mà tổng mới > 0 -> đổi vô hạn, tính là VƯỢT ngưỡng. Chủ dự án CHỈ duyệt được khi mục này trượt vì vượt ngưỡng, và chỉ khi lần đang dùng vẫn là lần cổng đã so (khác: `HOLIDAY_APPROVE_STALE`, cần học lại). Loại lễ đã tắt (`disabled_types`) không bị so, không làm HELD; các ngày không có % ghi ở `unchecked_days` kèm lý do |
+| B-5 `cho_duyet_tran` | lần tự học làm ĐỔI trần đang dùng của một loại lễ nó áp (kể cả lần đầu có trần tự tính khi lần đang dùng chưa lưu trần) -> HELD chờ duyệt MỘT lần; cổng ghi trần cũ -> mới từng loại (`ceiling_change`). Chỉ các loại được cổng so theo ngày mới áp trần mới (`ceiling.applies_to`); loại khác giữ trần đang dùng (`carried`), nên lần học cho Tết Dương không đổi trần Tết Âm và lý do TRAN_CHUA_TINH tính riêng từng loại. Chế độ cố định: không loại nào áp trần mới, mọi loại giữ trần đã lưu của lần đang dùng (chuyển sang Tự động sau đó không rơi về `max_increase`) |
+| (a) | đổi ngày neo làm loại lễ đó tạm về x1,0: trạng thái có `relearn_types`, lần kiểm hằng ngày coi là đến hạn (NEO_DOI) |
+
+Cổng gặp lỗi (ổ trống dưới 37 GB, không đọc được file...) -> HELD có `recheck`, học lại hôm sau. Ngân sách 4 GiB chỉ
+tính phần đọc lại bắt buộc (force_reload); lần nạp ngày thiếu thông thường vẫn là một truy vấn có dry run và trần
+`maximum_bytes_billed` riêng.
+
+`GET /api/holiday-effect/runs` (mục `gate`) và `held_run` của trạng thái trả thêm: `change_pct` (tổng), `max_day_change`
+(loại lễ, ngày, %, cách tính), `day_changes_top` (5 ngày đổi nhiều nhất), `ceiling_change` (trần cũ -> mới từng loại),
+`forecast_date` (ngày của file Excel dùng để so); mỗi lần học có `ceiling_applies_to`; khi duyệt, `approve.ceiling_types`
+ghi các loại được áp trần mới.
+
+Lần học bấm tay không qua cổng (DONE ngay như 1.4.17).
+
 ## Tạm dừng D-0 để bảo trì (1.4.13)
 
 D-0 là job giám sát phụ, không được làm chậm bản cài. Công tắc cấu hình CHỈ tạm dừng các mốc D-0 (job `D0_SYNC`); D-1,

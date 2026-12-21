@@ -219,8 +219,9 @@ def reverse_0013(c) -> None:
 def test_migration_0013_on_a_fresh_database(tmp_path):
     fresh = tmp_path / "fresh.db"
     res = db.migrate(fresh)
-    assert res["from"] == 0 and res["to"] == 14 and res["applied"][-2:] == ["0013_spike_lines.sql",
-                                                                         "0014_holiday_effect.sql"]   # + 0014
+    assert res["from"] == 0 and res["to"] == 15 and res["applied"][-3:] == ["0013_spike_lines.sql",
+                                                                         "0014_holiday_effect.sql",   # + 0014
+                                                                         "0015_holiday_anchor.sql"]   # 1.4.18: + 0015
     c = sqlite3.connect(fresh)
     try:
         for t in NEW_TABLES:
@@ -252,15 +253,16 @@ def test_migration_0013_on_a_schema_12_database_keeps_every_row_and_reverses(tmp
     schema_before = sorted(c.execute("SELECT type, name, sql FROM sqlite_master").fetchall(), key=str)
     c.close()
     res = db.migrate(src)
-    assert res["from"] == 12 and res["applied"] == ["0013_spike_lines.sql", "0014_holiday_effect.sql"] \
-        and res["to"] == 14                                                 # + 0014 (holiday calendar)
+    assert res["from"] == 12 and res["applied"] == ["0013_spike_lines.sql", "0014_holiday_effect.sql", "0015_holiday_anchor.sql"] \
+        and res["to"] == 15                                                 # + 0014 (holiday calendar)
     c = sqlite3.connect(src)
     assert {t: c.execute(f"SELECT * FROM {t} ORDER BY 1, 2, 3").fetchall() for t in old} == before
     assert len(before["demand_daily"]) == 30
     assert ss.get("sel2_pipeline", conn=c).spike_cleaning is False          # stored section without the field: OFF
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    from test_holiday_calendar import reverse_0014
-    reverse_0014(c)                                                         # the newest migration first
+    from test_holiday_calendar import reverse_0014, reverse_0015
+    reverse_0015(c)                                                         # the newest migration first
+    reverse_0014(c)                                                         # then 0014
     reverse_0013(c)                                                         # the reverse statements of the header
     c.commit()
     assert sorted(c.execute("SELECT type, name, sql FROM sqlite_master").fetchall(), key=str) == schema_before

@@ -45,7 +45,7 @@ Tức là kém dùng hơn 1.2.8 hiện tại. Vì vậy tôi **không nâng cấ
 |---|---|---|
 | Production | 1.2.8, schema 6, app pid 10884, proxy 16144, tunnel 35236 | **Không đổi** (GET + precheck chỉ đọc) |
 | `storage.json` | `8D79DBDDC960B10964F3B137F352D9AD54D39F08C52EF841418781ED00FDE047` | Như trước |
-| DB production | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` | Chỉ được đọc bằng backup API (`mode=ro`) cho các bản sao |
+| DB production | `<thư mục dự án>\data\runtime\db\app.db` | Chỉ được đọc bằng backup API (`mode=ro`) cho các bản sao |
 | Repository | `main`, HEAD `0da73b6` (1.2.8), 86 file chưa commit | `main`, HEAD `a9486bb` (tài liệu) trên `15d4f4b` (Release 1.2.9). Working tree sạch. Đi trước `origin/main` 28 commit, **chưa push**. |
 | Gói | – | `dist\DemandForecast-1.2.9-win64-portable.zip`, 92.343.940 byte, SHA-256 `B705F3DFB5F22C0947C558F7EBA4CC5BBB51D5B81D267E837227EB22A60162BB`, build 23:31 từ `15d4f4b` |
 
@@ -72,7 +72,7 @@ Tức là kém dùng hơn 1.2.8 hiện tại. Vì vậy tôi **không nâng cấ
 
 | Mục | Kết quả |
 |---|---|
-| Bản sao lưu production mới nhất | `D:\Buymed\Lightgbm AI\backups\backup-20261019-200655-cli.zip` (85.969.686 byte, SHA-256 `BFCF35CE19A1E5C4C6E26BED6487D864E73A3D9036DF57E9C3CD299731093132`): zip test OK, 11 mục, DB integrity `ok`, schema 6. Khi nâng cấp, `deploy-upgrade` tự tạo và kiểm thêm một bản mới. |
+| Bản sao lưu production mới nhất | `<thư mục dự án>\backups\backup-20261019-200655-cli.zip` (85.969.686 byte, SHA-256 `BFCF35CE19A1E5C4C6E26BED6487D864E73A3D9036DF57E9C3CD299731093132`): zip test OK, 11 mục, DB integrity `ok`, schema 6. Khi nâng cấp, `deploy-upgrade` tự tạo và kiểm thêm một bản mới. |
 | Rollback 1.2.9 → 1.2.8 | Phải khôi phục bản sao lưu trước nâng cấp. 1.2.8 từ chối schema 9 (đã kiểm hai lần). Diễn tập bằng mã nguồn (đợt 8) và bằng gói (mục 5): restore bằng `restore.ps1` của 1.2.8 rồi `rollback-version -To 1.2.8`: DB giống hệt trước nâng cấp; app không phản hồi 180 giây |
 | Checkpoint | Trước phát hành: `checkpoints\checkpoint-20261020-v129i-prerelease.zip`, SHA-256 `0A37954C4E1D1BBC850A63A2710061D7E240391E907835232D986F606A3D6C97`, 90 mục; đã giải nén và so từng byte với working tree. Cuối đợt: `checkpoints\checkpoint-20261021-v129-release-night.zip` (1.988.523 byte, 61 mục), SHA-256 `DF1711CE91BBA6677A87A155773590BE9D6DFE390476976776AC21EFC1DF2F0E`. Gồm git bundle của 28 commit chưa push (`git bundle verify` đạt), 2 báo cáo / CSV mới, script và kết quả của scratchpad p24, bằng chứng diễn tập r9. Không có DB, bản sao lưu hay chương trình cài đặt. Đã kiểm CRC, danh sách = manifest, hash từng file. |
 
@@ -111,8 +111,8 @@ Tức là kém dùng hơn 1.2.8 hiện tại. Vì vậy tôi **không nâng cấ
   - 19/10 BD / HN: 14 nhóm (2–8 dòng mỗi nhóm).
 - Trong mọi nhóm, số `customer_id` khác nhau bằng số dòng của nhóm; `seller_class` và `refresh_time` giống nhau.
 - Toàn bảng có 307 dòng không có `so_code`, đều `WAIT_TO_CONFIRM`: 19/10 250 dòng (3.555 đơn vị, 35 khách); 18/10 8; 16/10 37 (2.630 đơn vị); 15/10 6; 12/07 6.
-- Kết quả truy vấn chỉ đọc `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p24\bq_dups.json` (cũng có trong checkpoint cuối) chứa mã `customer_id` dạng số của 18 nhóm để nhóm nguồn tra cứu. Đây là file local, không đưa vào Git hay báo cáo này.
-- Báo cáo dòng trùng (.xlsx, do ứng dụng tạo): `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p23\n_reports\bigquery-duplicates\bq-trung-lap_2026-01-01_2026-10-19_20261020-230907.xlsx`
+- Kết quả truy vấn chỉ đọc `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p24\bq_dups.json` (cũng có trong checkpoint cuối) chứa mã `customer_id` dạng số của 18 nhóm để nhóm nguồn tra cứu. Đây là file local, không đưa vào Git hay báo cáo này.
+- Báo cáo dòng trùng (.xlsx, do ứng dụng tạo): `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p23\n_reports\bigquery-duplicates\bq-trung-lap_2026-01-01_2026-10-19_20261020-230907.xlsx`
 - **Các cách gỡ (bạn quyết định; tôi không làm cách nào):**
 
 | Cách | Tác động |

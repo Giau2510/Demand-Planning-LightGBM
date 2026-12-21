@@ -117,10 +117,10 @@ Các ca test owner mới:
 
 Chạy riêng bước Customer ID. **Không** chạy lại `OWNER_RELEASE`: bước 1 của nó sẽ hỏi `UPGRADE-1.2.13` và cài lại 1.2.13.
 
-Điều kiện: tài khoản `Giau Vo`, khung 00:05–05:00 (trước D-1 06:00) hoặc 18:30–21:45, khi không có job. Mất khoảng 15–20 phút.
+Điều kiện: tài khoản `<tài khoản Windows>`, khung 00:05–05:00 (trước D-1 06:00) hoặc 18:30–21:45, khi không có job. Mất khoảng 15–20 phút.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-1.2.13-20261022\OWNER_CUSTOMER_ID_1.2.13.ps1"
+powershell -ExecutionPolicy Bypass -File "<thư mục dự án>\reports\release-1.2.13-20261022\OWNER_CUSTOMER_ID_1.2.13.ps1"
 ```
 
 - Bước 1 in trạng thái hiện tại; bước nào đã làm thì bỏ qua. Chỉ gõ `CUSTOMER-ON` khi câu hỏi đã hiện.
@@ -134,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-
 ## Lỗi xác nhận và luồng điều khiển của script owner (lần chạy 22/10 23:10; sửa và kiểm thử 23:15–00:15)
 
 **Kết luận:**
-- Lần chạy `OWNER_RELEASE_1.2.13.ps1` lúc 23:10 dùng đúng tài khoản `Giau Vo`. Nó qua CheckOnly và backup, rồi dừng ở câu hỏi xác nhận của `deploy-upgrade`: câu trả lời `Read-Host` nhận được **không phải** `UPGRADE-1.2.13`.
+- Lần chạy `OWNER_RELEASE_1.2.13.ps1` lúc 23:10 dùng đúng tài khoản `<tài khoản Windows>`. Nó qua CheckOnly và backup, rồi dừng ở câu hỏi xác nhận của `deploy-upgrade`: câu trả lời `Read-Host` nhận được **không phải** `UPGRADE-1.2.13`.
   - Không có gì bị dừng hay cài.
   - Chỉ có thêm backup `backups\backup-20261022-231056-manual.zip`: giữ nguyên, SHA-256 `105BEA65…E8E1` khớp, có `db/app.db`.
 - `OWNER_DEPLOY` **không kiểm tra exit code** của lần deploy, nên chạy tiếp phần kiểm tra 1.2.13 và lỗi ở `Push-Location`.
@@ -150,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-
 | Bằng chứng | Nội dung |
 |---|---|
 | Đường đi của từ xác nhận (bản cũ) | `OWNER_RELEASE` dòng 26 gọi `OWNER_DEPLOY` trong cùng tiến trình (`&`). `OWNER_DEPLOY` dòng 39 gọi `deploy-upgrade.ps1` **không có `-ConfirmToken`**. `deploy-upgrade` dòng 122 hỏi bằng `Read-Host`, **sau** prechecks và backup trực tuyến (khoảng 1,5–2 phút). Dòng 123 so sánh `-ne "UPGRADE-$newVersion"`: không phân biệt hoa thường, **không bỏ khoảng trắng**. `$newVersion` = `1.2.13`, đọc từ `VERSION` trong gói |
-| `logs\runtime\deploy-20261022-231056.log` (bản sao: `evidence\`) | Host Application = `powershell.exe -ExecutionPolicy Bypass -File …OWNER_RELEASE_1.2.13.ps1`, PID 37244, `LOG-PC\Giau Vo`. Ngay sau `== confirmation ==` là `UPGRADE STOPPED: not confirmed`. Không có dòng câu hỏi, không có câu trả lời |
+| `logs\runtime\deploy-20261022-231056.log` (bản sao: `evidence\`) | Host Application = `powershell.exe -ExecutionPolicy Bypass -File …OWNER_RELEASE_1.2.13.ps1`, PID 37244, `<máy chủ>\<tài khoản Windows>`. Ngay sau `== confirmation ==` là `UPGRADE STOPPED: not confirmed`. Không có dòng câu hỏi, không có câu trả lời |
 | Lần đầu xác nhận bằng cách gõ | Trong 18 log `deploy-*.log` từ 15/10, mọi lần deploy thành công đều truyền `-ConfirmToken UPGRADE-<v>` trên dòng lệnh. 4 lần "not confirmed" khác là các lần chủ ý chỉ lấy backup (`-ConfirmToken NOT-CONFIRMED-BACKUP-CHECK`). Lần 23:10 là lần **duy nhất** đi nhánh `Read-Host`: nhánh này chưa từng chạy thật trên máy này |
 | Transcript không ghi `Read-Host` | Thử nghiệm cách ly (`evidence\probe_readhost_transcript_stderr.txt`): transcript của PowerShell 5.1 không ghi câu hỏi lẫn câu trả lời của `Read-Host`, khớp với log trên. `Read-Host` không bỏ khoảng trắng: `"  ABC-1.2.3 "` trả về 12 ký tự. Vì vậy **không có log nào ghi lại câu trả lời đã nhận** |
 | Thời điểm | `app.log`: "backup created" 16:12:20 UTC (23:12:20). Đo lại các bước còn lại trước câu hỏi: kiểm tra zip 0,02 s, hash 0,19 s, `GET /api/system/status` 8,7 s. Vậy câu hỏi hiện khoảng 23:12:29 và transcript kết thúc 23:12:32: `Read-Host` trả về **trong khoảng 3 giây** |
@@ -221,7 +221,7 @@ Với bản cũ:
 - **4 test FAIL chỉ vì tính năng mới:** log của script owner, hỏi lại tối đa 3 lần, exit code 4.
 - Kết quả: `evidence\tests_before_fix_*.txt`, `evidence\tests_after_fix_*.txt`.
 
-Chạy lại (khoảng 1 phút), từ `D:\Buymed\Lightgbm AI`:
+Chạy lại (khoảng 1 phút), từ `<thư mục dự án>`:
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider reports\release-1.2.13-20261022\tests backend\tests\test_v1213_deploy_preflight.py
@@ -247,10 +247,10 @@ Chạy lại (khoảng 1 phút), từ `D:\Buymed\Lightgbm AI`:
 
 *(Đã chạy lúc 00:04 ngày 23/10: bước 1–2 đạt, bước 3 dừng. Lệnh tiếp theo hiện tại nằm ở mục đầu báo cáo; **không** chạy lại lệnh dưới đây.)*
 
-Chạy bằng tài khoản `Giau Vo` (`whoami` = `log-pc\giau vo`), trong khung 18:30–21:45 hoặc 00:05–05:00, khi không có job:
+Chạy bằng tài khoản `<tài khoản Windows>` (`whoami` = `<máy chủ>\<tài khoản Windows>`), trong khung 18:30–21:45 hoặc 00:05–05:00, khi không có job:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-1.2.13-20261022\OWNER_RELEASE_1.2.13.ps1"
+powershell -ExecutionPolicy Bypass -File "<thư mục dự án>\reports\release-1.2.13-20261022\OWNER_RELEASE_1.2.13.ps1"
 ```
 
 - Câu hỏi `UPGRADE-1.2.13` giờ hiện **ngay sau CheckOnly** (khoảng 30 giây sau khi chạy), trước backup.
@@ -263,18 +263,18 @@ powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-
 ## Điều tra lỗi CheckOnly do chủ hệ thống chạy (22/10, khoảng 22:00–22:50)
 
 **Kết luận:**
-- CheckOnly chạy từ **tài khoản Windows `Administrator`**, không phải tài khoản `Giau Vo` đang chạy app.
+- CheckOnly chạy từ **tài khoản Windows `Administrator`**, không phải tài khoản `<tài khoản Windows>` đang chạy app.
 - Script đã chặn đúng và **không thay đổi gì**.
 - Có thêm 1 lỗi tiềm ẩn của preflight (CLI bị che bởi thư mục hiện tại); lỗi này đã được sửa và có test.
 - Production không bị chạm tới trong lượt này.
 
 | # | Lỗi quan sát | Nguyên nhân gốc (bằng chứng) |
 |---|---|---|
-| 1 | `storage-verify` không có trong CLI | `deploy-upgrade.ps1` lấy thư mục cài từ `%LOCALAPPDATA%` **của tài khoản đang chạy script** (dòng 17). Từ `current.txt` của thư mục đó, nó chạy `…\<version>\python\python.exe -m app.cli` với `PYTHONPATH=…\<version>\backend` (dòng 41–47). Ở tài khoản Administrator đó là một **bản 1.1.0 cũ, riêng**. Danh sách lệnh mà chủ hệ thống thấy (không có `storage-verify`, `storage-repair`) là của một bản 1.1.0 có trước bản sửa lưu trữ ngày 14/10. Đây là suy luận, vì không đọc được bản cài trong profile Administrator. Bản 1.1.0 build lại 14:45 (có trong profile Giau Vo) **đã có** `storage-verify`, cũng như mọi bản từ 1.1.1 đến 1.2.11. `storage-verify` là kiểm tra đúng nghĩa: chỉ đọc, đối chiếu `storage.json`, `storage-id.json`, lịch sử migration và DB (`storage_migrate.py:360`). Không thay bằng `storage-inventory` |
-| 2 | `current.txt` = 1.1.0, app = 1.2.11 | Mỗi tài khoản có `current.txt` riêng (do `install.ps1` / `rollback-version.ps1` của tài khoản đó ghi). Bản production: `C:\Users\Giau Vo\AppData\Local\Programs\DemandForecast\current.txt` = **1.2.11**, đúng. PID 7316 chạy với `LOG-PC\Giau Vo` từ `…\Giau Vo\…\1.2.11\python\python.exe` (`tasklist /V`). Cổng 8765 dùng chung cả máy, nên phiên Administrator gọi trúng app 1.2.11 của Giau Vo. Không sửa `current.txt` nào |
-| 3 | DB / `storage.json` dưới `C:\Users\Administrator` | Đúng kiến trúc: cấu hình lưu trữ theo từng tài khoản. Production dùng `C:\Users\Giau Vo\AppData\Local\DemandForecast\storage.json` → dữ liệu ở `D:\Buymed\Lightgbm AI\data\runtime` (`GET /api/system/paths`). Thư mục DemandForecast dưới profile Administrator tồn tại, nhưng tài khoản Giau Vo không đọc được ("Permission denied"); không đọc nội dung |
+| 1 | `storage-verify` không có trong CLI | `deploy-upgrade.ps1` lấy thư mục cài từ `%LOCALAPPDATA%` **của tài khoản đang chạy script** (dòng 17). Từ `current.txt` của thư mục đó, nó chạy `…\<version>\python\python.exe -m app.cli` với `PYTHONPATH=…\<version>\backend` (dòng 41–47). Ở tài khoản Administrator đó là một **bản 1.1.0 cũ, riêng**. Danh sách lệnh mà chủ hệ thống thấy (không có `storage-verify`, `storage-repair`) là của một bản 1.1.0 có trước bản sửa lưu trữ ngày 14/10. Đây là suy luận, vì không đọc được bản cài trong profile Administrator. Bản 1.1.0 build lại 14:45 (có trong profile <tài khoản Windows>) **đã có** `storage-verify`, cũng như mọi bản từ 1.1.1 đến 1.2.11. `storage-verify` là kiểm tra đúng nghĩa: chỉ đọc, đối chiếu `storage.json`, `storage-id.json`, lịch sử migration và DB (`storage_migrate.py:360`). Không thay bằng `storage-inventory` |
+| 2 | `current.txt` = 1.1.0, app = 1.2.11 | Mỗi tài khoản có `current.txt` riêng (do `install.ps1` / `rollback-version.ps1` của tài khoản đó ghi). Bản production: `C:\Users\<tài khoản Windows>\AppData\Local\Programs\DemandForecast\current.txt` = **1.2.11**, đúng. PID 7316 chạy với `<máy chủ>\<tài khoản Windows>` từ `…\<tài khoản Windows>\…\1.2.11\python\python.exe` (`tasklist /V`). Cổng 8765 dùng chung cả máy, nên phiên Administrator gọi trúng app 1.2.11 của <tài khoản Windows>. Không sửa `current.txt` nào |
+| 3 | DB / `storage.json` dưới `C:\Users\Administrator` | Đúng kiến trúc: cấu hình lưu trữ theo từng tài khoản. Production dùng `C:\Users\<tài khoản Windows>\AppData\Local\DemandForecast\storage.json` → dữ liệu ở `<thư mục dự án>\data\runtime` (`GET /api/system/paths`). Thư mục DemandForecast dưới profile Administrator tồn tại, nhưng tài khoản <tài khoản Windows> không đọc được ("Permission denied"); không đọc nội dung |
 | 4 | "nothing was changed" | Đúng: precheck dừng ở `exit 3` trước mọi bước ghi (dòng 74 cũ). Production vẫn là 1.2.11, `storage.json` không đổi |
-| 5 (mới) | CLI có thể bị thay bằng mã ở thư mục hiện tại | `python -m app.cli` đặt **thư mục hiện tại** lên đầu `sys.path`. Nếu người chạy đứng ở thư mục có package `app` (ví dụ `backend` của repo), precheck chạy mã đó thay vì CLI của bản cài. Test hồi quy phát hiện lỗi này (trace chạy `D:\Buymed\Lightgbm AI\backend\app\cli.py`) |
+| 5 (mới) | CLI có thể bị thay bằng mã ở thư mục hiện tại | `python -m app.cli` đặt **thư mục hiện tại** lên đầu `sys.path`. Nếu người chạy đứng ở thư mục có package `app` (ví dụ `backend` của repo), precheck chạy mã đó thay vì CLI của bản cài. Test hồi quy phát hiện lỗi này (trace chạy `<thư mục dự án>\backend\app\cli.py`) |
 | 6 (mới) | CLI không trả đường dẫn thì vẫn chạy tiếp | Script cũ chạy tiếp với đường dẫn rỗng và mặc định cổng 8765, tức gọi vào app thật. Khi kiểm chứng test trên script cũ, việc này đã gây 2 lần GET chỉ đọc (`/api/health`, `/api/jobs`) vào production; không ghi gì |
 
 **Thay đổi** (chưa commit; rollback: `git restore scripts/deploy-upgrade.ps1 docs/VAN-HANH.md CHANGELOG.md` và xóa file test mới):
@@ -300,7 +300,7 @@ Gói 1.2.13 **không build lại**: `deploy-upgrade.ps1` chạy từ repo.
 **CheckOnly trong môi trường an toàn: PASS.**
 - Script đã sửa chạy với bản cài **1.2.11 thật** của bản sao cách ly `r14`: CLI thật, `storage-verify` thật, app thật ở cổng 8879, scheduler tắt.
 - Chạy từ thư mục trung lập: exit 0.
-- Chạy từ `D:\Buymed\Lightgbm AI\backend` (ca bị che CLI): exit 0, vẫn dùng CLI của bản cài.
+- Chạy từ `<thư mục dự án>\backend` (ca bị che CLI): exit 0, vẫn dùng CLI của bản cài.
 - Cả hai lần đều có "[OK] running app = this account's installation".
 - Sau đó app diễn tập đã dừng; production vẫn là 1.2.11.
 
@@ -309,18 +309,18 @@ Gói 1.2.13 **không build lại**: `deploy-upgrade.ps1` chạy từ repo.
 - Chưa đọc được nội dung bản cài trong profile Administrator (không có quyền), nên phiên bản 1.1.0 ở đó dựa trên log của chủ hệ thống.
 - Deploy, Customer ID và training vẫn **NOT RUN**.
 
-**Lệnh duy nhất cần chạy tiếp theo** (sau khi xem xét). *(Đã xong: CheckOnly này PASS trong lần chạy owner 23:10, bằng tài khoản Giau Vo. Lệnh tiếp theo hiện tại nằm ở mục đầu báo cáo.)* Chạy trong cửa sổ PowerShell của **tài khoản Giau Vo**; lệnh `whoami` phải ra `log-pc\giau vo`. CheckOnly chỉ đọc:
+**Lệnh duy nhất cần chạy tiếp theo** (sau khi xem xét). *(Đã xong: CheckOnly này PASS trong lần chạy owner 23:10, bằng tài khoản <tài khoản Windows>. Lệnh tiếp theo hiện tại nằm ở mục đầu báo cáo.)* Chạy trong cửa sổ PowerShell của **tài khoản <tài khoản Windows>**; lệnh `whoami` phải ra `<máy chủ>\<tài khoản Windows>`. CheckOnly chỉ đọc:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\scripts\deploy-upgrade.ps1" -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.13-win64-portable.zip" -ExpectedSha256 ABE0C9B1631095F86BFA5F8549F53DC9C25C308C433F8EAD53D5DB37E58B8469 -CheckOnly
+powershell -ExecutionPolicy Bypass -File "<thư mục dự án>\scripts\deploy-upgrade.ps1" -Package "<thư mục dự án>\dist\DemandForecast-1.2.13-win64-portable.zip" -ExpectedSha256 ABE0C9B1631095F86BFA5F8549F53DC9C25C308C433F8EAD53D5DB37E58B8469 -CheckOnly
 ```
 
 Kết quả đúng phải có:
-- `Windows account: Giau Vo`
+- `Windows account: <tài khoản Windows>`
 - `[OK] running app = this account's installation`
 - `PRECHECK OK`
 
-Chỉ khi đạt mới chạy `OWNER_RELEASE_1.2.13.ps1`, cũng bằng tài khoản Giau Vo. Release **chưa** được coi là sẵn sàng triển khai cho tới khi CheckOnly này PASS trên production.
+Chỉ khi đạt mới chạy `OWNER_RELEASE_1.2.13.ps1`, cũng bằng tài khoản <tài khoản Windows>. Release **chưa** được coi là sẵn sàng triển khai cho tới khi CheckOnly này PASS trên production.
 
 ## Trạng thái thực thi release (cập nhật 22/10 21:47)
 
@@ -428,7 +428,7 @@ Chỉ khi đạt mới chạy `OWNER_RELEASE_1.2.13.ps1`, cũng bằng tài kho�
 
 **Backup:**
 - `deploy-upgrade` tự tạo backup online trước khi cài. Bước này đã được diễn tập.
-- Backup production gần nhất là `D:\Buymed\Lightgbm AI\backups\backup-20261022-111140-manual.zip`. Nó đã được xác minh trong batch trước (SHA-256 `A3564E18…AFD6`).
+- Backup production gần nhất là `<thư mục dự án>\backups\backup-20261022-111140-manual.zip`. Nó đã được xác minh trong batch trước (SHA-256 `A3564E18…AFD6`).
 
 **Rollback:** DB sau nâng cấp ở schema 10, nên 1.2.11 cần dùng lại backup. Các bước:
 1. Dừng app.
@@ -703,7 +703,7 @@ So với baseline 28 ngày:
    - Sau cách 2, chỉ chạy `OWNER_CUSTOMER_ID_1.2.13.ps1` rồi bấm *Chạy ngay*, không chạy `OWNER_RELEASE` (nó sẽ cài lại 1.2.13). `CUSTOMER-ON` và `TRAIN` vẫn do chủ hệ thống xác nhận.
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-1.2.13-20261022\OWNER_RELEASE_1.2.13.ps1"
+   powershell -ExecutionPolicy Bypass -File "<thư mục dự án>\reports\release-1.2.13-20261022\OWNER_RELEASE_1.2.13.ps1"
    ```
 
    - Gõ `UPGRADE-1.2.13`: kiểm hash, CheckOnly, `deploy-upgrade` chính thức (có backup), rồi kiểm tra version, data-check và gate sáu khóa.

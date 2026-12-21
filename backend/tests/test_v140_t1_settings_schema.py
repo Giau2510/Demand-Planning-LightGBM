@@ -159,9 +159,10 @@ def test_fresh_install_without_a_stored_section_reads_the_pipeline_on(tmp_path):
     # a fresh database (the conftest switch is not applied to it): migrations write no setting, get() = the default
     fresh = tmp_path / "fresh.db"
     res = db.migrate(fresh)
-    assert res["from"] == 0 and res["to"] == 14 and res["applied"][-3:] == ["0012_sel2_pipeline.sql",   # 1.4.8: + 0013
+    assert res["from"] == 0 and res["to"] == 15 and res["applied"][-4:] == ["0012_sel2_pipeline.sql",   # 1.4.8: + 0013
                                                                          "0013_spike_lines.sql",
-                                                                         "0014_holiday_effect.sql"]   # + 0014
+                                                                         "0014_holiday_effect.sql",   # + 0014
+                                                                         "0015_holiday_anchor.sql"]   # 1.4.18: + 0015
     c = sqlite3.connect(fresh)
     try:
         assert c.execute("SELECT COUNT(*) FROM app_settings WHERE section='sel2_pipeline'").fetchone()[0] == 0
@@ -211,7 +212,7 @@ def test_migration_creates_the_tables_and_writes_nothing():
 
 def test_migrating_twice_is_idempotent():
     again = db.migrate()
-    assert again["applied"] == [] and again["to"] == 14                  # 1.4.8: + 0013; + 0014
+    assert again["applied"] == [] and again["to"] == 15                  # 1.4.8: + 0013; + 0014; 1.4.18: + 0015
 
 
 def test_candidate_train_runs_and_runs_constraints():
@@ -332,16 +333,17 @@ def test_migration_0012_on_a_131_database_keeps_every_existing_row(tmp_path):
     c.close()
     res = db.migrate(src)
     assert res["applied"] == ["0012_sel2_pipeline.sql", "0013_spike_lines.sql",
-                              "0014_holiday_effect.sql"] and res["to"] == 14   # 1.4.8: + 0013; + 0014
+                              "0014_holiday_effect.sql", "0015_holiday_anchor.sql"] and res["to"] == 15   # 1.4.8: + 0013; + 0014; + 0015
     assert db.migrate(src)["applied"] == []                                # idempotent
     c = sqlite3.connect(src)
     assert {t: c.execute(f"SELECT * FROM {t} ORDER BY rowid").fetchall() for t in OLD_TABLES} == before
     assert len(before["demand_daily"]) == 30
     assert c.execute("SELECT COUNT(*) FROM app_settings WHERE section='sel2_pipeline'").fetchone()[0] == 0
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    from test_holiday_calendar import reverse_0014
+    from test_holiday_calendar import reverse_0014, reverse_0015
     from test_v148_spike import reverse_0013
-    reverse_0014(c)                                                        # the newest migration first
+    reverse_0015(c)                                                        # the newest migration first
+    reverse_0014(c)                                                        # then 0014
     reverse_0013(c)                                                        # 1.4.8: then 0013
     reverse_0012(c)                                                        # the reverse statements of the header
     c.commit()

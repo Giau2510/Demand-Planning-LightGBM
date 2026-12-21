@@ -1,7 +1,7 @@
 # Bản đồ dự án: pipeline dự báo LightGBM (khảo sát chỉ đọc)
 
 - **Ngày khảo sát:** 26/10/2026.
-- **Repository:** `D:\Buymed\Lightgbm AI`, branch `main`, HEAD `af835b8`.
+- **Repository:** `<thư mục dự án>`, branch `main`, HEAD `af835b8`.
 - **Số dòng** trích dẫn là của working tree hiện tại. Các file ML/dữ liệu được trích không có thay đổi chưa commit (mục 10).
 - **Phương pháp:**
   - Chỉ đọc file (ls, find, grep, cat, git log/status/diff và công cụ đọc file).
@@ -16,7 +16,7 @@
 > - toàn repo: `find -iname "*spec*"` chỉ ra 2 file không liên quan trong `reports/`;
 > - lịch sử Git mọi branch: `git log --all -- '*spec_lightgbm*'` rỗng, không có file nào bị xóa trùng tên;
 > - `D:\` (sâu 5 cấp);
-> - `C:\Users\Giau Vo` (sâu 4 cấp).
+> - `C:\Users\<tài khoản Windows>` (sâu 4 cấp).
 >
 > Vì vậy mục 11 đối chiếu theo **4 chủ đề nêu trong bối cảnh yêu cầu**: ngày đóng bán, mô hình riêng cho ngày D, cửa sổ nhãn mở rộng, huấn luyện lại mỗi ngày. Việc gán các số 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 3.1 vào chủ đề nào là **CHƯA RÕ**.
 
@@ -29,7 +29,7 @@
 Bỏ qua `.git`, `.venv`, `node_modules` và nội dung các thư mục dữ liệu, sao lưu, báo cáo.
 
 ```
-D:\Buymed\Lightgbm AI
+<thư mục dự án>
 ├── .claude/          agents/ (data-reviewer.md, repo-scout.md), settings.json
 ├── AGENTS.md  CLAUDE.md  README.md  CHANGELOG.md  REMOTE_ACCESS_GUIDE.md
 ├── Start-/Stop-/Setup-DemandForecast-*.bat      (link truy cập từ xa)
@@ -988,7 +988,7 @@ Phần dưới đối chiếu theo 4 chủ đề trong bối cảnh yêu cầu. 
 
 **Cách đọc:**
 - Code đọc bằng công cụ đọc file.
-- DB live `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` mở bằng URI `file:///…/app.db?mode=ro` cùng `PRAGMA query_only=1`. Chỉ chạy `SELECT` / `PRAGMA table_info` trên các bảng nhỏ: `app_settings`, `settings_history`, `training_runs`, `forecast_runs`, `job_runs`, `audit_log`, `forecast_history_*`, `forecast_eod_snapshots`.
+- DB live `<thư mục dự án>\data\runtime\db\app.db` mở bằng URI `file:///…/app.db?mode=ro` cùng `PRAGMA query_only=1`. Chỉ chạy `SELECT` / `PRAGMA table_info` trên các bảng nhỏ: `app_settings`, `settings_history`, `training_runs`, `forecast_runs`, `job_runs`, `audit_log`, `forecast_history_*`, `forecast_eod_snapshots`.
 - Log: `logs\runtime\app.log` (JSON, từ 14/10).
 - Không train, forecast hay promote; không đổi lịch; không đọc bảng `bigquery`/OAuth.
 - **Ghi nhận phụ:** khi mở DB ở chế độ WAL, SQLite tạo tạm hai file phụ rỗng `app.db-wal` (0 byte) và `app.db-shm`.
@@ -1249,7 +1249,7 @@ Mỗi run có 15 ngày và được tạo **bởi promote** (`MODEL_PROMOTED` c�
 
 **Cách đọc:**
 - Code đọc bằng công cụ đọc file. App đang chạy là 1.2.14 (PID 29408); code cài đặt trùng từng byte với repo.
-- DB live `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` mở bằng URI `file:///…/app.db?mode=ro` + `PRAGMA query_only=1`. Chỉ chạy `SELECT` / `PRAGMA` trên:
+- DB live `<thư mục dự án>\data\runtime\db\app.db` mở bằng URI `file:///…/app.db?mode=ro` + `PRAGMA query_only=1`. Chỉ chạy `SELECT` / `PRAGMA` trên:
   - `app_settings` (section `bigquery`, `sql_sources`); hai trường `oauth_client_id`, `service_account_file` không in ra;
   - `demand_daily` (đếm theo ngày, 14 ngày).
 - Script ở scratchpad của phiên, không nằm trong repo.

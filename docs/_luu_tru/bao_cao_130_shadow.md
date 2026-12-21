@@ -10,8 +10,8 @@ Chi tiết thiết kế và kết quả: [ke_hoach_trien_khai.md](ke_hoach_trien
 |---|---|
 | Phiên bản | 1.3.0, commit cục bộ `969ebe2` trên `feature/du-bao-moi-20261028`, **chưa push** |
 | Bộ cài | **Chưa đóng gói, chưa cài** (C6 dừng); không có SHA bộ cài |
-| Sao lưu DB | `D:\Buymed\Lightgbm AI\backups\backup-20261028-022138-pre-130-shadow.zip`, SHA `05FBCF1F…42C0`. Sao lưu trực tuyến, nguồn chỉ đọc, có kiểm tra integrity |
-| Sao lưu cấu hình | `D:\Buymed\Lightgbm AI\backups\config-*-pre-130-shadow\`: `storage.json` (8D79DBDD…), `current.txt` |
+| Sao lưu DB | `<thư mục dự án>\backups\backup-20261028-022138-pre-130-shadow.zip`, SHA `05FBCF1F…42C0`. Sao lưu trực tuyến, nguồn chỉ đọc, có kiểm tra integrity |
+| Sao lưu cấu hình | `<thư mục dự án>\backups\config-*-pre-130-shadow\`: `storage.json` (8D79DBDD…), `current.txt` |
 | Thử khôi phục | **ĐẠT**: `app.cli restore` vào thư mục riêng; 35 bảng trùng số dòng, 20 / 20 model, integrity ok, `data-check` 34 OK / 3 WARN, giống DB thật |
 | Checkpoint mã nguồn | `checkpoints\source-1.3.0-shadow-before-commit-20261028.zip` (50 file, SHA `98A21A35…EB0A`) |
 

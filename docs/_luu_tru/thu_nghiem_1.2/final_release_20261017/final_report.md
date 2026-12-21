@@ -42,7 +42,7 @@ Production vẫn chạy 1.1.9 nguyên trạng. Chưa model nào học từ giá 
 |---|---|
 | Version | 1.2.0 |
 | Commit | `775644e` (mã + test + tài liệu); `577b925` (script E0; gói build từ commit này) |
-| Gói | `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.0-win64-portable.zip`, 87,8 MB, SHA-256 `2343261C8C921AAC0B831760DEC22C029F2C52BF1783900CD142854BAC37F666`, source fingerprint `9B946109AD3B7D12` |
+| Gói | `<thư mục dự án>\dist\DemandForecast-1.2.0-win64-portable.zip`, 87,8 MB, SHA-256 `2343261C8C921AAC0B831760DEC22C029F2C52BF1783900CD142854BAC37F666`, source fingerprint `9B946109AD3B7D12` |
 | Nội dung gói | Không có `__pycache__`, DB, dữ liệu hay thông tin xác thực (chỉ có chứng chỉ CA của thư viện); `BUILD-INFO` khớp |
 | Test | Backend 324 đạt / 2 bỏ qua; frontend 66/66; typecheck và build đạt (log `logs\development\tests_20261017_*.log`). Lint: chưa cấu hình |
 | `release.ps1` | Có. Lần 1 dừng ở bước build vì cây làm việc có file mới (cơ chế an toàn đúng). Lần 2 exit 0 |
@@ -112,7 +112,7 @@ Production vẫn chạy 1.1.9 nguyên trạng. Chưa model nào học từ giá 
   1. Chủ dự án cho phép deploy production: thêm quyền, hoặc tự chạy lệnh deploy dưới đây.
   2. Nguồn D-1 có ngày 16/10 (theo hôm qua là khoảng 12:00–14:10).
 - **Một lượt production, khi được phép** (thứ tự đã diễn tập):
-  1. `scripts\deploy-upgrade.ps1 -Package "D:\Buymed\Lightgbm AI\dist\DemandForecast-1.2.0-win64-portable.zip" -ExpectedSha256 2343261C8C921AAC0B831760DEC22C029F2C52BF1783900CD142854BAC37F666 -ConfirmToken UPGRADE-1.2.0`
+  1. `scripts\deploy-upgrade.ps1 -Package "<thư mục dự án>\dist\DemandForecast-1.2.0-win64-portable.zip" -ExpectedSha256 2343261C8C921AAC0B831760DEC22C029F2C52BF1783900CD142854BAC37F666 -ConfirmToken UPGRADE-1.2.0`
      (kiểm tra trước đã đạt lúc 02:33).
   2. Kiểm tra bảng D-0/D-1 → mapping `unit_price ← sales_price` → kiểm tra toàn kỳ → bật sản xuất → D-1 thử khô.
   3. Lưu `feature_price = true`, DIRECT.

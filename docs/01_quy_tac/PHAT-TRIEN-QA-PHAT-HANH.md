@@ -2,7 +2,7 @@
 
 ## 1. Nguyên tắc
 
-- `D:\Buymed\Lightgbm AI` (Git, nhánh `main`, GitHub private `Giau2510/Demand-Planning-LightGBM`) là **bộ mã nguồn
+- `<thư mục dự án>` (Git, nhánh `main`, GitHub private `Giau2510/Demand-Planning-LightGBM`) là **bộ mã nguồn
   duy nhất**. Không tạo bản sao source hay repository cho từng phiên bản: phiên bản = commit (+ tag khi phát hành).
 - Máy này (Development/QA) và VPS chạy **cùng một source/phiên bản**. Cấu hình, thông tin xác thực, database và dữ liệu
   runtime thì riêng cho từng môi trường và không bao giờ nằm trong Git hay trong gói phát hành.

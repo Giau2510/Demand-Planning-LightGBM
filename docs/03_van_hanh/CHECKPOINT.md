@@ -46,7 +46,7 @@ Thư mục **không phải git repository** (chưa `git init`, không có commit
 | B — Fix database | DONE | demo.py: parent-first + invariant checks; migration 0002 (1 ACTIVE DEMO, unique index); runner: NO_ACTIVE_DATASET → SKIPPED; error codes/categories. Tests: test_demo_regression.py |
 | C — Path config | DONE | paths.py + storage.json bootstrap, no silent empty DB, diagnostics, storage_migrate.py, scripts migrate/rollback/diagnose. Tests: test_storage.py. 93 backend tests pass. |
 | INCIDENT (resolved) | DONE | 10:09: E2E test chạy nhầm trên DB thật (chỉ cô lập DF_STORAGE_CONFIG). Bản 1.0.0 cũng đang chạy (kiểm kê đầu phiên báo nhầm). Đã dừng 1.0.0, khôi phục backup tự động pre-migration-v1 (03:09:28Z) — mọi bảng giống hệt, thay đổi sau mốc này đều do test. Model test cách ly tại backups\quarantine-test-artifacts-20261014. Chặn tái diễn: smoke_test cần --test-data-dir; serve từ chối instance thứ 2 cùng thư mục dữ liệu. |
-| D — Migration D:\ | DONE | Cài 1.1.0; storage-migrate SUCCEEDED 20261014_102304 → D:\Buymed\Lightgbm AI\data\runtime (logs\runtime, backups\, reports\). Backup xác minh: backups\backup-20261014-102304-pre-storage-migration.zip. Readonly smoke 7/7. DB cũ: %LOCALAPPDATA%\DemandForecast\db.migrated-20261014_102304. |
+| D — Migration D:\ | DONE | Cài 1.1.0; storage-migrate SUCCEEDED 20261014_102304 → <thư mục dự án>\data\runtime (logs\runtime, backups\, reports\). Backup xác minh: backups\backup-20261014-102304-pre-storage-migration.zip. Readonly smoke 7/7. DB cũ: %LOCALAPPDATA%\DemandForecast\db.migrated-20261014_102304. |
 | E — UI/launcher/regression | DONE | ErrorBox theo category, DatasetGuide, trang Hệ thống (đường dẫn, chẩn đoán). Gói 1.1.0 build + E2E cô lập 24+4 pass. |
 | F — Report | DONE | reports\demandforecast_fix_storage_report_20261014_102811.md |
 
@@ -123,22 +123,22 @@ storage.json KHÔNG bị mất (có tại %LOCALAPPDATA%\DemandForecast\storage.
 - Rollback: 1.1.5\Stop.bat then %LOCALAPPDATA%\Programs\DemandForecast\1.1.4\Start.bat (schema 3, no DB restore)
 
 ## 2026-10-15 batch 1.1.6 (Google OAuth in app, SQL editor history/D0, independent sync jobs) - NOT installed on the real app (per request)
-- [x] Preflight: real 1.1.5 pid 17220 (owner LOG-PC\Giau Vo), source DEMO, schema 3, storage.json 8D79DBDD...E047, storage_id 6cff0821634b0447; not a git repo
-- [x] Root cause of "no Google credentials": backend runs as Giau Vo -> looks for ADC in C:\Users\Giau Vo\AppData\Roaming\gcloud (absent); ADC exists only in the Administrator profile (no access from Giau Vo); gcloud not on PATH
+- [x] Preflight: real 1.1.5 pid 17220 (owner <máy chủ>\<tài khoản Windows>), source DEMO, schema 3, storage.json 8D79DBDD...E047, storage_id 6cff0821634b0447; not a git repo
+- [x] Root cause of "no Google credentials": backend runs as <tài khoản Windows> -> looks for ADC in C:\Users\<tài khoản Windows>\AppData\Roaming\gcloud (absent); ADC exists only in the Administrator profile (no access from <tài khoản Windows>); gcloud not on PATH
 - [x] Backup backups/backup-20261015-121828-manual.zip restore drill with app restore_backup() into isolated folder: integrity ok, schema 3, no migration, model sha match, only audit_log differs
 - [x] Source checkpoint checkpoints/source-1.1.5-before-1.1.6-20261015-133452.zip (+ manifest)
 - [x] Code: bq/oauth.py (loopback + state + PKCE, Credential Manager), bq/secret_store.py, bq/sql_guard.py, bq/sql_sources.py, connector (table/SQL relation, key gate, D0 SQL path, dry-run validation), sync (snapshot, backfill, new/updated, D0 retry idempotent), api/bq_routes.py, UI GoogleAuth + SqlSources pages
 - [x] Tests: backend 214, frontend 45, tsc, build (logs/development/tests_20261015_135912.log); D0 SQL DuckDB logic 10/10; E2E copy 122/0
 - [x] Package dist/DemandForecast-1.1.6-win64-portable.zip SHA256 E2CFB67D3BBF3D0B7E4E873160A2295E21E0295FD8C40ED870504C5CAD66B3FF (first build interrupted at session end: orphan process stopped, outputs removed, clean rebuild); iso fresh 24+43, upgrade 26, rollback prep 4 + rollback-to-1.1.5 7
-- [x] Report reports/demandforecast_v116_oauth_sql_scheduler_report_20261015_145500.md - status BLOCKED (no Google creds for Giau Vo, no OAuth client); diff checkpoints/diff-1.1.5-to-1.1.6.patch
-- [ ] OPEN (user/IT): OAuth Desktop client + IAM, or gcloud ADC login as Giau Vo; then validate history + dry-run D0 v1; decide when to install 1.1.6
+- [x] Report reports/demandforecast_v116_oauth_sql_scheduler_report_20261015_145500.md - status BLOCKED (no Google creds for <tài khoản Windows>, no OAuth client); diff checkpoints/diff-1.1.5-to-1.1.6.patch
+- [ ] OPEN (user/IT): OAuth Desktop client + IAM, or gcloud ADC login as <tài khoản Windows>; then validate history + dry-run D0 v1; decide when to install 1.1.6
 
 
 ## 2026-10-15 batch "1.1.5 -> 1.1.6 production readiness" (no install, no stop of 1.1.5, no real-DB migration)
-- [x] State: 1.1.5 pid 17220 (Giau Vo) healthy; no Git; still no Google creds for Giau Vo; 1.1.6 build1 zip E2CFB67D...B3FF
+- [x] State: 1.1.5 pid 17220 (<tài khoản Windows>) healthy; no Git; still no Google creds for <tài khoản Windows>; 1.1.6 build1 zip E2CFB67D...B3FF
 - [x] A: live DB copy ok (schema 3, 20 tables, fk 0, no missing migration); 20 backups verified (zip, sqlite, model load); new official backup backup-20261015-153315-manual.zip (SHA 59F18021...) restore drill ok; installer review: 3 issues (app left stopped on abort, current.txt before migrate, no guard data-inside-program-dir)
 - [x] B: access gates (auth/API+dataset/location/table/query job/schema), BQ_API_DISABLED, UI gates + states, D0 schedule switch default OFF
-- [x] C: real BigQuery BLOCKED_EXTERNAL_SETUP (no creds for Giau Vo, no OAuth client)
+- [x] C: real BigQuery BLOCKED_EXTERNAL_SETUP (no creds for <tài khoản Windows>, no OAuth client)
 - [x] D: proposed D0 SQL v2 seeded inactive (DuckDB compare 5/5); installer fixes + deploy-upgrade.ps1 + rollback-version.ps1 + docs/_luu_tru/TRIEN-KHAI-1.1.6.md
 - [x] E: tests backend 224 / frontend 46 / tsc / build (logs/development/tests_20261015_154325.log); E2E copy 125/0; build script fixes (pycache after -B verification, deploy scripts packaged, manifest + .sha256); build1 kept as superseded; build2/3 discarded (missing/old deploy scripts)
 - [x] iso build3: fresh 24+43, upgrade 26 + prep 4 + rollback 7; deploy scenario with source scripts 12/12 (found+fixed: Compress-Archive backslash entry names)
@@ -157,7 +157,7 @@ storage.json KHÔNG bị mất (có tại %LOCALAPPDATA%\DemandForecast\storage.
 | D - Validation + non-breaking fixes | DONE (source only) | `app.cli data-check`; `rowid DESC` tie-break in 23 queries; checkpoint `checkpoints/source-1.1.6-before-unreleased-20261015-175329.zip` |
 | E - Engineering foundation | DONE | AGENTS.md, CLAUDE.md, CHANGELOG.md, docs/01_quy_tac/GOVERNANCE.md, .claude/settings.json (deny verified live), .claude/agents/* |
 | F - Deploy 1.1.6 | DONE | 18:01:39-18:05:42, exit 0; log `logs/runtime/deploy-20261015-180140.log`; 1.1.6 pid 36892; DB unchanged except 2 audit rows (backups) |
-| G - OAuth / BigQuery real | BLOCKED_EXTERNAL_SETUP | real access check on a DB copy: gate `auth` FAIL BQ_AUTH_MISSING (no OAuth client, no ADC for LOG-PC\Giau Vo) |
+| G - OAuth / BigQuery real | BLOCKED_EXTERNAL_SETUP | real access check on a DB copy: gate `auth` FAIL BQ_AUTH_MISSING (no OAuth client, no ADC for <máy chủ>\<tài khoản Windows>) |
 | H - D0 SQL | BLOCKED_EXTERNAL_SETUP (logic only) | v1 verbatim + v2 proposal, none active, schedule OFF; DuckDB logic 10/10 + 5/5 (synthetic) |
 | I - Regression / rollback | DONE | see report; `rollback-version.ps1 -To 1.1.5 -CheckOnly` OK; read-only E2E on the real app 90/0 |
 | J - Report | DONE | reports/demandforecast_v116_deployment_data_architecture_report_20261015_182000.md |
@@ -468,7 +468,7 @@ The earlier package BBD73386...09C3 (d05ff97) is superseded by the new build (ne
 | Commit | DONE (local) | 89d2f6a code + tests + docs; not pushed |
 | Release | DONE | scripts/release.ps1 -Force on 89d2f6a: backend 493 passed / 7 skipped (real BigQuery only), vitest 116/116, typecheck + build OK; dist/DemandForecast-1.2.6-win64-portable.zip 92,248,384 bytes, SHA-256 0464EEDA8B767909000974A30718663F6558872F8372604235F72E2BB36C6171 (118/118 source files = Git blobs); old BBD73386 kept as -superseded-20261018-160552; prune plan dry run only |
 | Rehearsal | DONE | isolated scratchpad/s (DB copy, 1.2.5 package, port 8879, proxy 8878) driven by a real Windows scheduled task running the deploy script -Target iso: run 1 and 2 BLOCKED by script defects (missing poller; $r clobbering $R) - fixed; run 3 DEPLOYED_AND_VERIFIED (exit 0); post-task checks 20/21 (1 measurement defect, replaced by a DB-copy check: dry runs change 0/28 tables); 3 rollbacks with 1.2.5 restore.ps1: tables identical to the pre-upgrade baseline |
-| Deploy task | REGISTERED | Windows task DemandForecast-Deploy-1.2.6, once 2026-10-18 19:05 (VN), user LOG-PC/Giau Vo interactive, 4 h limit, IgnoreNew, no wake; script scratchpad/p6/deploytask126.ps1 SHA 350F754B...B70E (= rehearsal run 3): waits for D-0 18:00 SUCCEEDED, gates, backup, deploy-upgrade -ConfirmToken, post-checks, then eod + close ON only if all pass; result appended to the report (section K) |
+| Deploy task | REGISTERED | Windows task DemandForecast-Deploy-1.2.6, once 2026-10-18 19:05 (VN), user <máy chủ>/<tài khoản Windows> interactive, 4 h limit, IgnoreNew, no wake; script scratchpad/p6/deploytask126.ps1 SHA 350F754B...B70E (= rehearsal run 3): waits for D-0 18:00 SUCCEEDED, gates, backup, deploy-upgrade -ConfirmToken, post-checks, then eod + close ON only if all pass; result appended to the report (section K) |
 | Production | NOT TOUCHED (17:47) | 1.2.5, db 4, FCR-...798B4D, flows unchanged, pids 22024 / 26416 / 31076, storage.json 8D79DBDD; deploy runs from 19:05 by the task |
 | Report | READY_TO_WAIT | reports/demandforecast_v126_final_release_and_deploy.md (not versioned) |
 
@@ -808,13 +808,13 @@ Two owner runs stopped safely, nothing installed. Report: first two sections of 
 
 | Step | Status | Evidence |
 |---|---|---|
-| CheckOnly ~22:00 | FAIL (correct) | run from the Windows account `Administrator` (own old 1.1.0 install, own current.txt / storage.json) while 8765 is 1.2.11 of `Giau Vo`. Fix: `deploy-upgrade.ps1` checks that the app on the port is this account's installation, runs the CLI from its own backend folder, stops when the CLI returns no paths |
-| Owner run 23:10 (`Giau Vo`) | STOPPED "not confirmed" | `logs\runtime\deploy-20261022-231056.log`: CheckOnly PASS, online backup `backup-20261022-231056-manual.zip` (105BEA65...E8E1), then the answer read by `Read-Host` (~3 s after the question, after the backup) was not `UPGRADE-1.2.13`; not recorded anywhere (a transcript keeps no Read-Host prompt / answer). First upgrade on this PC confirmed by typing (all earlier ones: `-ConfirmToken`). OWNER_DEPLOY then ignored the exit code and failed in `Push-Location ...\1.2.13\backend` |
+| CheckOnly ~22:00 | FAIL (correct) | run from the Windows account `Administrator` (own old 1.1.0 install, own current.txt / storage.json) while 8765 is 1.2.11 of `<tài khoản Windows>`. Fix: `deploy-upgrade.ps1` checks that the app on the port is this account's installation, runs the CLI from its own backend folder, stops when the CLI returns no paths |
+| Owner run 23:10 (`<tài khoản Windows>`) | STOPPED "not confirmed" | `logs\runtime\deploy-20261022-231056.log`: CheckOnly PASS, online backup `backup-20261022-231056-manual.zip` (105BEA65...E8E1), then the answer read by `Read-Host` (~3 s after the question, after the backup) was not `UPGRADE-1.2.13`; not recorded anywhere (a transcript keeps no Read-Host prompt / answer). First upgrade on this PC confirmed by typing (all earlier ones: `-ConfirmToken`). OWNER_DEPLOY then ignored the exit code and failed in `Push-Location ...\1.2.13\backend` |
 | Fix | DONE (uncommitted) | `deploy-upgrade.ps1` confirmation branch: typeahead discarded, question printed, answer trimmed, refused answer reported, `confirmed:` logged (word, check and order unchanged). Owner scripts (reports, not versioned): word asked right after the CheckOnly and passed to `-ConfirmToken`; every non-zero exit code stops with that code; job check fixed (PS 5.1 passes a JSON list as one object); CANCELLED ends the D-1 wait; logs `owner-*-1.2.13-<time>.log` |
 | Tests | PASS | `test_v1213_deploy_preflight.py` 15 passed (5 fail on the previous script) + `reports/.../tests/test_owner_scripts.py` 15 passed (15 fail on the original owner logic): real PowerShell scripts, fake install / package (9.8.7) / stub app, isolated; full `run-tests.ps1` 23:52: backend 797 passed / 19 skipped / 0 failed, vitest 159, typecheck + build OK, lint not configured |
 | Production | NOT TOUCHED (except the 23:10 online backup made by deploy-upgrade) | 1.2.11, PID 7316, storage.json 8D79DBDD..., no 1.2.13 folder (read-only checks to 23:57) |
 | Checkpoint | DONE | `checkpoints/release-1.2.13-owner-scripts-20261023.zip` (before/ and after/ of the 4 scripts and the tests, docs, evidence, git state; SHA-256 in the `.sha256` file next to it) |
-| Next | OWNER | review; then `OWNER_RELEASE_1.2.13.ps1` as `Giau Vo` in 18:30-21:45 or 00:05-05:00, typing each word only when its question is shown (done 23/10 00:04, see below) |
+| Next | OWNER | review; then `OWNER_RELEASE_1.2.13.ps1` as `<tài khoản Windows>` in 18:30-21:45 or 00:05-05:00, typing each word only when its question is shown (done 23/10 00:04, see below) |
 
 # Owner release run 23/10 00:04: 1.2.13 deployed; Customer ID step stopped before any change (2026-10-23 00:04 - 01:00) - NOT committed
 
@@ -825,7 +825,7 @@ Two owner runs stopped safely, nothing installed. Report: first two sections of 
 | Fix | DONE (reports, not versioned; test stub versioned, uncommitted) | `$WebHeaders`; OWNER_CUSTOMER_ID reads and prints the Customer ID state (missing field -> stop before the question), reads back every write, skips steps already done (mapping not re-sent: a save switches production off), re-checks jobs + state before the reload, stops on already_active, shows the app's HTTP answer |
 | Tests | PASS (fakes) / 1 unrelated FAIL | owner 27 passed (before the fix: 12 of the 14 related fail, the Customer ID run with the exact production error); deploy-upgrade 15 passed; full run-tests 00:42: backend 796 passed / 19 skipped / 1 failed = test_v128_fixes weekday-off demo (date-dependent: fails only with today 23/10, passes 21/22/24/10), vitest 159, typecheck + build OK |
 | Checkpoint | DONE | `checkpoints/release-1.2.13-customer-id-fix-20261023.zip` (SHA-256 in the `.sha256` file next to it) |
-| Next | OWNER | review; then ONLY `OWNER_CUSTOMER_ID_1.2.13.ps1` as `Giau Vo` (not OWNER_RELEASE: it would re-install 1.2.13); then the 07:00 training (candidate, no promotion) and read-only post_verify A/B/C |
+| Next | OWNER | review; then ONLY `OWNER_CUSTOMER_ID_1.2.13.ps1` as `<tài khoản Windows>` (not OWNER_RELEASE: it would re-install 1.2.13); then the 07:00 training (candidate, no promotion) and read-only post_verify A/B/C |
 
 # Disk cleanup finalized, managed deploy staging, LightGBM forecast explainer (2026-10-26 11:30 - 13:45) - NOT committed, NOT deployed
 
@@ -863,8 +863,8 @@ push, promotion, schedule or public-link change). Report: `reports/release-1.2.1
 
 ## 1.4.0 — chọn mô hình theo SKU (SEL2) lên production (bắt đầu 2026-11-02)
 
-- Worktree `D:\Buymed\san-xuat-20261101`, branch `feature/san-xuat-chon-mo-hinh-20261101` lấy từ 495384b (bản 1.3.1 đang
-  cài). Code dở ở `D:\Buymed\lgbm-chot-20261029` (branch `feature/lgbm-2025-deal-20261030`) không dùng, không đụng tới.
+- Worktree `<thư mục chứa dự án>\san-xuat-20261101`, branch `feature/san-xuat-chon-mo-hinh-20261101` lấy từ 495384b (bản 1.3.1 đang
+  cài). Code dở ở `<thư mục chứa dự án>\lgbm-chot-20261029` (branch `feature/lgbm-2025-deal-20261030`) không dùng, không đụng tới.
 - Checkpoint mã nguồn trước khi sửa: `checkpoints/source-1.3.1-495384b-before-1.4.0-20261102.zip`
   (SHA256 165B96FAC1B7E601E82C33B49400543EA5E0A22E2BB6B99DD80025B58100AD4E).
 - Nguồn logic mô hình: `reports\cai-tien-20261031\code` (6 ứng viên + SEL2), gói đối chiếu D3:

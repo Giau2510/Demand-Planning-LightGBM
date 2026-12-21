@@ -1,6 +1,6 @@
 # Demand Forecasting 1.1.8 — tách lịch chạy D-1 / D-0 (audit + triển khai)
 
-Ngày: 16/10/2026 (giờ Việt Nam). Máy LOG-PC, tài khoản Windows `LOG-PC\Giau Vo`. Thư mục `D:\Buymed\Lightgbm AI`
+Ngày: 16/10/2026 (giờ Việt Nam). Máy <máy chủ>, tài khoản Windows `<máy chủ>\<tài khoản Windows>`. Thư mục `<thư mục dự án>`
 (không phải Git repository: không commit/push). Bản đang chạy vẫn là **1.1.6** — batch này không cài gì lên máy, không
 bật lịch nào, không chạy job production. Gói 1.1.7 giữ nguyên (SHA-256 `7D05CE49…F45B`) để đối chiếu.
 
@@ -163,7 +163,7 @@ Mọi thao tác ghi đều chạy trên bản sao trong scratchpad với `LOCALA
 
 ## 11. Gói phát hành
 
-- Gói: `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.8-win64-portable.zip` — 92.036.945 byte, manifest
+- Gói: `<thư mục dự án>\dist\DemandForecast-1.1.8-win64-portable.zip` — 92.036.945 byte, manifest
   `DemandForecast-1.1.8-win64-portable.manifest.json`.
 - **SHA-256: `0DFDEC86042767AB5E8A8545C990BEF5D2E8B87AB465A970F1642D4DB9F15EE0`** (cũng trong file `.sha256`).
 - Gồm mọi thay đổi 1.1.7 (chưa từng được cài) + lịch chạy 1.1.8; tài liệu `docs/TRIEN-KHAI-1.1.8.md`, CHANGELOG.
@@ -197,7 +197,7 @@ Chi tiết: `docs/TRIEN-KHAI-1.1.8.md`. Tóm tắt:
 
 Hai yêu cầu của người dùng trong ngày: (1) *Triển khai 1.1.8 — cài đặt có kiểm soát*, khôi phục snapshot D-0 DEMO mỗi
 2 giờ; (2) *Hoàn tất kiểm thử 1.1.8 — chạy D-0 thủ công* (dữ liệu hiện tại là dữ liệu test, cho phép chạy D-0 DEMO
-một lần). Môi trường: máy LOG-PC, ứng dụng thật `http://127.0.0.1:8765`, nguồn **DEMO**
+một lần). Môi trường: máy <máy chủ>, ứng dụng thật `http://127.0.0.1:8765`, nguồn **DEMO**
 (`DEMO-20261014080556-5342EB`), không có quyền Google (BigQuery bị chặn ở cổng `auth`).
 
 ## Kết luận Phần II
@@ -230,7 +230,7 @@ hành vi khớp tài liệu. Một điểm khác: `start.ps1` ghi đè `server.o
 
 | Mục | Trước | Sau triển khai |
 |---|---|---|
-| DB | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, schema 3 | cùng file, schema 3, integrity ok |
+| DB | `<thư mục dự án>\data\runtime\db\app.db`, schema 3 | cùng file, schema 3, integrity ok |
 | `storage.json` SHA-256 | `8D79DBDD…E047` | không đổi |
 | storage id | `6cff0821634b0447` | không đổi |
 | Số dòng (20 bảng) | 137.059 | 137.060: chỉ `audit_log` +1 (`BACKUP_CREATED`) |

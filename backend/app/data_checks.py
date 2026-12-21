@@ -258,10 +258,13 @@ def _spike_checks(c) -> list[dict]:
 
 def _holiday_checks(c) -> list[dict]:
     """Migration 0014 (holiday/calendar.py): every calendar row has its CREATE in holiday_calendar_history (written in
-    the same transaction), a last day on or after its first day and a non-empty type. Skipped before migration 0014."""
+    the same transaction), a last day on or after its first day and a non-empty type. Skipped before migration 0014.
+    Migration 0015: an anchor day is empty or a YYYY-MM-DD day within date_from .. date_to (skipped before 0015).
+    1.4.18: holiday_learn_runs status known, no RUNNING / CHECKING row older than 1 day, factor rows with their run, DONE
+    run with factor rows (WARN only)."""
     if not _q(c, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='holiday_calendar'"):
         return []
-    return [
+    out = [
         _check("holiday_calendar_has_create", "every holiday_calendar row has at least one CREATE row in "
                "holiday_calendar_history",
                _q(c, "SELECT h.id, h.year, h.holiday_type, h.date_from, h.date_to FROM holiday_calendar h WHERE NOT EXISTS "
@@ -274,6 +277,40 @@ def _holiday_checks(c) -> list[dict]:
                _q(c, "SELECT id, year, holiday_type, date_from, date_to FROM holiday_calendar WHERE holiday_type IS NULL "
                      "OR TRIM(holiday_type) = '' ORDER BY id LIMIT 50")),
     ]
+    if "anchor_date" in {r[1] for r in c.execute("PRAGMA table_info(holiday_calendar)")}:
+        # date(x) IS NOT x: not a real YYYY-MM-DD day (SQLite moves 2027-02-30 to 03-02, gives NULL for other text)
+        out.append(_check("holiday_calendar_anchor", "holiday_calendar anchor_date is empty or a real YYYY-MM-DD day "
+                          "within date_from .. date_to",
+                          _q(c, "SELECT id, year, holiday_type, date_from, date_to, anchor_date FROM holiday_calendar "
+                                "WHERE anchor_date IS NOT NULL AND TRIM(anchor_date) != '' AND (date(anchor_date) IS NOT "
+                                "anchor_date OR anchor_date < date_from OR anchor_date > date_to) ORDER BY id LIMIT 50")))
+    if _q(c, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='holiday_learn_runs'"):
+        # 1.4.18 (B-4): the learning runs, WARN only (never FAIL: data-check results of 1.4.17 stay as they were)
+        out += [
+            _check("holiday_learn_run_status", "holiday_learn_runs.status is one of " + ", ".join(HOLIDAY_RUN_STATUSES),
+                   _q(c, "SELECT run_id, status, started_at FROM holiday_learn_runs WHERE status NOT IN ("
+                         + ",".join("?" * len(HOLIDAY_RUN_STATUSES)) + ") ORDER BY started_at LIMIT 50",
+                      HOLIDAY_RUN_STATUSES), fail=False),
+            _check("holiday_learn_run_stuck", "no holiday_learn_runs row RUNNING / CHECKING for more than 1 day",
+                   _q(c, "SELECT run_id, status, started_at FROM holiday_learn_runs WHERE status IN ('RUNNING', "
+                         "'CHECKING') AND julianday(started_at) < julianday('now') - 1 ORDER BY started_at LIMIT 50"),
+                   fail=False),
+            _check("holiday_factor_rows_have_run", "every holiday_factors / holiday_sku_multipliers row has its "
+                   "holiday_learn_runs row",
+                   _q(c, "SELECT 'holiday_factors', run_id, COUNT(*) FROM holiday_factors f WHERE NOT EXISTS (SELECT 1 "
+                         "FROM holiday_learn_runs r WHERE r.run_id = f.run_id) GROUP BY run_id UNION ALL "
+                         "SELECT 'holiday_sku_multipliers', run_id, COUNT(*) FROM holiday_sku_multipliers m WHERE NOT "
+                         "EXISTS (SELECT 1 FROM holiday_learn_runs r WHERE r.run_id = m.run_id) GROUP BY run_id LIMIT 50"),
+                   fail=False),
+            _check("holiday_done_run_has_factors", "every DONE holiday_learn_runs row has holiday_factors rows",
+                   _q(c, "SELECT run_id, started_at FROM holiday_learn_runs r WHERE status = 'DONE' AND NOT EXISTS "
+                         "(SELECT 1 FROM holiday_factors f WHERE f.run_id = r.run_id) ORDER BY started_at LIMIT 50"),
+                   fail=False),
+        ]
+    return out
+
+
+HOLIDAY_RUN_STATUSES = ("RUNNING", "DONE", "FAILED", "SKIPPED", "CHECKING", "HELD", "UNDONE")
 
 
 def _history_sync_checks(c) -> list[dict]:

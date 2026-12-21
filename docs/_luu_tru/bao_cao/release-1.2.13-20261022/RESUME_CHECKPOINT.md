@@ -22,10 +22,10 @@
   - kiểm tra lần cuối trước reload (không có job, đủ trạng thái);
   - không chạy D-1 thứ hai khi đã có một D-1 đang chạy;
   - lỗi HTTP in kèm câu trả lời của app.
-- **Lệnh tiếp theo** (chỉ khi anh/chị quyết định): tài khoản `Giau Vo`, khung 00:05–05:00 (trước D-1 06:00), khi không có job. Mất khoảng 15–20 phút: validation vài phút, full reload khoảng 14 phút.
+- **Lệnh tiếp theo** (chỉ khi anh/chị quyết định): tài khoản `<tài khoản Windows>`, khung 00:05–05:00 (trước D-1 06:00), khi không có job. Mất khoảng 15–20 phút: validation vài phút, full reload khoảng 14 phút.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-1.2.13-20261022\OWNER_CUSTOMER_ID_1.2.13.ps1"
+powershell -ExecutionPolicy Bypass -File "<thư mục dự án>\reports\release-1.2.13-20261022\OWNER_CUSTOMER_ID_1.2.13.ps1"
 ```
 
 ## Trạng thái trước lần chạy owner 00:04 (lưu lại)
@@ -61,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-
 
 ## Cập nhật 22/10 khoảng 22:50: CheckOnly của chủ hệ thống FAIL do chạy từ tài khoản Administrator
 
-- **Nguyên nhân:** script chạy bằng tài khoản Windows `Administrator`. Tài khoản này có bản 1.1.0 cũ riêng, với `current.txt`, CLI và `storage.json` riêng. Trong khi đó app trên cổng 8765 là 1.2.11 của tài khoản `Giau Vo`.
+- **Nguyên nhân:** script chạy bằng tài khoản Windows `Administrator`. Tài khoản này có bản 1.1.0 cũ riêng, với `current.txt`, CLI và `storage.json` riêng. Trong khi đó app trên cổng 8765 là 1.2.11 của tài khoản `<tài khoản Windows>`.
 - **Kết quả:** precheck chặn đúng, không thay đổi gì.
 - **Đã sửa** `scripts/deploy-upgrade.ps1` (chưa commit):
   - kiểm tra app trên cổng có phải bản cài của chính tài khoản này;
@@ -69,18 +69,18 @@ powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-
   - CLI không trả đường dẫn thì dừng ngay.
 - 6 test mới. CheckOnly PASS trên bản cài 1.2.11 thật của bản sao cách ly `r14`.
 - Chi tiết ở mục đầu tiên của `FINAL_REPORT.md`.
-- **Lệnh tiếp theo:** CheckOnly chạy trong cửa sổ PowerShell của **Giau Vo** (`whoami` = `log-pc\giau vo`), lệnh ở mục đó.
-- Chỉ khi PASS mới chạy `OWNER_RELEASE_1.2.13.ps1`, cũng bằng Giau Vo.
+- **Lệnh tiếp theo:** CheckOnly chạy trong cửa sổ PowerShell của **<tài khoản Windows>** (`whoami` = `<máy chủ>\<tài khoản Windows>`), lệnh ở mục đó.
+- Chỉ khi PASS mới chạy `OWNER_RELEASE_1.2.13.ps1`, cũng bằng <tài khoản Windows>.
 
 ## Việc người dùng cần làm (một trong hai cách)
 
 **Cách 1 (đề nghị, đủ cả 3 bước): chủ hệ thống tự chạy**
-- Mở cửa sổ PowerShell thường, bằng tài khoản Windows đang chạy app (`whoami` = `log-pc\giau vo`).
+- Mở cửa sổ PowerShell thường, bằng tài khoản Windows đang chạy app (`whoami` = `<máy chủ>\<tài khoản Windows>`).
 - Khung giờ: 18:30–21:45 hoặc 00:05–05:00, khi không có job. Ngoài khung, script hỏi `CONTINUE`.
 - Cả batch mất khoảng 55 phút: deploy khoảng 5, Customer ID khoảng 15, training khoảng 35. Phải xong trước D-1 06:00, nên nếu bắt đầu sau khoảng 05:00 thì bỏ `TRAIN` (bấm Enter).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "D:\Buymed\Lightgbm AI\reports\release-1.2.13-20261022\OWNER_RELEASE_1.2.13.ps1"
+powershell -ExecutionPolicy Bypass -File "<thư mục dự án>\reports\release-1.2.13-20261022\OWNER_RELEASE_1.2.13.ps1"
 ```
 
 Gõ từng từ **chỉ khi câu hỏi của nó đã hiện** (phím gõ trước bị bỏ). Mỗi câu hỏi cho tối đa 3 lần; Enter là dừng:
@@ -93,7 +93,7 @@ Script dừng ở bước đầu tiên không đạt, với exit code của bư�
 **Cách 2 (chủ hệ thống duyệt để Claude chạy bước deploy).** Theo tài liệu chính thức của Claude Code (`code.claude.com/docs/en/auto-mode-config`, `/permissions`, `/permission-modes`), có ba cách. Cả ba đều do người dùng quyết định; Claude không tự đổi cài đặt.
 - **2a.** Gõ `/permissions` → *Recently denied* → chọn lệnh `deploy-upgrade` bị từ chối lúc 21:25 → bấm `r`. Claude Code báo cho Claude được chạy lại đúng lệnh đó.
 - **2b.** Chuyển chế độ quyền sang *Manual* (VS Code: bấm chỉ báo chế độ ở cuối ô nhập), rồi bảo Claude chạy lại. Anh/chị duyệt lệnh khi được hỏi.
-- **2c.** Thêm quy tắc **`ask`** cho đúng lệnh vào `D:\Buymed\Lightgbm AI\.claude\settings.local.json` (`permissions.ask`). File này đã có trong `.gitignore` và có hiệu lực ngay, không cần khởi động lại.
+- **2c.** Thêm quy tắc **`ask`** cho đúng lệnh vào `<thư mục dự án>\.claude\settings.local.json` (`permissions.ask`). File này đã có trong `.gitignore` và có hiệu lực ngay, không cần khởi động lại.
   - Quy tắc phải khớp chính xác văn bản lệnh.
   - Tài liệu không nói rõ cách xử lý `&` và dấu nháy.
   - `allow` sẽ chạy không hỏi lại, nên không khuyến nghị cho lệnh có `-ConfirmToken`.
@@ -133,7 +133,7 @@ Không chạy lại các bước đã thành công. Thứ tự:
    - Nếu `model_sha256` của candidate production trùng `c3f8d18a…c441` (candidate trên bản sao), forecast và workbook đã có áp dụng nguyên vẹn.
 6. Không promote. Không đổi lịch. Không push.
 
-`<scratchpad>` = `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad`. Ổ C: chỉ còn khoảng 5 GB trống.
+`<scratchpad>` = `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad`. Ổ C: chỉ còn khoảng 5 GB trống.
 
 ## Rollback (nếu cần sau deploy)
 

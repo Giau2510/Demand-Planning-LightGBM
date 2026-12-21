@@ -65,10 +65,10 @@ $bt = '<scratchpad>\bt'                       # thư mục dữ liệu của b�
 $env:DF_DATA_DIR = $bt
 $env:LOCALAPPDATA = "$bt\L"
 $env:DF_DISABLE_SCHEDULER = '1'
-$env:PYTHONPATH = 'D:\Buymed\Lightgbm AI\backend'      # code app: chỉ import (client BigQuery của app)
+$env:PYTHONPATH = '<thư mục dự án>\backend'      # code app: chỉ import (client BigQuery của app)
 ```
 
-Python: `D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe` (Python 3.14.7).
+Python: `<thư mục dự án>\.venv\Scripts\python.exe` (Python 3.14.7).
 
 ```
 python -X utf8 code\bq_avg.py --out .                          # bước 1.2: dry run rồi chạy, trần 2 GB (461 s)

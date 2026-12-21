@@ -266,7 +266,7 @@ Không đổi cấu hình huấn luyện. Huấn luyện trên hai bản sao gi�
    thao tác này.
 
    ```powershell
-   & "D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe" "C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p32\cleanup_scratch.py" "D:\Buymed\Lightgbm AI\reports\resource-audit-20261022\evidence\scratch_cleanup_manifest.json" --apply
+   & "<thư mục dự án>\.venv\Scripts\python.exe" "C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p32\cleanup_scratch.py" "<thư mục dự án>\reports\resource-audit-20261022\evidence\scratch_cleanup_manifest.json" --apply
    ```
 
    Có thể dọn thêm 2,6 GB bản sao benchmark và, nếu đồng ý, 2,95 GB `p21` / `p24` / `p25`.
@@ -505,7 +505,7 @@ Không cần khôi phục gì để app chạy:
 
   ```powershell
   $v = "1.2.13"
-  Expand-Archive -LiteralPath "D:\Buymed\Lightgbm AI\dist\DemandForecast-$v-win64-portable.zip" -DestinationPath "$env:TEMP\DemandForecast-deploy-restore-$v"
+  Expand-Archive -LiteralPath "<thư mục dự án>\dist\DemandForecast-$v-win64-portable.zip" -DestinationPath "$env:TEMP\DemandForecast-deploy-restore-$v"
   ```
 
 ### Nhóm D: 12 bản app cũ đã cài
@@ -518,7 +518,7 @@ hành và chạy migration:
 
 ```powershell
 $v = "1.2.10"
-$zip = "D:\Buymed\Lightgbm AI\dist\DemandForecast-$v-win64-portable.zip"
+$zip = "<thư mục dự án>\dist\DemandForecast-$v-win64-portable.zip"
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0].ToUpper()   # phải True
 $tmp = Join-Path $env:TEMP "df-restore-$v"
 Expand-Archive -LiteralPath $zip -DestinationPath $tmp
@@ -534,7 +534,7 @@ hỗ trợ tới 9. Việc dọn dẹp không làm thay đổi điều này.
 
 **Bản sao database** (22 thư mục `db` / `backups` và 21 file `app.db*`):
 - Đây là bản sao production tạo ra cho thử nghiệm và diễn tập.
-- Với mỗi bản sao có một backup chính thức trong `D:\Buymed\Lightgbm AI\backups` mang **cùng trạng thái dữ liệu nhu cầu**:
+- Với mỗi bản sao có một backup chính thức trong `<thư mục dự án>\backups` mang **cùng trạng thái dữ liệu nhu cầu**:
   giữa lúc sao chép và lúc backup không có lần D-1 hay backfill thành công nào. Tên backup ở cột `restore_from` của
   `CLEANUP_MANIFEST.csv`.
 - Cần trạng thái cũ thì giải nén backup đó vào **một thư mục cách ly** (LOCALAPPDATA riêng, `DF_DISABLE_SCHEDULER=1`). Không
@@ -764,14 +764,14 @@ Nguồn: `reports\windows-memory-audit-20261025-223332\EVIDENCE.md` (worktree MA
 |---|---|
 | Bắt đầu / kết thúc | 25/10/2026 22:33:32 / 23:25:30, lần đo cuối (UTC+7). Báo cáo viết xong ngay sau đó |
 | Máy | LENOVO 21JLS0X200, Windows 11 Pro build 26200, khởi động 24/10 20:39:02 |
-| Tài khoản | `log-pc\giau vo`, **không** phải Administrator, không tự nâng quyền |
+| Tài khoản | `<máy chủ>\<tài khoản Windows>`, **không** phải Administrator, không tự nâng quyền |
 | Hoạt động song song | Huấn luyện production `JOB-20261025152216-0D3D2E` (người dùng bấm 22:22); VS Code, Chrome, Brave, Excel, Teams, Zalo đang mở |
 | Loại bằng chứng | Bộ đếm Windows và WMI (thật, chỉ đọc); số liệu job do app tự ghi (thật, production); đọc mã nguồn; API `GET` của app trên 127.0.0.1 (chỉ đọc) |
 
 ### 2. Lệnh đã chạy (tất cả chỉ đọc)
 
 Script nằm trong `evidence\script-*.ps1`. Output trung gian được ghi vào thư mục scratchpad của phiên:
-`C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\memaudit`.
+`C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\memaudit`.
 
 | # | Lệnh / nguồn | Mục đích |
 |---|---|---|
@@ -870,7 +870,7 @@ Không có thay đổi nào trên máy (mục 7). Kế hoạch chi tiết: `REME
 ### 1. Bối cảnh lúc đo
 
 - **Đo lúc 25/10 22:33-23:25** (giờ Việt Nam). Máy khởi động lúc 24/10 20:39 (đã chạy khoảng 26 giờ), tài khoản
-  `log-pc\giau vo`, **không** có quyền quản trị. Không phiên Windows nào khác đang chạy tiến trình.
+  `<máy chủ>\<tài khoản Windows>`, **không** có quyền quản trị. Không phiên Windows nào khác đang chạy tiến trình.
 - **Một lần huấn luyện production đang chạy** (`JOB-20261025152216-0D3D2E`). Người dùng bấm chạy lúc 22:22, sau hai lần D-1
   chạy tay lúc 22:13 và 22:15.
   - Lần thử 1 bị hoãn vì thiếu bộ nhớ; lần thử 2 chạy từ 22:23:40.
@@ -1069,7 +1069,7 @@ Chưa làm gì cho tới khi có phê duyệt. Mã ở cột 1 khớp `REMEDIATI
 |---|---|---|
 | 1 | **Link công khai đang tắt:** bật lại ngay (Start Menu → *Demand Forecasting Link* → *Link xem tu xa - bat lai*, hoặc cho phép tôi chạy `remote-access.ps1 start`)? Có sửa để wrapper không phụ thuộc cửa sổ console không? | Chủ hệ thống / tôi khi được phép |
 | 2 | **B-1 / B-5:** đóng ứng dụng nặng trước khi huấn luyện, và / hoặc đổi giờ huấn luyện khỏi 08:20 (chọn giờ) | Chủ hệ thống |
-| 3 | **B-4:** thêm page file cố định trên D: (16 GB ban đầu / 32 GB tối đa) | IT hoặc tài khoản quản trị (Giau Vo không có quyền) |
+| 3 | **B-4:** thêm page file cố định trên D: (16 GB ban đầu / 32 GB tối đa) | IT hoặc tài khoản quản trị (<tài khoản Windows> không có quyền) |
 | 4 | **B-11:** nâng RAM lên 32 GB (2 × 16 GB DDR4-3200 SO-DIMM) | Chủ hệ thống (mua) + kỹ thuật |
 | 5 | **B-2 / B-3:** bật Memory Saver; tắt Edge tự chạy; chọn ứng dụng khởi động được tắt (BlueStacks, Autodesk, Adobe CCX, Logitech; Power BI gateway và QZ Tray chỉ khi không dùng) | Chủ hệ thống |
 | 6 | **A-1 / A-2:** cho phép đo trên bản sao DB vào giờ máy rảnh: một lần huấn luyện khoảng 35 phút, khoảng 3 GB, và đo truy vấn D-1 | Tôi, khi được phép |
@@ -1102,7 +1102,7 @@ Thứ tự theo hiệu quả / rủi ro / công sức.
 | # | Mã | Biện pháp | Nhóm | Lợi ích dự kiến | Rủi ro | Công sức | Rollback |
 |---|---|---|---|---|---|---|---|
 | 1 | B-1 | Trước khi huấn luyện (hoặc trong khung giờ huấn luyện): **lưu và đóng** workbook Excel không dùng, tab Chrome/Brave không cần, Teams / Outlook mới / Zalo nếu không dùng lúc đó | B | Đo được (commit / RAM resident): Excel 2,4 GB / 1,2 GB; Chrome + Brave 5,6 GB / 1,9 GB; Teams + Outlook WebView2 1,8 GB / 0,38 GB; Zalo 1,0 GB / 0,36 GB. **Ước tính +3-6 GB commit, +1,5-3 GB RAM trống** | Không ảnh hưởng dữ liệu. Phải lưu công việc trước khi đóng (người dùng tự làm) | Không | Mở lại ứng dụng |
-| 2 | B-4 | **Thêm page file cố định trên D:** (ví dụ ban đầu 16 GB, tối đa 32 GB). Giữ nguyên page file tự quản lý trên C: | B (quản trị, khởi động lại) | Giới hạn commit sau mỗi lần khởi động từ 33 GB lên khoảng 49 GB, nên bộ bảo vệ hết hoãn job vì page file vừa bị thu nhỏ. **Không** thêm RAM: phân trang vẫn như cũ | Thấp. C: và D: cùng một SSD NVMe; D: còn 71 GB | Nhỏ: System Properties → Advanced → Performance → Virtual memory; cần quyền quản trị (tài khoản Giau Vo không có) | Bỏ page file D:, khởi động lại |
+| 2 | B-4 | **Thêm page file cố định trên D:** (ví dụ ban đầu 16 GB, tối đa 32 GB). Giữ nguyên page file tự quản lý trên C: | B (quản trị, khởi động lại) | Giới hạn commit sau mỗi lần khởi động từ 33 GB lên khoảng 49 GB, nên bộ bảo vệ hết hoãn job vì page file vừa bị thu nhỏ. **Không** thêm RAM: phân trang vẫn như cũ | Thấp. C: và D: cùng một SSD NVMe; D: còn 71 GB | Nhỏ: System Properties → Advanced → Performance → Virtual memory; cần quyền quản trị (tài khoản <tài khoản Windows> không có) | Bỏ page file D:, khởi động lại |
 | 3 | B-2 | Bật **Memory Saver** của Chrome và Brave (Settings → Performance). Tắt **Startup boost** và chạy nền của Edge. Tắt mục khởi động `MicrosoftEdgeAutoLaunch` (Edge không phải trình duyệt chính) | B | Tab không dùng được giải phóng. Ước tính 0,5-1,5 GB RAM. Edge: 7 tiến trình, 264 MB commit | Thấp: tab được tải lại khi mở | Nhỏ | Bật lại trong cài đặt |
 | 4 | B-5 | **Đổi giờ huấn luyện** khỏi 08:20, giờ làm việc lúc máy đang mở nhiều ứng dụng. Ví dụ giờ nghỉ trưa hoặc cuối buổi chiều. Phải sau khi D-1 xong | B (lịch, chủ hệ thống quyết) | Huấn luyện gặp lúc máy ít tải hơn: ít phân trang, ít bị hoãn. Lợi ích phụ thuộc thói quen dùng máy | Thấp. Máy ngủ khi rảnh (Modern Standby), nên tránh giờ máy ngủ | Đổi trong giao diện app | Đặt lại 08:20 |
 | 5 | B-11 | **Nâng RAM lên 32 GB** (2 × 16 GB DDR4-3200 SO-DIMM). Máy có 2 khe (đang 8 + 8 GB, hai hãng khác nhau), hỗ trợ tối đa 64 GB | B (mua phần cứng) | +16 GB RAM và +16 GB commit. Giải quyết cả phân trang lẫn hoãn job. **Hiệu quả lớn nhất** | Thấp nếu mua đúng chuẩn (cặp cùng loại) | Mua + kỹ thuật lắp | Lắp lại thanh cũ |
@@ -1141,7 +1141,7 @@ hạn commit càng nới được, khi B-4 chưa làm.
 
 | Mã | Mục | Dung lượng | Tái tạo được? | Điều kiện trước khi xóa | Rollback |
 |---|---|---|---|---|---|
-| D-1 | Scratchpad Claude của dự án này (`%LOCALAPPDATA%\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-…\scratchpad`): bản sao DB `p20`-`p32`, cài cách ly `r7`-`r14`, backtest `bt` | **34,6 GB** | Có (là bản sao / diễn tập) | Kiểm tra lại từng thư mục như kế hoạch 22/10 (15,4 GB đã xác minh): không tiến trình nào dùng, trạng thái DB có backup chính thức, bằng chứng đã nằm trong `reports\`. Lần trước lệnh xóa bị bộ phân loại quyền chặn, nên chủ hệ thống tự chạy script | Không (bản sao). Bằng chứng giữ trong `reports\` |
+| D-1 | Scratchpad Claude của dự án này (`%LOCALAPPDATA%\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-…\scratchpad`): bản sao DB `p20`-`p32`, cài cách ly `r7`-`r14`, backtest `bt` | **34,6 GB** | Có (là bản sao / diễn tập) | Kiểm tra lại từng thư mục như kế hoạch 22/10 (15,4 GB đã xác minh): không tiến trình nào dùng, trạng thái DB có backup chính thức, bằng chứng đã nằm trong `reports\`. Lần trước lệnh xóa bị bộ phân loại quyền chặn, nên chủ hệ thống tự chạy script | Không (bản sao). Bằng chứng giữ trong `reports\` |
 | D-2 | `%TEMP%\DemandForecast-deploy-*`: 38 thư mục giải nén gói, 15/10-23/10 | **9,5 GB** | Có (gói trong `dist`) | Không có deploy nào đang chạy. **Kèm sửa `scripts\deploy-upgrade.ps1:133-136`** để xóa thư mục tạm sau khi cài xong (mã, B) | Giải nén lại từ gói |
 | D-3 | 21 bản Demand Forecasting cũ đã cài (giữ 1.2.13 đang chạy và 1.2.11) | **khoảng 5,5 GB** | Có (gói `dist`) | Các bản cũ không mở được database schema 10. Gỡ theo quy trình, không xóa thư mục đang chạy | Cài lại từ gói |
 | D-4 | TEMP: bộ tải Autodesk `odis_download_dest` 3,8 GB; bộ cài tạm `ns*.tmp` / `3K*` 3,0 GB; `Rar$EXa…` (07/2026) 2,1 GB; `.tmp` / `.log` rời 1,6 GB | **khoảng 10,5 GB** | Có | Đóng trình cài / WinRAR. Dùng Storage Sense hoặc Disk Cleanup → *Temporary files* | Không cần |

@@ -1,0 +1,434 @@
+import { useState, type ReactNode } from "react";
+import { post } from "../api";
+import { DICT, numberLocale, useI18n } from "../i18n";
+import { Confirm, ErrorBox, Field, Loading, OkBox, fmtDate, fmtTime, useAction } from "./ui";
+import { Icon } from "./icons";
+import { BusyNotice, normReason, reasonLen, stable, type BusyInfo } from "./guardedShared";
+
+// 1.4.18: two blocks of the card "Lịch ngày lễ" (HolidayCalendarCard.tsx).
+// HolidaySettingsBlock: the holiday-learning settings (automatic learning, days before, increase ceiling mode / fixed value, the two
+//   change thresholds of the safety check) with a plain description each. They are registry fields (settings_registry.py): saved through the SAME guarded preview -> typed confirmation ->
+//   apply of "Cài đặt nâng cao" (POST /api/settings-advanced/preview + apply); the hard ceiling is edited there only.
+// HolidayRunsBlock: GET /api/holiday-effect/runs (learning runs), POST /undo and POST /approve (a HELD run), each behind a confirmation box.
+// Nothing here changes a forecast by itself.
+
+export interface Async<T> { data: T | null; error: unknown; loading: boolean; reload: () => Promise<void> }
+interface AdvEntryLite { section: string; key: string; value: unknown; default: unknown }
+export interface AdvLite { entries: AdvEntryLite[]; reason_min_length?: number }
+
+const SECTION = "holiday_effect";
+const FIELDS = ["enabled", "auto_learn_enabled", "auto_learn_days_before", "max_increase_mode", "max_increase",
+  "auto_learn_max_total_change_pct", "auto_learn_max_day_change_pct"] as const;
+type FieldKey = (typeof FIELDS)[number];
+
+/** the holiday_effect values of GET /api/settings-advanced: { key: { value, default } } */
+export function holidayCfg(adv: AdvLite | null): Record<string, { value: unknown; default: unknown }> {
+  const out: Record<string, { value: unknown; default: unknown }> = {};
+  for (const e of adv?.entries ?? []) if (e.section === SECTION) out[e.key] = { value: e.value, default: e.default };
+  return out;
+}
+
+/** number as shown to the user (vi: 1,5 - en: 1.5) */
+export const fmtN = (n: unknown, digits = 2) => (typeof n === "number" && Number.isFinite(n) ? n.toLocaleString(numberLocale(), { maximumFractionDigits: digits }) : "—");
+
+/** a field row that is not a <label> (it holds its own labels: a nested label would toggle a switch twice) */
+function Box({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+  return <div className="field"><span className="field-l">{label}</span>{children}{help && <span className="field-h">{help}</span>}</div>;
+}
+
+/** "x1,5", or "chưa có" when there is no number (never "x—") */
+export function useFmtX() {
+  const { t } = useI18n();
+  return (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? `x${fmtN(v)}` : t("hr.none"));
+}
+
+/** a safety-check code of the gate (failed[]) as a plain sentence: known codes, `kiem_chung:<x>` (the check of the parallel Excel), unknown codes in a readable form */
+function useGateText() {
+  const { t } = useI18n();
+  return (name: string): string => {
+    if (`hr.gate.${name}` in DICT) return t(`hr.gate.${name}`);
+    const readable = name.replace(/[:_]+/g, " ").trim();
+    if (name.startsWith("kiem_chung:")) {
+      const x = name.slice("kiem_chung:".length);
+      return `hr.gate.kc.${x}` in DICT ? t(`hr.gate.kc.${x}`) : t("hr.gate.kc_generic").replace("{x}", x.replace(/[:_]+/g, " ").trim());
+    }
+    return t("hr.gate_unknown").replace("{x}", readable);
+  };
+}
+
+interface Change { section: string; key: string; value: unknown }
+interface PlanRow { section: string; key: string; from: unknown; to: unknown; changed?: boolean }
+interface Preview { changes: PlanRow[]; changed: string[]; needs_confirm_text: boolean; needs_reason: boolean; needs_acknowledged: boolean;
+  confirm_text: string | null; warnings: string[]; busy: BusyInfo | null }
+interface PendingSave { preview: Preview; changes: Change[]; expected: Record<string, Record<string, unknown>> }
+
+export function HolidaySettingsBlock({ adv, onSaved }: { adv: Async<AdvLite>; onSaved: () => void }) {
+  const { t } = useI18n();
+  const act = useAction();
+  const cfg = holidayCfg(adv.data);
+  const [draft, setDraft] = useState<Partial<Record<FieldKey, unknown>>>({});
+  const [raw, setRaw] = useState<{ days?: string; fixed?: string; total?: string; dayc?: string }>({});
+  const [pending, setPending] = useState<PendingSave | null>(null);
+  const [typed, setTyped] = useState("");
+  const [reason, setReason] = useState("");
+
+  const cur = (k: FieldKey) => cfg[k]?.value;
+  const eff = (k: FieldKey) => (k in draft ? draft[k] : cur(k));
+  const dflt = (k: FieldKey) => cfg[k]?.default;
+  const daysText = raw.days ?? String(cur("auto_learn_days_before") ?? "");
+  const fixedText = raw.fixed ?? String(cur("max_increase") ?? "");
+  const totalText = raw.total ?? String(cur("auto_learn_max_total_change_pct") ?? "");
+  const daycText = raw.dayc ?? String(cur("auto_learn_max_day_change_pct") ?? "");
+  const daysNum = Number(daysText), fixedNum = Number(fixedText), totalNum = Number(totalText), daycNum = Number(daycText);
+  const daysOk = daysText.trim() !== "" && Number.isInteger(daysNum) && daysNum >= 1 && daysNum <= 120;
+  const fixedOk = fixedText.trim() !== "" && Number.isFinite(fixedNum) && fixedNum >= 1 && fixedNum <= 5;
+  const pctOk = (s: string, n: number) => s.trim() !== "" && Number.isFinite(n) && n > 0 && n <= 100;
+  const totalOk = pctOk(totalText, totalNum), daycOk = pctOk(daycText, daycNum);
+  const mode = eff("max_increase_mode");
+
+  const changes: Change[] = [];
+  for (const k of FIELDS) {
+    const rawOf = k === "auto_learn_days_before" ? raw.days : k === "max_increase" ? raw.fixed : k === "auto_learn_max_total_change_pct" ? raw.total
+      : k === "auto_learn_max_day_change_pct" ? raw.dayc : undefined;
+    const isNum = k === "auto_learn_days_before" || k === "max_increase" || k === "auto_learn_max_total_change_pct" || k === "auto_learn_max_day_change_pct";
+    if (isNum ? rawOf === undefined || (k === "max_increase" && mode !== "fixed") : !(k in draft)) continue;
+    const v = k === "auto_learn_days_before" ? daysNum : k === "max_increase" ? fixedNum : k === "auto_learn_max_total_change_pct" ? totalNum
+      : k === "auto_learn_max_day_change_pct" ? daycNum : draft[k];
+    if (stable(v) !== stable(cur(k))) changes.push({ section: SECTION, key: k, value: v });
+  }
+  const invalid = (raw.days !== undefined && !daysOk) || (raw.fixed !== undefined && mode === "fixed" && !fixedOk)
+    || (raw.total !== undefined && !totalOk) || (raw.dayc !== undefined && !daycOk);
+  const dirty = changes.length > 0 || invalid;
+
+  const discard = () => { setDraft({}); setRaw({}); act.setError(null); act.setOk(null); };
+  const setBool = (k: FieldKey, v: unknown) => setDraft((d) => ({ ...d, [k]: v }));
+
+  const save = async () => {
+    act.setOk(null);
+    const expected: Record<string, Record<string, unknown>> = { [SECTION]: Object.fromEntries(changes.map((c) => [c.key, cur(c.key as FieldKey)])) };
+    const p = await act.run(() => post<Preview>("/api/settings-advanced/preview", { changes }));
+    if (!p) return;
+    if (!p.changed?.length) { act.setOk(t("hs.no_change")); return; }
+    setTyped("");
+    setReason("");
+    setPending({ preview: p, changes, expected });
+  };
+  const minReason = adv.data?.reason_min_length ?? 10;
+  const pv = pending?.preview;
+  const ready = !!pv && !pv.busy?.busy && (!pv.needs_confirm_text || typed.trim() === (pv.confirm_text ?? "")) && (!pv.needs_reason || reasonLen(reason) >= minReason);
+  const apply = async () => {
+    const p = pending;
+    if (!p || !ready) return;
+    const r = await act.run(() => post("/api/settings-advanced/apply", {
+      changes: p.changes, expected: p.expected, confirm_text: p.preview.needs_confirm_text ? typed.trim() : null,
+      reason: normReason(reason), acknowledged: p.preview.needs_acknowledged }));
+    setPending(null);
+    if (!r) { void adv.reload(); return; }       // an error stays visible; the values are read again (SETTINGS_CHANGED_ELSEWHERE)
+    act.setOk(t("hs.ok_saved"));
+    setDraft({});
+    setRaw({});
+    await adv.reload();
+    onSaved();
+  };
+
+  const show = (k: string, v: unknown) => (typeof v === "boolean" ? t(v ? "gp.on" : "gp.off") : k === "max_increase_mode" ? t(v === "fixed" ? "hs.mode_fixed" : "hs.mode_auto") : typeof v === "number" ? fmtN(v) : String(v ?? "—"));
+  const defHint = (k: FieldKey) => (dflt(k) === undefined ? "" : ` (${t("hs.default")}: ${show(k, dflt(k))})`);
+
+  return (
+    <div className="stack tight" data-testid="hs-block">
+      <b>{t("hs.title")}</b>
+      <p className="small muted" data-testid="hs-intro">{t("hs.intro")}</p>
+      <ErrorBox error={act.error} />
+      <OkBox text={act.ok} />
+      {adv.error ? <div data-testid="hs-load-error" className="alert bad small" role="alert">{t("hs.load_error")} <button onClick={() => void adv.reload()}>{t("hc.retry")}</button></div>
+        : !adv.data ? <Loading /> : (
+        <div className="stack tight">
+          <div className="form-grid">
+            <Box label={t("hs.enabled")} help={t("hs.enabled_help")}>
+              <label className="row small">
+                <input type="checkbox" role="switch" data-testid="hs-enabled" checked={!!eff("enabled")} onChange={(e) => setBool("enabled", e.target.checked)} />{eff("enabled") ? t("gp.on") : t("gp.off")}{defHint("enabled")}
+              </label>
+            </Box>
+            <Box label={t("hs.auto")} help={t("hs.auto_help")}>
+              <label className="row small">
+                <input type="checkbox" role="switch" data-testid="hs-auto" checked={!!eff("auto_learn_enabled")} onChange={(e) => setBool("auto_learn_enabled", e.target.checked)} />{eff("auto_learn_enabled") ? t("gp.on") : t("gp.off")}{defHint("auto_learn_enabled")}
+              </label>
+            </Box>
+            <Field label={t("hs.days")} help={raw.days !== undefined && !daysOk ? <span className="bad-t" data-testid="hs-err-days">{t("hs.err_days")}</span> : t("hs.days_help")}>
+              <input type="number" min={1} max={120} step={1} data-testid="hs-days" value={daysText} aria-invalid={raw.days !== undefined && !daysOk}
+                onChange={(e) => setRaw((r) => ({ ...r, days: e.target.value }))} />
+            </Field>
+            <Box label={t("hs.mode")} help={t("hs.mode_help")}>
+              <div className="row" role="radiogroup" aria-label={t("hs.mode")} data-testid="hs-mode">
+                {(["auto", "fixed"] as const).map((m) => (
+                  <label key={m} className="row small">
+                    <input type="radio" name="hs-mode" data-testid={`hs-mode-${m}`} checked={mode === m} onChange={() => setBool("max_increase_mode", m)} />{t(m === "auto" ? "hs.mode_auto" : "hs.mode_fixed")}
+                  </label>
+                ))}
+              </div>
+            </Box>
+            {mode === "fixed" && (
+              <Field label={t("hs.fixed")} help={raw.fixed !== undefined && !fixedOk ? <span className="bad-t" data-testid="hs-err-fixed">{t("hs.err_fixed")}</span> : t("hs.fixed_help")}>
+                <input type="number" min={1} max={5} step="any" data-testid="hs-fixed" value={fixedText} aria-invalid={raw.fixed !== undefined && !fixedOk}
+                  onChange={(e) => setRaw((r) => ({ ...r, fixed: e.target.value }))} />
+              </Field>
+            )}
+            <Box label={t("hs.hard")} help={t("hs.hard_help")}>
+              <span data-testid="hs-hard">{fmtN(cfg.max_increase_hard?.value)}</span>
+            </Box>
+            {cfg.auto_learn_max_total_change_pct && (
+              <Field label={t("hs.total")} help={raw.total !== undefined && !totalOk ? <span className="bad-t" data-testid="hs-err-total">{t("hs.err_pct")}</span> : t("hs.total_help")}>
+                <input type="number" min={0} max={100} step="any" data-testid="hs-total" value={totalText} aria-invalid={raw.total !== undefined && !totalOk}
+                  onChange={(e) => setRaw((r) => ({ ...r, total: e.target.value }))} />
+                <span className="small muted" data-testid="hs-total-default"> %{defHint("auto_learn_max_total_change_pct")}</span>
+              </Field>
+            )}
+            {cfg.auto_learn_max_day_change_pct && (
+              <Field label={t("hs.dayc")} help={raw.dayc !== undefined && !daycOk ? <span className="bad-t" data-testid="hs-err-dayc">{t("hs.err_pct")}</span> : t("hs.dayc_help")}>
+                <input type="number" min={0} max={100} step="any" data-testid="hs-dayc" value={daycText} aria-invalid={raw.dayc !== undefined && !daycOk}
+                  onChange={(e) => setRaw((r) => ({ ...r, dayc: e.target.value }))} />
+                <span className="small muted" data-testid="hs-dayc-default"> %{defHint("auto_learn_max_day_change_pct")}</span>
+              </Field>
+            )}
+          </div>
+          <div className="row">
+            <button className="primary" data-testid="hs-save" onClick={() => void save()} disabled={act.busy || !dirty || invalid}><Icon name="save" />{t("hs.btn_save")}</button>
+            {dirty && <button data-testid="hs-discard" onClick={discard} disabled={act.busy}>{t("hs.btn_reset")}</button>}
+          </div>
+        </div>
+      )}
+      <Confirm open={!!pending} title={t("hs.confirm_title")} confirmLabel={t("hs.confirm_btn")} disabled={!ready}
+        onCancel={() => setPending(null)} onConfirm={() => void apply()}>
+        {pv && (
+          <div className="stack tight" data-testid="hs-confirm-text">
+            <ul className="small">
+              {pv.changes.filter((c) => c.changed !== false).map((c) => (
+                <li key={c.key}>{t(`hs.f.${c.key}`)}: {show(c.key, c.from)} → <b>{show(c.key, c.to)}</b></li>
+              ))}
+            </ul>
+            {pv.warnings.includes("PURCHASE_NUMBERS_CHANGE") && <div className="alert warn small">{t("hs.confirm_warn")}</div>}
+            <BusyNotice busy={pv.busy} />
+            {pv.needs_confirm_text && (
+              <Field label={t("hs.confirm_type")} help={<code data-testid="hs-confirm-line">{pv.confirm_text}</code>}>
+                <input type="text" data-testid="hs-typed" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+              </Field>
+            )}
+            {pv.needs_reason && (
+              <Field label={t("hs.confirm_reason").replace("{n}", String(minReason))}>
+                <textarea rows={2} data-testid="hs-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </Field>
+            )}
+          </div>
+        )}
+      </Confirm>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- learning runs: history, undo, approve
+interface RunType { holiday_type: string; window: [number, number] | null; years?: number[] | null; ceiling?: number | null }
+interface RunCeil { value?: number | null; reason_vi?: string; reason_en?: string }
+interface GateItem { name: string; ok: boolean; detail?: string; kind?: string }
+interface DayChange { holiday_type: string; day: string; pct: number | null; method?: string }
+interface UncheckedDay { holiday_type?: string; day?: string; reason_vi?: string; reason_en?: string }
+interface CeilChange { old?: number | null; new?: number | null; applied?: boolean }
+// what the gate measured (backend holiday/auto.py _gate_view): total change, largest (type, day) change, top days, ceiling in use -> new
+interface Gate {
+  ok?: boolean | null; failed?: string[] | null; change_pct?: number | null; threshold_pct?: number | null; day_threshold_pct?: number | null;
+  max_day_change?: DayChange | null; day_changes_top?: DayChange[] | null; ceiling_change?: Record<string, CeilChange> | null;
+  forecast_date?: string | null; items?: GateItem[] | null;
+  unchecked_days?: (UncheckedDay | string)[] | null;
+}
+export interface RunItem {
+  run_id: string; started_at: string | null; finished_at: string | null; status: string; active: boolean; trigger: string;
+  types: RunType[]; ceiling: Record<string, RunCeil> | null;
+  gate: Gate | null; error?: string | null;
+}
+// checks a held run may wait on without being a real failure: the owner can approve them (the backend refuses any other)
+const SOFT_GATE = new Set(["cho_duyet", "cho_duyet_tran", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung"]);
+/** kind of the failed day check (backend holiday/auto.py DAY_THRESHOLD / DAY_NOT_CHECKED / DAY_ERROR): only "nguong" (over the threshold) can be approved */
+const dayKind = (r: RunItem) => (r.gate?.items ?? []).find((i) => i.name === "doi_lon_nhat_ngay" && !i.ok)?.kind;
+/** the day check failed on something other than its threshold (not checkable / not computable / unknown): the backend refuses to approve the run */
+const dayRefused = (r: RunItem) => (r.gate?.failed ?? []).includes("doi_lon_nhat_ngay") && dayKind(r) !== "nguong";
+/** a failed check that makes approving a risk: any outside SOFT_GATE, and a day check that did not fail on its threshold */
+const hardGate = (r: RunItem, n: string) => !SOFT_GATE.has(n) || (n === "doi_lon_nhat_ngay" && dayRefused(r));
+/** types whose ceiling in use changes when the run is applied: [type, old, new] */
+const ceilChanges = (g: Gate | null | undefined): [string, number, number][] => Object.entries(g?.ceiling_change ?? {})
+  .filter(([, c]) => c.applied !== false && typeof c.old === "number" && typeof c.new === "number" && Math.abs(c.new - c.old) > 1e-4)
+  .map(([ty, c]) => [ty, c.old as number, c.new as number]);
+/** a percentage with its sign (+12,3 %) */
+const fmtPct = (v: number) => `${v > 0 ? "+" : ""}${fmtN(v)} %`;
+
+/** what a run changes, in plain words: total change, largest single-day change, ceiling old -> new per type, the Excel compared, top days */
+function GateDetail({ gate, testid }: { gate: Gate | null | undefined; testid: string }) {
+  const { t, pick } = useI18n();
+  if (!gate) return null;
+  const dayText = (x: DayChange) => `${x.holiday_type}, ${t("hr.d_day")} ${fmtDate(x.day)}: ${x.pct == null ? t("hr.d_nocalc") : fmtPct(x.pct)}${x.method === "thay_the" ? ` (${t("hr.d_est")})` : x.method === "khong_kiem_duoc" ? ` (${t("hr.d_unchecked")})` : ""}`;
+  const top = (gate.day_changes_top ?? []).slice(0, 5);
+  const cc = ceilChanges(gate);
+  const mx = gate.max_day_change;
+  // days that could not be checked (only when the backend sends them): at most 5, in plain words (never a raw reason code)
+  const unchecked = (Array.isArray(gate.unchecked_days) ? gate.unchecked_days : []).map((u) => (typeof u === "string" ? { day: u } : u ?? {}) as UncheckedDay);
+  const uncheckedText = (u: UncheckedDay) => {
+    const why = pick(u.reason_vi || u.reason_en ? { vi: u.reason_vi ?? u.reason_en ?? "", en: u.reason_en ?? u.reason_vi ?? "" } : null) || t("hr.d_u_why");
+    return `${u.holiday_type ? `${u.holiday_type}, ` : ""}${t("hr.d_day")} ${fmtDate(u.day)}: ${why}`;
+  };
+  if (gate.change_pct == null && !mx && !top.length && !cc.length && !gate.forecast_date && !unchecked.length) return null;
+  return (
+    <ul className="small" data-testid={testid}>
+      {gate.change_pct != null && <li data-testid={`${testid}-total`}>{t("hr.d_total").replace("{p}", fmtPct(gate.change_pct)).replace("{t}", fmtN(gate.threshold_pct))}</li>}
+      {mx && <li data-testid={`${testid}-maxday`}>{t("hr.d_maxday").replace("{x}", dayText(mx)).replace("{t}", fmtN(gate.day_threshold_pct))}</li>}
+      {cc.length > 0 && (
+        <li data-testid={`${testid}-ceil`}>{t("hr.d_ceil")}{" "}
+          {cc.map(([ty, o, n]) => t("hr.d_ceil_item").replace("{type}", ty).replace("{old}", fmtN(o)).replace("{new}", fmtN(n))).join("; ")}</li>
+      )}
+      {gate.forecast_date && <li data-testid={`${testid}-file`}>{t("hr.d_file").replace("{d}", fmtDate(gate.forecast_date))}</li>}
+      {unchecked.length > 0 && (
+        <li data-testid={`${testid}-unchecked`}>{t("hr.d_u_title").replace("{n}", String(unchecked.length))}
+          <ol>{unchecked.slice(0, 5).map((u, i) => <li key={`${u.holiday_type}|${u.day}|${i}`}>{uncheckedText(u)}</li>)}</ol>
+          {unchecked.length > 5 && <span>{t("hr.d_u_more").replace("{n}", String(unchecked.length - 5))}</span>}
+        </li>
+      )}
+      {top.length > 0 && (
+        <li data-testid={`${testid}-top`}>{t("hr.d_top").replace("{n}", String(top.length))}
+          <ol>{top.map((x) => <li key={`${x.holiday_type}|${x.day}`}>{dayText(x)}</li>)}</ol>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** the compact version for a row of the table: the largest day change and the ceiling change on one line each */
+function GateBrief({ gate }: { gate: Gate | null | undefined }) {
+  const { t } = useI18n();
+  if (!gate) return null;
+  const mx = gate.max_day_change;
+  const cc = ceilChanges(gate);
+  if (!mx && !cc.length) return null;
+  return (
+    <div className="small muted" data-testid="hr-brief">
+      {mx && <div data-testid="hr-brief-day">{t("hr.b_day").replace("{x}", `${mx.holiday_type} ${fmtDate(mx.day)} ${mx.pct == null ? t("hr.d_nocalc") : fmtPct(mx.pct)}`)}</div>}
+      {cc.length > 0 && <div data-testid="hr-brief-ceil">{t("hr.b_ceil").replace("{x}", cc.map(([ty, o, n]) => `${ty} ${fmtN(o)} → ${fmtN(n)}`).join("; "))}</div>}
+    </div>
+  );
+}
+export interface RunsResp { scope_key: string | null; active_run_id: string | null; items: RunItem[] }
+const STATUS_TONE: Record<string, string> = { DONE: "ok", HELD: "warn", UNDONE: "muted", FAILED: "bad", SKIPPED: "muted", RUNNING: "info", CHECKING: "info" };
+
+export const RUNS_PATH = "/api/holiday-effect/runs?limit=20";
+
+export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; onChanged: () => void }) {
+  const { t } = useI18n();
+  const gateText = useGateText();
+  const fmtX = useFmtX();
+  const act = useAction();
+  const [askUndo, setAskUndo] = useState(false);
+  // the run to approve is fixed when the box opens: a reload of the list while the box is open never changes which run is approved
+  const [approving, setApproving] = useState<RunItem | null>(null);
+  const items = runs.data?.items ?? [];
+  const activeId = runs.data?.active_run_id ?? null;
+  const activeIdx = items.findIndex((r) => r.run_id === activeId);
+  // the run the server would approve: the newest HELD one, and only while no newer DONE run is in use
+  const heldIdx = items.findIndex((r) => r.status === "HELD");
+  const held = heldIdx >= 0 && (activeIdx < 0 || heldIdx < activeIdx) ? items[heldIdx] : null;
+  const failedNames = (r: RunItem) => (r.gate?.failed ?? []);
+  const heldReason = (r: RunItem) => {
+    const f = failedNames(r).map(gateText);
+    if (r.gate?.change_pct != null && failedNames(r).includes("tong_ngay_le")) f.push(t("hr.gate_change").replace("{p}", fmtN(r.gate.change_pct)));
+    return f.join("; ") || "—";
+  };
+  const first = !!held && (!activeId || failedNames(held).includes("cho_duyet"));
+  const danger = (r: RunItem) => failedNames(r).some((n) => hardGate(r, n));
+
+  const done = async (path: string, body: object, okKey: string) => {
+    setAskUndo(false);
+    setApproving(null);
+    const r = await act.run(() => post(path, body));
+    if (!r) return;
+    act.setOk(t(okKey));
+    void runs.reload();
+    onChanged();
+  };
+  const win = (m: RunType) => (m.window ? `${m.holiday_type}: ${m.window[0] > 0 ? "+" : ""}${m.window[0]} … ${m.window[1] > 0 ? "+" : ""}${m.window[1]}` : `${m.holiday_type}: ${t("hr.no_window")}`);
+  const ceil = (r: RunItem) => (r.types ?? []).filter((m) => m.ceiling != null).map((m) => `${m.holiday_type}: ${fmtX(m.ceiling)}`).join("; ") || t("hr.none");
+  const gateCell = (r: RunItem) => {
+    if (!r.gate) return "—";
+    return (
+      <span>
+        <span className={`pill ${r.gate.ok ? "ok" : "bad"}`}>{t(r.gate.ok ? "hr.gate_ok" : "hr.gate_fail")}</span>
+        {!r.gate.ok && <span className="small muted"> {failedNames(r).map(gateText).join("; ")}</span>}
+        <GateBrief gate={r.gate} />
+      </span>
+    );
+  };
+
+  return (
+    <div className="stack tight" data-testid="hr-block">
+      <b>{t("hr.title")}</b>
+      <p className="small muted" data-testid="hr-intro">{t("hr.intro")}</p>
+      <ErrorBox error={act.error} />
+      <OkBox text={act.ok} />
+      {held && (
+        <div className="alert warn small" role="alert" data-testid="hr-held">
+          <b>{t("hr.held_title")}</b>
+          <p data-testid="hr-held-reason">{t("hr.held_reason").replace("{r}", heldReason(held))}</p>
+          {first && <p data-testid="hr-held-first">{t("hr.held_first")}</p>}
+          <GateDetail gate={held.gate} testid="hr-held-detail" />
+          {dayRefused(held) && <p className="bad-t" data-testid="hr-held-refused">{t("hr.refused")}</p>}
+          <div className="row">
+            <button className="primary" data-testid="hr-approve" onClick={() => { act.setError(null); act.setOk(null); setApproving(held); }} disabled={act.busy || dayRefused(held)}><Icon name="promote" />{t("hr.btn_approve")}</button>
+          </div>
+        </div>
+      )}
+      {runs.error ? <div className="alert bad small" role="alert" data-testid="hr-load-error">{t("hr.load_error")} <button onClick={() => void runs.reload()}>{t("hc.retry")}</button><ErrorBox error={runs.error} /></div>
+        : !runs.data ? <Loading /> : items.length === 0 ? <p className="small muted" data-testid="hr-empty">{t("hr.empty")}</p> : (
+        <div className="scroll">
+          <table className="tbl small" data-testid="hr-table">
+            <thead><tr><th>{t("hr.col_time")}</th><th>{t("hr.col_trigger")}</th><th>{t("hr.col_factor")}</th><th>{t("hr.col_ceiling")}</th><th>{t("hr.col_check")}</th><th>{t("hr.col_status")}</th></tr></thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.run_id} data-testid="hr-row" data-status={r.status} data-active={r.active ? "1" : "0"}>
+                  <td className="nowrap">{fmtTime(r.started_at)}</td>
+                  <td>{`hr.trig.${r.trigger}` in DICT ? t(`hr.trig.${r.trigger}`) : r.trigger}</td>
+                  <td>{(r.types ?? []).map((m) => <div key={m.holiday_type}>{win(m)}</div>)}{(r.types ?? []).length === 0 && "—"}</td>
+                  <td>{ceil(r)}</td>
+                  <td>{gateCell(r)}</td>
+                  <td><span className={`pill ${STATUS_TONE[r.status] ?? "muted"}`}>{`hr.st.${r.status}` in DICT ? t(`hr.st.${r.status}`) : t("hr.st_unknown")}</span>{r.active && <span className="small muted"> · {t("hr.active")}</span>}
+                    {r.error && <details className="small bad-t" data-testid="hr-error"><summary>{t("hr.error_plain")}</summary><code>{r.error}</code></details>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="row">
+        <button data-testid="hr-undo" onClick={() => { act.setError(null); act.setOk(null); setAskUndo(true); }} disabled={act.busy || !activeId}><Icon name="reset" />{t("hr.btn_undo")}</button>
+      </div>
+      <Confirm open={askUndo} danger title={t("hr.undo_title")} confirmLabel={t("hr.undo_btn")} onCancel={() => setAskUndo(false)}
+        onConfirm={() => void done("/api/holiday-effect/undo", { confirm: true }, "hr.ok_undo")}>
+        <ul className="small" data-testid="hr-undo-text"><li>{t("hr.undo_1")}</li><li>{t("hr.undo_2")}</li></ul>
+      </Confirm>
+      <Confirm open={!!approving} danger={!!approving && danger(approving)} title={t("hr.approve_title")} confirmLabel={t("hr.approve_btn")} disabled={!!approving && dayRefused(approving)}
+        onCancel={() => setApproving(null)} onConfirm={() => approving && void done("/api/holiday-effect/approve", { confirm: true, run_id: approving.run_id }, "hr.ok_approve")}>
+        {approving && (
+          <div className="stack tight" data-testid="hr-approve-text">
+            <ul className="small">
+              <li data-testid="hr-approve-run">{t("hr.approve_run").replace("{time}", fmtTime(approving.started_at)).replace("{how}", `hr.trig.${approving.trigger}` in DICT ? t(`hr.trig.${approving.trigger}`) : approving.trigger)}</li>
+              <li data-testid="hr-approve-types">{t("hr.approve_types").replace("{types}", (approving.types ?? []).map((m) => m.holiday_type).join(", ") || t("hr.none"))}</li>
+              <li>{t("hr.approve_1")}</li><li>{t("hr.approve_2")}</li>
+            </ul>
+            <GateDetail gate={approving.gate} testid="hr-approve-detail" />
+            {failedNames(approving).length > 0 && (
+              <div className={`alert ${danger(approving) ? "bad" : "warn"} small`} data-testid="hr-approve-failed">
+                <b>{t("hr.approve_failed")}</b>
+                <ul>{failedNames(approving).map((n) => <li key={n}>{gateText(n)}</li>)}</ul>
+                {danger(approving) && <p>{t("hr.approve_danger")}</p>}
+                {dayRefused(approving) && <p data-testid="hr-approve-refused">{t("hr.refused")}</p>}
+              </div>
+            )}
+          </div>
+        )}
+      </Confirm>
+    </div>
+  );
+}

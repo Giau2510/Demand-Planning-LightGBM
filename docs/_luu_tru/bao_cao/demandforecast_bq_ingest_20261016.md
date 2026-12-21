@@ -100,7 +100,7 @@ Tổng dữ liệu BigQuery quét trong đợt này ≈ 11 GB (mỗi truy vấn 
 ## 7. Việc người dùng cần làm để đưa dữ liệu vào ứng dụng
 
 1. **Xử lý 445 dòng trùng tại nguồn** (hoặc xác nhận bằng văn bản một chính sách khác). Báo cáo trên máy thật sẽ được
-   tạo ở `D:\Buymed\Lightgbm AI\reports\bigquery-duplicates\` khi chạy kiểm tra bằng bản có code này.
+   tạo ở `<thư mục dự án>\reports\bigquery-duplicates\` khi chạy kiểm tra bằng bản có code này.
 2. Xem lại thay đổi (`git diff`), cho phép commit/push; phát hành bản mới (`scripts\build-package.ps1`) và nâng cấp bằng
    `scripts\deploy-upgrade.ps1 -CheckOnly` rồi chạy thật với xác nhận (ngoài khung giờ lịch chạy).
 3. Trên trang **Ánh xạ trường**: *Gợi ý* → xem lại → *Kiểm tra & lưu ánh xạ*.

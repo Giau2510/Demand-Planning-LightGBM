@@ -37,11 +37,11 @@ Môi trường (PowerShell), giống vòng 1:
 ```
 $bt = '<scratchpad>\bt'                                 # thư mục dữ liệu của bản sao DB vòng 1
 $env:DF_DATA_DIR = $bt; $env:LOCALAPPDATA = "$bt\L"; $env:DF_DISABLE_SCHEDULER = '1'
-$env:PYTHONPATH = 'D:\Buymed\Lightgbm AI\backend'        # code app: chỉ import
+$env:PYTHONPATH = '<thư mục dự án>\backend'        # code app: chỉ import
 $env:DF_HASH_SALT = [Environment]::GetEnvironmentVariable('DF_HASH_SALT','User')   # chỉ cho bước 1.2, không in
 ```
 
-Python: `D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe` (Python 3.14.7, LightGBM 4.7.0).
+Python: `<thư mục dự án>\.venv\Scripts\python.exe` (Python 3.14.7, LightGBM 4.7.0).
 
 ```
 python -X utf8 code\bq_orders.py --out .                                  # 1.2 truy vấn dòng đơn (dry run, trần 3 GB)
@@ -120,7 +120,7 @@ python -X utf8 -I code\make_package.py . <bt>\db\app.db <tạm>\stage_final pack
 
 ### Gói tạm (bước 2.3)
 
-Đường dẫn: **`D:\Buymed\Lightgbm AI\reports\backtest-prereg-fast-20261028\package_tam\`**
+Đường dẫn: **`<thư mục dự án>\reports\backtest-prereg-fast-20261028\package_tam\`**
 (`goi1_hoso.zip`, `goi2_dulieu.zip` hoặc `goi2_dulieu_2026-MM.zip`, `MANIFEST.csv`).
 - Gói được tạo ngay khi F1 và F2 xong, trước khi chạy F3, F4.
 - `goi2` có cột F1, F2, m_F1, m_F2 (float64) và `avg_by_date_eval.parquet`.
@@ -168,7 +168,7 @@ Code và cấu hình không đổi.
 
 Code và cấu hình không đổi.
 
-Đường dẫn: `D:\Buymed\Lightgbm AI\reports\backtest-prereg-fast-20261028\package_tam3\`
+Đường dẫn: `<thư mục dự án>\reports\backtest-prereg-fast-20261028\package_tam3\`
 
 **Diễn biến thực tế.**
 - F2: lô 1 bắt đầu 16:28:44; lô 21 xong 23:23:30 (21/21 DONE, khoảng 6 giờ 55 phút).
@@ -204,10 +204,10 @@ Thực hiện:
 - `make_package.py` được thêm tham số tùy chọn thứ 6 để ghi trạng thái này. Phần đóng gói dữ liệu và đối soát không đổi.
 
 **Đường dẫn gói:**
-- Gói tạm 1: `D:\Buymed\Lightgbm AI\reports\backtest-prereg-fast-20261028\package_tam1\`
-- Gói tạm 2: `D:\Buymed\Lightgbm AI\reports\backtest-prereg-fast-20261028\package_tam2\`
-- Gói tạm 3: `D:\Buymed\Lightgbm AI\reports\backtest-prereg-fast-20261028\package_tam3\`
-- **Gói cuối: `D:\Buymed\Lightgbm AI\reports\backtest-prereg-fast-20261028\package\`**
+- Gói tạm 1: `<thư mục dự án>\reports\backtest-prereg-fast-20261028\package_tam1\`
+- Gói tạm 2: `<thư mục dự án>\reports\backtest-prereg-fast-20261028\package_tam2\`
+- Gói tạm 3: `<thư mục dự án>\reports\backtest-prereg-fast-20261028\package_tam3\`
+- **Gói cuối: `<thư mục dự án>\reports\backtest-prereg-fast-20261028\package\`**
 
 **Tổng kết.**
 - Biến thể xong: **F1, F2, F3**, mỗi biến thể 21/21 lô, 4.758.772 dòng, 144 ngày (01/06–22/10), tầm 1 và 2, 0 NaN, 0 âm.

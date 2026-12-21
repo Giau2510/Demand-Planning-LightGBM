@@ -12,7 +12,7 @@
 | production | production thật |
 
 Log nằm trong scratchpad
-`C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p28\`.
+`C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p28\`.
 
 ## 1. Bộ test đầy đủ
 

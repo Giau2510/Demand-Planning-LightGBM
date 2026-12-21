@@ -393,7 +393,7 @@ def build_snapshot(official: Path, learned: list, cal_rows: list, today: date, o
     official file lies inside a window: nothing is written then)."""
     from openpyxl import load_workbook
     t0 = time.perf_counter()
-    cal = store.calendar_tuples(cal_rows)
+    cal = store.calendar_tuples(cal_rows, anchored=True)    # 1.4.18: k from the anchor day when set (as the app)
     days = window_days(learned, cal, today)
     run = pe._Run(list(learned), cal, today, max(1, int(block_rows)), None)
     out_path = Path(out_path)
@@ -902,7 +902,7 @@ def snapshot_main(a, today: date, data_dir: Path | None) -> int:
 def fill_main(a, today: date, data_dir: Path | None) -> int:
     out_dir = Path(a.out_dir)
     cal_rows, learned = _load_learned(Path(a.factors_dir), Path(a.calendar))
-    cal = store.calendar_tuples(cal_rows)
+    cal = store.calendar_tuples(cal_rows, anchored=True)    # 1.4.18: k from the anchor day when set (as the app)
     days = [d for d in window_days(learned, cal, None) if d < today]
     files = day_files(out_dir)
     if not files:

@@ -1,7 +1,9 @@
 """Holiday effect: the pure learning core (numpy / pandas only; no DB, no network, no file, no print).
 
 Data: SKU x FC x day quantity (holiday.history.read_frame). A day without a row is 0 (the source has a row only when
-there is an order). A holiday = (holiday_type, start day S, length L days); relative day k = d - S.
+there is an order). A holiday = (holiday_type, start day S, length L days); relative day k = d - S. A calendar row with
+an anchor day A (migration 0015) keeps its base period and excluded days on the break S .. S + L - 1 but counts k from
+A (reanchor: k = d - A, length L - (A - S)); without an anchor everything is as before.
 
 1 build_matrix      q[series, day] over a continuous date range (float32).
 2 baseline          base[series, weekday] = median of the same weekday over S-base_from .. S-base_to (shifted back by
@@ -108,6 +110,7 @@ class Observation:
     fc: np.ndarray                  # object [n_series]
     sku: np.ndarray
     abc: np.ndarray                 # object "A" / "B" / "C"
+    shift: int = 0                  # days from the break start (date_from) to `start` (anchor day, reanchor); 0 = none
 
     @property
     def last_day(self) -> np.datetime64:
@@ -278,13 +281,28 @@ def observe(M: SeriesMatrix, S, L: int, kmin: int, kmax: int, base: np.ndarray, 
 
 
 def observe_holiday(M: SeriesMatrix, holiday_type: str, S, L: int, excluded, p: Params | None = None,
-                    year: int | None = None) -> Observation:
-    """baseline + base_total + observe over k_range(L) for one calendar holiday."""
+                    year: int | None = None, anchor=None) -> Observation:
+    """baseline + base_total + observe over k_range(L) for one calendar holiday. anchor (calendar anchor_date, None =
+    none): the observation is then re-anchored (reanchor); the base period and the observed days stay those of S."""
     p = p or Params()
     base, active = baseline(M, S, excluded, p)
     kmin, kmax = k_range(L, p)
-    return observe(M, S, L, kmin, kmax, base, active, base_qty=base_total(M, S, excluded, p),
-                   holiday_type=holiday_type, year=year, p=p)
+    o = observe(M, S, L, kmin, kmax, base, active, base_qty=base_total(M, S, excluded, p),
+                holiday_type=holiday_type, year=year, p=p)
+    return o if anchor is None else reanchor(o, anchor)
+
+
+def reanchor(o: Observation, anchor) -> Observation:
+    """The observation with k counted from `anchor` (a day of the break S .. S + L - 1): off = anchor - S, k := k - off,
+    start := anchor, length := max(1, L - off), shift += off. The same cells (actual / expect / valid, the base of S, the
+    year); only the labels move, so k runs from -k_before - off to L - 1 + k_after - off. learn_type reads the base
+    period of each observation at its own shift (_level_ln, base_check). off = 0 gives the same numbers as no anchor."""
+    a = _day(anchor)
+    off = int((a - o.start).astype(np.int64))
+    if off < 0 or off > o.length - 1:
+        raise ValueError(f"anchor {a} outside the holiday {o.start} .. {o.start + _td(o.length - 1)}")
+    return Observation(o.holiday_type, o.year, a, max(1, o.length - off), o.k - off, o.actual, o.expect, o.valid,
+                       o.active, o.fc, o.sku, o.abc, o.shift + off)
 
 
 # ------------------------------------------------------------------ 4 group factors
@@ -430,14 +448,16 @@ def _confidence(agg: pd.DataFrame, p: Params) -> np.ndarray:
     return out
 
 
-def _level_ln(long: pd.DataFrame, p: Params) -> np.ndarray:
+def _level_ln(long: pd.DataFrame, p: Params, shifts=None) -> np.ndarray:
     """ln of the level of each (obs, level, fc, abc) group over its base period k in [-(base_from+shift),
-    -(base_to+shift)], weighted by base units: the baseline is a weekday MEDIAN, the actual a mean (and growth), so
-    f > 1 even on plain days (measured 1.15 for ALL, 1.8 for class C in 2026). The level is 0 (f = 1) when the group
-    has no base-period value."""
-    lo, hi = -(p.base_from + p.anchor_shift), -(p.base_to + p.anchor_shift)
+    -(base_to+shift)] (shift = anchor_shift + the observation's own shift, shifts[obs]), weighted by base units: the
+    baseline is a weekday MEDIAN, the actual a mean (and growth), so f > 1 even on plain days (measured 1.15 for ALL,
+    1.8 for class C in 2026). The level is 0 (f = 1) when the group has no base-period value."""
+    sh = 0 if shifts is None else np.asarray(shifts, dtype=np.int64)[long["obs"].to_numpy(dtype=np.int64)]
+    lo, hi = -(p.base_from + p.anchor_shift + sh), -(p.base_to + p.anchor_shift + sh)
     keys = ["obs", "level", "fc_id", "abc"]
-    sel = long["rel_day"].between(lo, hi) & long["lnf"].notna() & (long["B"] > 0)
+    rd = long["rel_day"].to_numpy()
+    sel = pd.Series((rd >= lo) & (rd <= hi), index=long.index) & long["lnf"].notna() & (long["B"] > 0)
     b = long.loc[sel, keys + ["lnf", "B"]].copy()
     if not len(b):
         return np.zeros(len(long))
@@ -461,7 +481,7 @@ def learn_type(observations: list, p: Params | None = None) -> LearnedType:
     long = pd.concat([m["frame"].assign(obs=i) for i, m in enumerate(meas)], ignore_index=True)
     long["lnf"] = np.where(np.isfinite(long["f"]), np.log(np.clip(long["f"].to_numpy(), LOG_FLOOR, None)), np.nan)
     if p.level_norm:
-        long["_lvl"] = _level_ln(long, p)
+        long["_lvl"] = _level_ln(long, p, [o.shift for o in obs])
         long["lnf"] = long["lnf"] - long["_lvl"]
         # the SKU multipliers stay measured against the RAW FC x ABC factor: m is only the SKU's deviation from
         # its group (it absorbs the SKU's own level), the group level is removed from the group factor alone
@@ -531,8 +551,8 @@ def learn_type(observations: list, p: Params | None = None) -> LearnedType:
                     r = float(np.corrcoef(x, y)[0, 1]) if len(jn) >= 3 and x.std() > 0 and y.std() > 0 else None
                     corr[f"{obs[i].year}-{obs[j].year}"] = {"n": int(len(jn)), "pearson_ln_m": r}
     base_check = {}
-    lo_k, hi_k = -(p.base_from + p.anchor_shift), -(p.base_to + p.anchor_shift)
     for o, m in zip(obs, meas):
+        lo_k, hi_k = -(p.base_from + p.anchor_shift + o.shift), -(p.base_to + p.anchor_shift + o.shift)
         sel = (o.k >= lo_k) & (o.k <= hi_k) & np.isfinite(m["f_all"]) & (m["f_all"] > 0)
         base_check[str(o.year)] = float(np.abs(np.log(m["f_all"][sel])).max()) if sel.any() else None
     diag = {"window": list(win) if win else None, "n_sku_participating": n_part, "n_sku_own": n_own,
@@ -540,6 +560,9 @@ def learn_type(observations: list, p: Params | None = None) -> LearnedType:
             "base_check": base_check,
             "base_check_warning": [y for y, v in base_check.items() if v is not None and v > p.base_check_thr],
             "n_series_valid_by_year": {str(o.year): int(o.valid.any(axis=1).sum()) for o in obs}}
+    if any(o.shift for o in obs):   # the frame of k (anchor days); absent = every k counted from date_from (1.4.17)
+        diag["frame"] = [[str(o.start - _td(o.shift)), str(o.start + _td(o.length - 1)),
+                          str(o.start) if o.shift else None] for o in obs]
     return LearnedType(htype, p, win, gf, sm, sku_abc, max(o.last_day for o in obs), [o.year for o in obs], diag)
 
 
@@ -604,7 +627,9 @@ def apply_factors(learned: LearnedType, targets: pd.DataFrame, calendar_rows, to
     after the last day learned and whose window has not ended before `today`; two such rows -> the nearer holiday
     (distance to its days, then |k|). he_so_le is exactly 1.0 outside a window; raw_value NaN stays NaN; nothing is
     rounded here (forecast_used rounding stays with the export). abc: the column when given, else the learned class
-    of the SKU x FC (unknown -> the FC level)."""
+    of the SKU x FC (unknown -> the FC level). calendar_rows (type, S, L) in the frame the factors were learned in:
+    a row with an anchor day gives S = anchor, L = date_to - anchor + 1 (store.calendar_tuples(rows, anchored=True)),
+    so k, the distance and the phase are counted from the anchor; a row without one is (date_from, length) as before."""
     out = targets.copy()
     n = len(out)
     td = pd.to_datetime(out["target_date"]).to_numpy(dtype="datetime64[D]")

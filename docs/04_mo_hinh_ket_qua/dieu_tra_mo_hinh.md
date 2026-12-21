@@ -30,7 +30,7 @@ Candidate tốt hơn model đang dùng rất ít trên toàn kỳ. Lợi thế �
 |---|---|
 | Job | `JOB-20261023055649-4DB587`: TRAIN_PUBLISH, MANUAL, SUCCEEDED, 12:56:49 → 13:24:34 (27,8 phút) |
 | Training run | `TRN-20261023055745-933B70`: trạng thái REJECTED + `PROMOTION_REVIEW_REQUIRED`, tức là candidate chờ duyệt. Chưa dùng, chưa có forecast |
-| Artifact | `D:\Buymed\Lightgbm AI\data\runtime\models\MV-20261023-132433-3B70.txt`, 5.263.949 byte. SHA-256 `7d9b5d0e…cad093db3` khớp bản ghi; metadata cho đúng 36 feature của run |
+| Artifact | `<thư mục dự án>\data\runtime\models\MV-20261023-132433-3B70.txt`, 5.263.949 byte. SHA-256 `7d9b5d0e…cad093db3` khớp bản ghi; metadata cho đúng 36 feature của run |
 | So với model đang dùng, cùng fold | WAPE **80,58% so với 80,83%** (−0,25 điểm %); bias +5,77% so với +5,72% → `verdict=BETTER` |
 | Quality gate | `WAPE_MAX` **FAIL** (0,806 > 0,60). Các điều kiện khác PASS → `BELOW_THRESHOLD` → `USABLE_WITH_WARNING`. Model đang dùng cũng ở đúng trạng thái này |
 | Kiểm chứng độc lập (walk-forward 01/06–22/10, cùng cấu hình feature, 2,38 triệu điểm giống nhau) | Toàn kỳ: 70,27% so với 70,75% (−0,47 điểm %; khoảng tin cậy 95%: −0,67 … −0,29). **4 lô gần nhất: 72,20% so với 71,91% (+0,29 điểm %, candidate kém hơn ở cả 4 lô)** |
@@ -206,8 +206,8 @@ Phân đoạn trong backtest của candidate (model so với baseline, horizon 1
 ### 6. Bằng chứng và cách lấy
 
 - **GET** (lưu nguyên văn trong scratchpad của phiên): `/api/jobs/JOB-20261023055649-4DB587`, `/api/training-runs/TRN-20261023055745-933B70`, `/api/training-runs/TRN-20261020054540-D7EEF6`, `/api/forecast-runs`, `/api/features/registry?source=BIGQUERY`, `/api/settings`.
-- **Artifact:** băm SHA-256 file model trong `D:\Buymed\Lightgbm AI\data\runtime\models\` (chỉ đọc).
-- **Walk-forward:** `D:\Buymed\Lightgbm AI\reports\backtest-20260601-20261022\` (`forecasts/`, `checkpoints/`, `BAO_CAO_BACKTEST.md`). Sai lệch thiếu/dư tính lại từ các file kết quả có sẵn, không dự báo lại.
+- **Artifact:** băm SHA-256 file model trong `<thư mục dự án>\data\runtime\models\` (chỉ đọc).
+- **Walk-forward:** `<thư mục dự án>\reports\backtest-20260601-20261022\` (`forecasts/`, `checkpoints/`, `BAO_CAO_BACKTEST.md`). Sai lệch thiếu/dư tính lại từ các file kết quả có sẵn, không dự báo lại.
 - **Code tham chiếu:** `backend/app/ml/pipeline.py`: `quality_gate` / `_gate_checks` (31–52), `assess` (94–126), `compare_with_incumbent` (194–234), `train_and_publish` (522–563), `promotable` / `promote_candidate` (701–809).
 
 ### 7. Xác nhận chỉ đọc
@@ -235,7 +235,7 @@ Nguồn: `reports\dieu-tra-30-cau-hoi-20261026\BAO_CAO_DIEU_TRA_30_CAU_HOI.md` (
   - `evidence\`.
 
 **Các nguồn được gọi tắt trong báo cáo:**
-- **CSV:** 5 file `T06…T10-2026.csv` trong `C:\Users\Giau Vo\Downloads`, trích 24/10 lúc 14:24–14:30.
+- **CSV:** 5 file `T06…T10-2026.csv` trong `C:\Users\<tài khoản Windows>\Downloads`, trích 24/10 lúc 14:24–14:30.
 - **CSV cũ:** thư mục `Downloads\data cũ`, trích 24/10 lúc 13:37–13:43.
 - **Workbook so sánh:** `So_sanh_AvgDemand_vs_LightGBM_T06-T10_2026 (update).xlsx`, lưu 25/10 22:26.
 - **Backtest:** `reports\backtest-20260601-20261022\`. Đây là nguồn LightGBM duy nhất của workbook so sánh.
@@ -293,7 +293,7 @@ Nguồn: `reports\dieu-tra-30-cau-hoi-20261026\BAO_CAO_DIEU_TRA_30_CAU_HOI.md` (
 
 | Hạng mục | Giá trị đã xác minh |
 |---|---|
-| Repository | `D:\Buymed\Lightgbm AI`, branch `main`, HEAD `af835b8`. Working tree sạch lúc bắt đầu; phiên này không đổi file nào được Git theo dõi |
+| Repository | `<thư mục dự án>`, branch `main`, HEAD `af835b8`. Working tree sạch lúc bắt đầu; phiên này không đổi file nào được Git theo dõi |
 | App đang chạy | Lúc bắt đầu: 1.2.13 (PID 11964). **Trong lúc điều tra, chủ hệ thống chạy `deploy-upgrade.ps1` (15:26–15:46).** Từ 15:45:46: 1.2.14, PID 29408, `BUILD-INFO` commit `af835b8`, `dirty: false`. Toàn bộ `backend\app` của bản cài 1.2.14 **trùng từng byte** với repo (0 file khác). Mã ML của 1.2.13 cũng trùng repo, trừ file mới `forecast_explainer.py` (chỉ để giải thích) |
 | Tác động của phiên này lên deploy | Khi app ngừng phản hồi, phiên này dừng tác vụ phân tích nền của chính mình để nhường RAM (RAM trống còn 1,1 GB), rồi chờ deploy xong mới chạy tiếp. Không chạm vào tiến trình deploy |
 | Model production | `MV-20261026-105345-C73F`: training run `TRN-20261026031942-53C73F`, forecast run `FCR-20261026044021-330262`. File `data\runtime\models\MV-20261026-105345-C73F.txt` có SHA-256 `367182…6e8`, không đổi trước và sau deploy |

@@ -182,7 +182,7 @@ def _heavy_checks() -> tuple[list[dict], AppError | None, dict]:
         else:
             it["ok"], it["detail"] = False, e.detail
     extra = {"resources": res, "thresholds": th, "window": win, "windows": [f"{a}-{b}" for a, b in
-                                                                          heavy_guard.BLOCKED_WINDOWS_VN],
+                                                                          heavy_guard.blocked_windows()],
              "jobs": [{k: j[k] for k in ("id", "job_type", "status")} for j in blocking[:10]],
              "stale_ignored": [{k: j[k] for k in ("id", "job_type", "status")} for j in stale[:10]],
              "ops_locks": locks}

@@ -54,7 +54,7 @@
 | Checkpoint trước release | `checkpoints\checkpoint-20261021-release1211-prerelease.zip` | `86FE721D5D0F42252B78BB593DFA7B1D2519AF54D908598A390BC9449A5B267B` |
 | Checkpoint sau (báo cáo, workbook, script, kết quả, state) | `checkpoints\checkpoint-20261021-release1211-after.zip` | `96084B02FD550A3FD37931DF8BE612B66F438B13F3A72C7107B8DB33AF51B5F1` (bản tạo trước khi ghi dòng SHA này) |
 | Workbook bất thường | `reports\release-1.2.11-20261021\demandforecast_release_1211_anomalies_20261021.xlsx` | `516E659F9923AA059C0F8B66F67CD5701BD8DD34783BFEABFC1C9A5481E7B0B5` |
-| Scratchpad | `C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p28\` (+ `r12` diễn tập; bản sao DB `dbcopy_before` / `dbcopy_after` khoảng 1 GB mỗi bản, không đưa vào checkpoint) | - |
+| Scratchpad | `C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p28\` (+ `r12` diễn tập; bản sao DB `dbcopy_before` / `dbcopy_after` khoảng 1 GB mỗi bản, không đưa vào checkpoint) | - |
 
 ## Rollback (chỉ khi cần)
 

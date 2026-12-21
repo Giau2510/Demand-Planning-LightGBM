@@ -35,6 +35,8 @@ function backend(list: unknown = LIST, writeAnswer: { status: number; body: unkn
     if (method !== "GET") return json(writeAnswer.body, writeAnswer.status);
     if (u.startsWith("/api/holiday-calendar/history")) return json(HIST);
     if (u === "/api/holiday-effect/status") return json(learnStatus);
+    if (u.startsWith("/api/holiday-effect/runs")) return json({ scope_key: null, active_run_id: null, items: [] });          // 1.4.18 blocks
+    if (u === "/api/settings-advanced") return json({ entries: [], reason_min_length: 10 });
     if (u === "/api/holiday-calendar") return json(list, listStatus);
     return json({ code: "TEST_UNAVAILABLE" }, 503);
   }) as any;

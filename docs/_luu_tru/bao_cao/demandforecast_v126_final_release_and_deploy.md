@@ -131,7 +131,7 @@ Cả hai lỗi đều dừng an toàn: không bật lịch nào ngoài kế ho�
 |---|---|
 | Task | `\DemandForecast-Deploy-1.2.6`: **duy nhất một task**; ba task diễn tập đã gỡ sau khi ghi kết quả (30, 30, 0) |
 | Kích hoạt | một lần, **18/10/2026 19:05** (giờ máy = SE Asia Standard Time = giờ Việt Nam) |
-| Tài khoản | `LOG-PC\Giau Vo`, Interactive (cần đang đăng nhập: app, credential và link thuộc phiên này), quyền thường |
+| Tài khoản | `<máy chủ>\<tài khoản Windows>`, Interactive (cần đang đăng nhập: app, credential và link thuộc phiên này), quyền thường |
 
 **Thiết lập Task Scheduler:**
 - giới hạn 4 giờ;
@@ -142,7 +142,7 @@ Cả hai lỗi đều dừng an toàn: không bật lịch nào ngoài kế ho�
 
 **Lệnh:**
 
-`powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\deploytask126.ps1" -Target prod -Sha 0464EEDA…6171 -StateDir "…\scratchpad\p6\prod_state" -Day 2026-10-18 -WindowStart 19:00 -WindowEnd 22:00 -DeployDeadline 21:30 -D0Slot 18:00 -ReportFile "D:\Buymed\Lightgbm AI\reports\demandforecast_v126_final_release_and_deploy.md"`
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\deploytask126.ps1" -Target prod -Sha 0464EEDA…6171 -StateDir "…\scratchpad\p6\prod_state" -Day 2026-10-18 -WindowStart 19:00 -WindowEnd 22:00 -DeployDeadline 21:30 -D0Slot 18:00 -ReportFile "<thư mục dự án>\reports\demandforecast_v126_final_release_and_deploy.md"`
 
 **Chống chạy hai lần:**
 - file khóa `task.lock` mở độc quyền;
@@ -187,7 +187,7 @@ Lỗi deploy → `DEPLOY_FAILED`, giữ bằng chứng. Hậu kiểm không đ�
 
 | Gate | Kết quả |
 |---|---|
-| Production | 1.2.5, `current.txt` 1.2.5, pid app 22024, proxy 26416, cloudflared 31076, `data_dir` `D:\Buymed\Lightgbm AI\data\runtime`, DB 560.132.096 byte, `storage.json` `8D79DBDD…E047` |
+| Production | 1.2.5, `current.txt` 1.2.5, pid app 22024, proxy 26416, cloudflared 31076, `data_dir` `<thư mục dự án>\data\runtime`, DB 560.132.096 byte, `storage.json` `8D79DBDD…E047` |
 | Job | 0 job đang chạy; D-0 16:00 SUCCEEDED; D-0 18:00 sắp tới (task sẽ chờ nó) |
 | Lịch | D-1 BẬT 03:00 / 05:00; D-0 BẬT 08–18 mỗi 2 giờ; huấn luyện BẬT 09:00 SKIP; chưa có eod / close (1.2.5) |
 | Forecast | BIGQUERY, `FCR-20261018043737-798B4D` PUBLISHED, db_version 4 |
@@ -233,7 +233,7 @@ Lỗi deploy → `DEPLOY_FAILED`, giữ bằng chứng. Hậu kiểm không đ�
 | Reason | upgraded to 1.2.6, post-checks PASS, eod and close ON and registered by the running scheduler |
 | Task started / finished (VN) | 2026-10-18 19:05:01 / 2026-10-18 19:20:27 |
 | D-0 slot job | D0_SYNC:2026-10-18T18:00 JOB-20261018110020-382382 SUCCEEDED, finished 2026-10-18T11:00:22+00:00 UTC, checked 2026-10-18 19:05:01 |
-| Gate target | current=1.2.5 running=1.2.5 data=D:\Buymed\Lightgbm AI\data\runtime port=8765 app_pid=22024 |
+| Gate target | current=1.2.5 running=1.2.5 data=<thư mục dự án>\data\runtime port=8765 app_pid=22024 |
 | Gate package | sha=0464EEDA8B767909000974A30718663F6558872F8372604235F72E2BB36C6171 expected=0464EEDA8B767909000974A30718663F6558872F8372604235F72E2BB36C6171 deploy_script_identical=True |
 | Gate jobs | active_jobs=0 other_deploy_processes=0 |
 | Gate schedules | {"d1":"True 03:00 05:00 30","d0":"True 08:00,10:00,12:00,14:00,16:00,18:00 LATEST_ONCE","train":"True 09:00 SKIP"} day_end_flows_present=False |
@@ -246,7 +246,7 @@ Lỗi deploy → `DEPLOY_FAILED`, giữ bằng chứng. Hậu kiểm không đ�
 | Gate status | active_source=BIGQUERY forecast=FCR-20261018043737-798B4D db_version=4 |
 | Gate failures | none |
 | Baseline copy | schema 4, integrity ok, 560365568 bytes, 23 tables, 8 model files |
-| New backup (backup.ps1 of 1.2.5) | D:\Buymed\Lightgbm AI\backups\backup-20261018-190701-cli.zip - SHA-256 C8F38FD34E2679256694A13DB1C8E29E3CA24FE8F0EF58A0A308E1D9DBE5E38D, CRC True, integrity ok, schema 4 |
+| New backup (backup.ps1 of 1.2.5) | <thư mục dự án>\backups\backup-20261018-190701-cli.zip - SHA-256 C8F38FD34E2679256694A13DB1C8E29E3CA24FE8F0EF58A0A308E1D9DBE5E38D, CRC True, integrity ok, schema 4 |
 | deploy-upgrade -CheckOnly | exit 0 |
 | deploy-upgrade -ConfirmToken UPGRADE-1.2.6 | exit 0, 2026-10-18 19:09:01 -> 2026-10-18 19:16:33 VN (451.3 s) |
 | Availability poll_link | 196.7 s without 200 (19:12:35.148 -> 19:15:51.810); versions 1.2.5=188 1.2.6=48; last 19:16:48.130 200 1.2.6 |
@@ -263,13 +263,13 @@ Lỗi deploy → `DEPLOY_FAILED`, giữ bằng chứng. Hậu kiểm không đ�
 | Post-check rollback_check_only | exit=3 (3 = refused: schema 6 needs the restore of the pre-upgrade backup with 1.2.5's restore.ps1) |
 | Post-check D-1 / D-0 / training | True 03:00 05:00 30 / True 08:00,10:00,12:00,14:00,16:00,18:00 LATEST_ONCE / True 09:00 SKIP |
 | Post-check data | ok=True; 20 existing tables identical; changed: ['audit_log', 'schema_migrations', 'sync_state']; problems: none |
-| Pre-upgrade backup (deploy-upgrade) | D:\Buymed\Lightgbm AI\backups\backup-20261018-190932-manual.zip - SHA-256 52788C13D5431C1F835C9F8C78A65426C26C29BB07EEFAFB0D16780810B2A091, integrity ok, schema 4 |
+| Pre-upgrade backup (deploy-upgrade) | <thư mục dự án>\backups\backup-20261018-190932-manual.zip - SHA-256 52788C13D5431C1F835C9F8C78A65426C26C29BB07EEFAFB0D16780810B2A091, integrity ok, schema 4 |
 | Post-check failures | none |
 | Schedule eod | verified=True http=200 enabled=True state=ON registered=True runtime=REGISTERED next=2026-10-18T23:55:00+07:00 enabled_at=2026-10-18T19:19:00+07:00 |
 | Schedule close | verified=True http=200 enabled=True state=ON registered=True runtime=REGISTERED next=2026-10-18T23:59:00+07:00 enabled_at=2026-10-18T19:19:00+07:00 |
 | After one scheduler tick | tick 2026-10-18T12:18:53+00:00 -> 2026-10-18T12:19:23+00:00; eod ON/REGISTERED; close ON/REGISTERED; day-end jobs created: 0; D-1 / D-0 / training True 03:00 05:00 30 / True 08:00,10:00,12:00,14:00,16:00,18:00 LATEST_ONCE / True 09:00 SKIP |
 | Issues | none |
-| Evidence | `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\result.json`, `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\task.log`, deploy log `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\deploy_run.txt` |
+| Evidence | `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\result.json`, `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\task.log`, deploy log `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\deploy_run.txt` |
 
 
 ## K.1 Kiểm chứng độc lập sau deploy (19/10/2026 03:40–03:47 VN, chỉ đọc)

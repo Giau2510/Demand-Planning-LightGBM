@@ -55,7 +55,7 @@ production (D-1 01:10, dự phòng 01:15, học lại 01:20), quy tắc dữ li�
     model / dự báo ứng viên của D3, reports\cai-tien-20261031\package\ và runner/code cho D3, bản cài 1.3.1 và 1.2.14,
     code, docs); quy tắc tự dọn scripts\ops\don_dep_dinh_ky.ps1 (mặc định chạy thử, Chủ nhật 22:00: sao lưu theo quy
     tắc giữ, Excel hằng ngày 90 ngày, log 30 ngày nén trước khi xoá, bản sao DB tạm xoá ngay khi xong, thử nghiệm đã
-    đóng gói chỉ giữ package\ và .md; bản sao DB tạm từ nay ở D:\Buymed\tmp\); cấu trúc .md theo bảng 1.3 + docs\README.md;
+    đóng gói chỉ giữ package\ và .md; bản sao DB tạm từ nay ở <thư mục chứa dự án>\tmp\); cấu trúc .md theo bảng 1.3 + docs\README.md;
     đề xuất seller_code của Avg Demand gửi trước 10:00.
   * B4 07:00–13:00: sửa bộ nhớ SEL2 (bắt buộc): log tiến độ, đo từng bước trên mẫu nhỏ rồi quy mô đầy đủ; đỉnh < 3 GB,
     kết quả trùng tuyệt đối với code cũ; gộp mục 4 bảng O3 (thay quyết định D cho mục này); đo sel2-day quy mô production
@@ -199,11 +199,11 @@ mục này làm lịch sử batch; mục nào đã có quyết định mới hơ
 * **~11:50 – Git:** code 1.4.0 đã lên GitHub (chủ dự án cho phép push lần này): branch
   feature/san-xuat-chon-mo-hinh-20261101 = 1 commit d63ee22 trên main, tag v1.4.0; mẫu dữ liệu thật
   tests/fixtures/sel2 và bộ truy cập từ xa giữ ngoài Git. **Từ nay mọi thay đổi làm trên branch github/1.4.0**
-  (worktree D:\Buymed\ban-1.4); bản 1.4.1 tách từ branch này. Merge vào main: chủ dự án quyết sau.
+  (worktree <thư mục chứa dự án>\ban-1.4); bản 1.4.1 tách từ branch này. Merge vào main: chủ dự án quyết sau.
 * **~12:50 – Chủ dự án: CHỐT NGUỒN SỐ DÙNG ĐỂ MUA = LIGHTGBM cho TOÀN BỘ SKU × kho.**
   (1) forecast_source = LIGHTGBM cho 58.591 SKU × kho của file 04/11, áp dụng 12:59 bằng chức năng tải lên hàng loạt có
   sẵn (/api/sel2/source-config/upload -> apply; batch SCU-20261104055942-4E9A1A, kênh UPLOAD, 58.591 dòng lịch sử,
-  changed_by = Giau Vo). Sao lưu trước/sau + data-check (WARN, không ERROR): reports\chot-nguon-lightgbm-20261104\. Cặp
+  changed_by = <tài khoản Windows>). Sao lưu trước/sau + data-check (WARN, không ERROR): reports\chot-nguon-lightgbm-20261104\. Cặp
   SKU × kho mới xuất hiện sau ngày này vẫn mặc định AVG_DEMAND cho đến khi được cấu hình.
   (2) Quy tắc forecast_used: có lightgbm_forecast (kể cả 0) -> dùng lightgbm_forecast; trống + mã MEDX -> 0,
   fallback_reason NGOAI_PHAM_VI_GAN_0; trống + mã không phải MEDX (MEDX_E, BML_INT, TAYAU_E, BML_E…) -> avg_demand,
@@ -337,7 +337,7 @@ mục này làm lịch sử batch; mục nào đã có quyết định mới hơ
   "XOÁ": bản cài cũ 1.2.14, 1.3.1 (giữ 1.4.3, 1.4.2; 1.4.0 giữ lại vì tác vụ DemandForecastCleanup còn chạy script trong
   đó – đổi tác vụ cần chủ dự án cho phép); gói cài cũ trong dist (giữ 1.4.2, 1.4.3); scratchpad các phiên Claude đã xong
   (gồm bản sao d3; giữ bản sao g1); ZIP bàn giao nháp; sao lưu (giữ pre-143, 3 bản mới nhất mỗi loại, mọi bản 7 ngày
-  gần nhất: còn 29 / 71); bản sao DB tạm D:\Buymed\tmp\b4; dữ liệu trung gian của các thử nghiệm đã đóng gói (giữ
+  gần nhất: còn 29 / 71); bản sao DB tạm <thư mục chứa dự án>\tmp\b4; dữ liệu trung gian của các thử nghiệm đã đóng gói (giữ
   package\ và .md). Không có log nào quá 30 ngày. Giải phóng ~46,4 GB (D: 44,4 -> 51,8 GB trống; C: 32,5 -> 70,4 GB).
 * **~00:25 – TỔNG HỢP CUỐI của chủ dự án (thay mọi prompt lẻ trước; ghi cả vào CLAUDE.md):** (A) bỏ giới hạn giờ làm
   việc – việc nặng chạy bất kỳ giờ nào, mỗi lúc 1 việc, tránh 23:45–00:15 và 00:45–03:45, cài không trùng D0 / làm mới;
@@ -569,7 +569,7 @@ Toàn văn yêu cầu: các mục 0, A–I của tin nhắn lúc khoảng 00:50.
   - Bước test + đóng gói 1.4.5 chạy tiếp nếu pin ≥ 30 %, dưới 30 % thì tạm dừng.
   - Không bắt đầu việc nặng mới.
   - Bước cài chỉ chạy khi cắm sạc.
-* **C. Quyền git:** chủ dự án đã xoá khối "ask" trong `D:\Buymed\Lightgbm AI\.claude\settings.json`. Kiểm lúc 10:28:
+* **C. Quyền git:** chủ dự án đã xoá khối "ask" trong `<thư mục dự án>\.claude\settings.json`. Kiểm lúc 10:28:
   - JSON đúng cú pháp; deny còn đủ 11 dòng; không còn "ask".
   - `git commit --allow-empty` trên nhánh thử `perm-test-20261107` (ban-1.4), đã xoá nhánh: không bị hỏi.
   - `git push --dry-run origin github/1.4.5`: không bị hỏi.
@@ -704,7 +704,7 @@ Căn cứ (`reports\release-1.4.6-20261108`):
 Ghi nguyên ý các quyết định (bản tóm tắt cũng ở `CLAUDE.md`, mục "Tổng hợp 08/11/2026 ~11:00"):
 * **A. Quy tắc cố định mới:**
   - Mọi tính năng làm thay đổi dữ liệu học hoặc số dự báo phải có CÔNG TẮC CẤU HÌNH, MẶC ĐỊNH TẮT; tắt thì kết quả TRÙNG TUYỆT ĐỐI bản đang chạy; chỉ bật khi đã kiểm chứng đạt. Không thay đổi nào được ảnh hưởng D-1, làm mới dự báo, xuất file đúng giờ.
-  - Worktree: chỉ trong `D:\Buymed\Lightgbm AI\worktrees\`, tối đa 1 worktree làm việc; xong phiên bản (cài + push) thì gỡ ngay; gói cài mỗi bản chỉ giữ 1 bản trong `dist\`.
+  - Worktree: chỉ trong `<thư mục dự án>\worktrees\`, tối đa 1 worktree làm việc; xong phiên bản (cài + push) thì gỡ ngay; gói cài mỗi bản chỉ giữ 1 bản trong `dist\`.
   - Báo cáo chat định kỳ 07:00 và 19:00 (không còn 12:00).
 * **B. Test xác nhận làm sạch đột biến 1–7:** L0 / N=4 / N=5, mẫu 10 %, chấm tháng 7–10 + cả kỳ, THEO_SKU + thống kê theo SKU. Quy tắc chọn như cũ.
 * **C. Đường dữ liệu dòng đơn → bản 1.4.8**, cài với công tắc `spike_cleaning` TẮT (`spike_e4_n` = 4); bước riêng sau D-1, không sửa D-1; 3 phép chứng minh trước khi cài. B đạt → tự bật, học lại, kiểm file sáng hôm sau; B không đạt → giữ tắt, dừng hướng làm sạch đột biến.
@@ -716,16 +716,16 @@ Ghi nguyên ý các quyết định (bản tóm tắt cũng ở `CLAUDE.md`, m�
 Đã làm ngay:
 * 11:02: bắt đầu test B qua runner `DemandForecastRunnerB10` (`reports\bt-runner-17b10-20261108\plan.json`, kết quả `reports\backtest-ngay1-7-20261107\v3_mau10\`).
 * 11:05–13:00 tự duyệt (căn cứ: prompt TỔNG HỢP 08/11, mục A5/A8/C/D/E):
-  - 1.4.7 = merge `github/1.4.6-ui` vào nhánh mới `github/1.4.7` (commit `5c45449`), worktree `D:\Buymed\Lightgbm AI\worktrees\ban-147` (junction `.venv` / `frontend\node_modules` tới thư mục chính, fixtures sel2 chép vào `worktrees\_shared`). Chuỗi cài `scripts\ops\cai_147.py` + runner `DemandForecastRunner147` chờ test B xong và worktree đúng commit 1.4.7 (A8: 1 worktree, dùng chung với 1.4.8 bằng cách chuyển nhánh).
+  - 1.4.7 = merge `github/1.4.6-ui` vào nhánh mới `github/1.4.7` (commit `5c45449`), worktree `<thư mục dự án>\worktrees\ban-147` (junction `.venv` / `frontend\node_modules` tới thư mục chính, fixtures sel2 chép vào `worktrees\_shared`). Chuỗi cài `scripts\ops\cai_147.py` + runner `DemandForecastRunner147` chờ test B xong và worktree đúng commit 1.4.7 (A8: 1 worktree, dùng chung với 1.4.8 bằng cách chuyển nhánh).
   - 1.4.8 (nhánh `github/1.4.8` cùng worktree): D-1 tính tổng NGAY TRÊN BigQuery, không có dòng đơn nào trong Python → không thể "dùng lại dữ liệu D-1"; bước SPIKE_LINES có truy vấn riêng chỉ đọc (khoảng 3,1 GB/đêm vì bảng nguồn không phân vùng; dưới 5 GB). Công tắc TẮT: bước chạy SAU khi file Excel xong (không đổi giờ file); BẬT: chạy ngay sau D-1, làm mới dự báo chờ tối đa 45 phút. Cờ đột biến: lần đầu tính trên cả 210 ngày; các đêm sau tính lại 30 ngày gần nhất (đủ 180 ngày lịch sử), dòng cũ hơn chỉ cập nhật ngày mua kế tiếp.
   - Bảng `so_lines_cache` (có customer_id) cắt còn 210 ngày theo chỉ đạo 08/11 – là bản sao làm việc đọc lại được từ BigQuery; `spike_flag_lines` và `demand_excess_daily` (dữ liệu học) KHÔNG BAO GIỜ dọn (giữ quy tắc 01/2025). customer_id nằm trong DB và các bản sao lưu.
-  - Tạm tắt tác vụ `DemandForecastCleanup` (đang trỏ bản cài 1.4.0, chưa từng chạy) tới khi script dọn mới được duyệt; chuyển `DemandForecastOpenHoursNotice` từ worktree ban-145 sang `D:\Buymed\Lightgbm AI\scripts\ops`; tắt (không xoá) 15 tác vụ runner của các lần chạy đã xong.
+  - Tạm tắt tác vụ `DemandForecastCleanup` (đang trỏ bản cài 1.4.0, chưa từng chạy) tới khi script dọn mới được duyệt; chuyển `DemandForecastOpenHoursNotice` từ worktree ban-145 sang `<thư mục dự án>\scripts\ops`; tắt (không xoá) 15 tác vụ runner của các lần chạy đã xong.
   - Push nhánh worktree cũ trước khi gỡ: `feature/lgbm-2025-deal-20261030` (commit WIP thí nghiệm đã đóng băng), `github/1.4.1`, `feature/san-xuat-chon-mo-hinh-20261101-local` (nhánh cùng tên trên GitHub có lịch sử khác, KHÔNG force-push).
   - 12:20 tự duyệt: test B chậm (~3,5 giờ/biến thể khi máy tải) → cài 1.4.7 CHÈN giữa L0 và N=4 (runner B chờ CAI-147 xong mới chạy N=4; CAI-147 chờ L0 xong + worktree ở `5c45449`) để kịp cài hôm nay mà không chạy chồng việc nặng.
   - 17:10 tự duyệt: chốt khung giờ cài 1.4.7 – lần cài 1.4.6 mất 51 phút (06:12 → 07:03), nên cai_147.py chỉ cho bắt đầu bước cài khi lượt D0 kế tiếp còn hơn 70 phút (trước đây 30 phút); 1.4.7 sẽ cài sau lượt D0 18:00 (~18:12). Căn cứ: quy tắc A3 (cài không trùng D0). Sửa vòng 1.4.8: commit 08c02ab (reviewer R-148b: nên sửa – khoảng trống > 30 đêm – đã sửa, xác nhận OK).
   - ~18:05 Chủ dự án: ĐIỀU CHỈNH ĐỂ XONG SỚM (tự duyệt). (1) Chứng minh 1.4.8 rút gọn về 3 việc: (a) công tắc tắt → dự báo 1 ngày trên bản sao trùng tuyệt đối bản đang chạy; (b) D-1 trên bản sao không / có bước mới – thời gian + đỉnh RAM; (c) dung lượng DB sau lần nạp 210 ngày dòng đơn; mục tiêu ~2 giờ. (2) Mỗi lần sao lưu + cài được bỏ qua TỐI ĐA 1 lượt D0 (ghi MISSED_SLOT, không bỏ 2 lượt liên tiếp). (3) Xoá qa144 ngay nếu không dùng; xoá Temp\claude của các phiên đã xong. (4) F1, F2 xếp sau việc 1–10, không tính vào hạn. (5) Báo bảng dự kiến mới trong báo cáo 19:00.
   - 18:10 tự duyệt: (1) chế độ chứng minh nhanh (bỏ checksum 6 lần, data-check 4 lần, chạy lại 2 ngày, thử khôi phục – bước cài vẫn sao lưu + thử khôi phục riêng); (2) áp dụng từ lần cài 1.4.8 (1.4.7 đang cài sau D0 18:00); (3) qa144: không tiến trình, không mã nào của B dùng → lệnh xoá BỊ CHẶN bởi cài đặt quyền (deny Remove-Item -Recurse / rm -r), không lách, báo chủ dự án; Temp\claude: 3,5 GB là bản sao g1 test B đang dùng (quy tắc 06/11: GIỮ) → chỉ ~0,2 GB xoá được; (4) F1/F2 dời ra sau.
-  - ~19:10 Chủ dự án (trả lời báo cáo 19:00, cách 2): cho phép bộ dọn đã duyệt (scripts/ops/don_dep_dinh_ky.ps1 -Apply) xoá trong D:\Buymed\tmp và Temp\claude của các phiên đã xong – CHỈ 2 nơi này, chỉ mục không còn tiến trình nào dùng, ghi log từng mục xoá; xoá qa144 ngay bằng cách này. Bản sao g1 (Temp\claude phiên 85d15b29): GIỮ tới khi F2 xong (F2 chạy trên g1), xoá sau F2. Phần còn lại giữ đúng bảng dự kiến 19:00.
+  - ~19:10 Chủ dự án (trả lời báo cáo 19:00, cách 2): cho phép bộ dọn đã duyệt (scripts/ops/don_dep_dinh_ky.ps1 -Apply) xoá trong <thư mục chứa dự án>\tmp và Temp\claude của các phiên đã xong – CHỈ 2 nơi này, chỉ mục không còn tiến trình nào dùng, ghi log từng mục xoá; xoá qa144 ngay bằng cách này. Bản sao g1 (Temp\claude phiên 85d15b29): GIỮ tới khi F2 xong (F2 chạy trên g1), xoá sau F2. Phần còn lại giữ đúng bảng dự kiến 19:00.
   - 19:15 thực hiện: bộ dọn thêm -Groups (chỉ chạy nhóm được chỉ định), nhóm claude_temp (thư mục phiên trong %TEMP%\claude, giữ phiên hiện tại 145cefda và 85d15b29), -TmpMinAgeHours / -TmpKeep (giữ src148 cho chứng minh 1.4.8), log từng mục xoá; coder → tester → reviewer rồi chạy -Groups tmp,claude_temp -Apply.
   - 20:10 1.4.7 cài xong 7/7 bước (chạy từ 19:36), push github/1.4.7 + tag v1.4.7 (5c45449). 19:32 bộ dọn -Groups tmp,claude_temp -Apply: 264 mục, 10,68 GB, 0 lỗi (log logs\don_dep\don_dep-20261108-193213.txt).
   - 20:45 tự duyệt: đăng ký chuỗi cài 1.4.8 (scripts\ops\cai_148.py, reports\release-1.4.8-20261109\plan.json; runner DemandForecastRunner148): tự chạy sau chứng minh nhanh ĐẠT + lượt đêm xong; bỏ tối đa 1 lượt D0; lỗi trước migration → quay về 1.4.7; reviewer GO, data-reviewer SAFE WITH CONDITIONS (đã sửa: điểm khôi phục = bản pre-migration mới nhất, kiểm tra sau cài có hash D0/dự báo). AUTO_RESTORE (tự khôi phục DB) = TẮT.

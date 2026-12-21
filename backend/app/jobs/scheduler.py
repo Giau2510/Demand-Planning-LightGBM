@@ -58,6 +58,14 @@ its own switch (1.1.8, see jobs/flows.py) and is planned only when that switch i
                         both switch states. With the switch True such a run makes today's FORECAST_REFRESH and
                         CANDIDATE_TRAIN queue behind it after WAIT_MAX (one heavy job at a time): the rollout does the
                         first full run with the switch False right after the install.
+  HOLIDAY_LEARN         1.4.18 (holiday_effect.auto_learn_enabled, BIGQUERY): from 04:00 (holiday/auto.CHECK_TIME) the
+                        due rule of holiday/auto.py is checked once per day, and again at the next tick after a change of
+                        the holiday calendar (auto.request marker); while it could not plan (another holiday learning under
+                        way, blocked window, operations lock, low RAM / commit) it looks again every HOLIDAY_AUTO_RECHECK.
+                        Due -> ONE job HOLIDAY_LEARN:AUTO:<day>:<signature> (trigger SCHEDULE, params trigger AUTO), only
+                        with the checks of the heavy buttons (_catchup_retry_guards); never retried (runner treats :AUTO:
+                        like a manual heavy key); the runner keeps one heavy job at a time. Its result is applied only
+                        after the safety gate (DONE), else HELD.
 
 Missed slots (machine off / app closed) are recorded as SKIPPED (MISSED_SLOT_NO_BACKFILL). For D0 the policy
 `d0_catchup_policy` decides: LATEST_ONCE = at most ONE catch-up snapshot of TODAY (stamped with the real time, flagged
@@ -91,6 +99,9 @@ CATCHUP_RETRY_SUFFIXES = ("CATCHUP2", "CATCHUP3")     # at most two more attempt
 CATCHUP_RETRY_REASONS = ("OPEN_HOURS_INVALID",)        # = ml/sel2/errors.OPEN_HOURS_INVALID; never a training error
 CATCHUP_RETRY_RECHECK = timedelta(minutes=30)          # the open-hours check (a scan of the window) at most this often
 _catchup_ready: dict = {}                              # (key, Vietnam day) -> (time checked, result)
+# 1.4.18 automatic holiday learning: state of the last check of this process (day, time, request marker, final)
+HOLIDAY_AUTO_RECHECK = timedelta(minutes=30)
+_holiday_checked: dict = {}
 _PKG = __name__.rsplit(".", 2)[0]
 
 
@@ -261,6 +272,9 @@ def plan(now: datetime, sched, active_source: str, last_heartbeat: datetime | No
     # earlier weeks are never caught up
     if sched.report_enabled:
         _plan_report(now, sched, conn, existing, grace, actions)
+
+    # ---- 1.4.18 automatic holiday learning (own switch holiday_effect.auto_learn_enabled)
+    _plan_holiday_auto(now, conn, existing, actions, active_source, inflight, sched)
 
     # ---- 1.3.1: a refresh attempt still waiting (LOCKED / retry) after its day's deadline is closed, never left open
     for k, r in existing.items():
@@ -536,7 +550,7 @@ def _catchup_retry_guards(now: datetime, conn) -> bool:
     the thresholds (a reading the platform cannot take never blocks, as for the buttons). An error = not planned."""
     try:
         from ..api import heavy_guard
-        if heavy_guard.forbidden_window(now) or heavy_guard.lock_names(heavy_guard.hl.ops_locks()):
+        if heavy_guard.forbidden_window(now, conn) or heavy_guard.lock_names(heavy_guard.hl.ops_locks()):
             return False
         th, res = heavy_guard.thresholds(conn), heavy_guard.read_resources()
         return all(res[k] is None or res[k] >= th[n] for k, n in (("free_ram_mb", "min_free_ram_mb"),
@@ -637,6 +651,81 @@ def _plan_report(now: datetime, sched, conn, existing: dict, grace: timedelta, a
     actions.append({"action": "run", "job_type": "ACCURACY_REPORT", "key": k,
                     "trigger": "SCHEDULE" if now - slot <= grace else "CATCH_UP", "scheduled_for": slot.isoformat(),
                     "params": {"business_date": today.isoformat()}})
+
+
+HOLIDAY_AUTO_BEFORE_NIGHT = timedelta(hours=4)     # K4: no automatic learning starts closer than this to the night slot
+HOLIDAY_AUTO_YIELD_TO = ("D1_SYNC", "FORECAST_REFRESH", "CANDIDATE_TRAIN", "FORECAST_EXPORT", "SPIKE_LINES",
+                         "TRAIN_PUBLISH", "FORECAST_EXTEND")
+
+
+def night_slot_gap(now: datetime, sched, conn) -> timedelta:
+    """1.4.18 (K4): time from now to the next night slot = the earliest of the next D-1 poll start
+    (schedule.d1_signal_poll_start) and the next start of a blocked window (schedule.ops_blocked_windows), Vietnam time.
+    Read from the saved settings, nothing hard-coded."""
+    starts = [sched.d1_signal_poll_start]
+    try:
+        from ..api import heavy_guard
+        starts += [a for a, _b in heavy_guard.blocked_windows(conn)]
+    except Exception:  # noqa: BLE001 - the D-1 slot alone
+        log.warning("blocked windows unreadable for the holiday auto-learn", exc_info=True)
+    gaps = []
+    for hhmm in starts:
+        for d in (now.date(), now.date() + timedelta(days=1)):
+            slot = vn_slot(d, hhmm)
+            if slot > now:
+                gaps.append(slot - now)
+                break
+    return min(gaps) if gaps else timedelta(days=1)
+
+
+def _plan_holiday_auto(now: datetime, conn, existing: dict, actions: list, active_source: str, inflight=(),
+                       sched=None) -> None:
+    """1.4.18: HOLIDAY_LEARN:AUTO:<day>:<signature> when the due rule of holiday/auto.py says so (module docstring).
+    K4: only once today's daily Excel exists (export_runs of today), never while D-1 / SEL2 / Excel / another heavy job is
+    planned or under way, never closer than HOLIDAY_AUTO_BEFORE_NIGHT to the next night slot (each: looked at again
+    after HOLIDAY_AUTO_RECHECK). Never raises: an error is logged and the check is made again after
+    HOLIDAY_AUTO_RECHECK."""
+    st_ = _holiday_checked
+    try:
+        from ..holiday import auto
+        hs = ss.get("holiday_effect", conn)
+        today = now.date()
+        if not hs.auto_learn_enabled or active_source != "BIGQUERY" or now < vn_slot(today, auto.CHECK_TIME):
+            return
+        req = auto.request_marker(conn)
+        if st_.get("day") == today and st_.get("req") == req and (
+                st_.get("final") or now - st_["at"] < HOLIDAY_AUTO_RECHECK):
+            return
+        st_.update({"day": today, "at": now, "req": req, "final": False})
+        busy = ("PENDING", "RUNNING", "RETRY_WAIT")
+        mine = ("HOLIDAY_LEARN:", *(f"{t}:" for t in HOLIDAY_AUTO_YIELD_TO))
+        if any(k.startswith(mine) for k in inflight) or any(
+                k.startswith(mine) and r["status"] in busy for k, r in existing.items()) or any(
+                a["action"] == "run" and a["job_type"] in HOLIDAY_AUTO_YIELD_TO for a in actions):
+            return                              # a learning / D-1 / SEL2 / Excel job is under way: look again later
+        if night_slot_gap(now, sched or ss.get("schedule", conn), conn) < HOLIDAY_AUTO_BEFORE_NIGHT:
+            # too close to the next night slot: looked at again after HOLIDAY_AUTO_RECHECK (B-3: never the whole day,
+            # a late D-1 poll start such as 05:00 is behind us a few hours later)
+            return
+        if not auto.excel_done(conn, today):
+            return                              # today's Excel first: look again later
+        d = auto.due(conn, today, hs)
+        if not d["due"]:
+            st_["final"] = True
+            return
+        key = auto.job_key(today, d["signature"])
+        if key in existing:
+            st_["final"] = True                 # tried today for this state (one attempt per day, never a loop)
+            return
+        if not _catchup_retry_guards(now, conn):
+            return                              # blocked window / lock / RAM: look again later
+        actions.append({"action": "run", "job_type": "HOLIDAY_LEARN", "key": key, "trigger": "SCHEDULE",
+                        "scheduled_for": now.replace(second=0, microsecond=0).isoformat(),
+                        "params": {"trigger": "AUTO", "due": [[x["holiday_type"], x["date_from"], x["reasons"]]
+                                                              for x in d["due"]]}})
+        st_["final"] = True
+    except Exception:  # noqa: BLE001 - never a failed tick because of the holiday learning
+        log.warning("holiday auto-learn check failed", exc_info=True)
 
 
 def loaded_flows(sched) -> dict:

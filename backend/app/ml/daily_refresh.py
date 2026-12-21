@@ -157,9 +157,10 @@ def _load_model(tr: dict, baseline: bool):
 def build_refresh_panel(scope: dict, d: date, mcfg):
     """The panel of the data window ending at d-1, built the way the training builds it (open-hours check and the
     owner's override, load_demand, build_panel with the model's max_train_days). NotReady when the data does not reach
-    d-1 or an open hours value the model needs is missing."""
+    d-1 or an open hours value the model needs is missing. 1.4.18: the window of the training (pipeline.model_window:
+    never before sel2_pipeline.open_hours_known_from)."""
     with db.read() as c:
-        window = data_window(c, today=d, scope=scope)
+        window = pipeline.model_window(c, scope, today=d, context="LightGBM refresh")
         oh_ovr = (open_hours_override.resolve(c, scope["scope_key"], window["start"], window["end"])
                   if open_hours.mandatory(scope["data_source"]) else None)
         oh_chk = (open_hours.window_check(c, scope["scope_key"], window["start"], window["end"],
@@ -238,7 +239,8 @@ def _refresh(d: date, cfg, job_id, cancel, stage, trigger) -> dict:
     sk = scope["scope_key"]
     oh_source = aux_sources.open_hours_source(cfg)
     with db.read() as c:
-        oh_floor = data_window(c, today=d, scope=scope)["start"]
+        # 1.4.18: never from a day before open_hours_known_from (as the SEL2 read, sel2/jobs.open_hours_read)
+        oh_floor = open_hours.clamp_start(data_window(c, today=d, scope=scope)["start"], c)[0]
     oh = sync_open_hours(d, oh_floor, cfg)
     if cancel and cancel():
         raise model.Cancelled()
@@ -267,8 +269,10 @@ def _refresh(d: date, cfg, job_id, cancel, stage, trigger) -> dict:
            "config_version": cv, "open_hours": detail["open_hours_read"]}
     # the run is published: a failure of a later step never turns it into a failed refresh (done again next refresh)
     try:
+        # actual (not model input): the data window start before the open-hours clamp, as the SEL2 actual_refresh
+        floor = (window.get("open_hours_known_from") or {}).get("configured_start", window["start"])
         out["actual_daily_rows"] = refresh_actual_daily(sk, d - timedelta(days=ACTUAL_DAYS), d - timedelta(days=1),
-                                                        oh_source, floor=window["start"])
+                                                        oh_source, floor=floor)
     except Exception as e:  # noqa: BLE001 - reported with the published result + one WARNING alert
         out["actual_daily_rows"] = None
         out["actual_daily_error"] = f"{type(e).__name__}: {e}"[:500]
@@ -370,6 +374,7 @@ def _detail(res, panel, window, grp, oh, d1, baseline, horizon, cfg) -> dict:
             "panel": {"start": str(panel.dates[0].date()), "end": str(panel.dates[-1].date()),
                       "series": panel.n_series},
             "data_window": {k: window.get(k) for k in ("start", "end", "rule")},
+            **({"open_hours_known_from": window["open_hours_known_from"]} if window.get("open_hours_known_from") else {}),
             "groups": _counts(res["groups"]), "flags": _counts(flags) if flags else {},
             "methods": _counts(res["methods"]), "unknown_category_codes": res["unknown_codes"],
             "baseline_model": baseline, "group_computed_for": grp["computed_for"], "group_computed_now": grp["computed"],

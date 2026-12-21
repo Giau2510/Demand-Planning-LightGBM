@@ -5,6 +5,122 @@ are in the report named in brackets (folder `reports/`). "Changed defaults" list
 they take effect without any data change for every section/key that was never saved (see
 [docs/data/DATA-MODEL.md](docs/data/DATA-MODEL.md) section 9).
 
+## 1.4.18 (not released, not installed: code and documents for the tech compatibility table)
+
+Branch `feature/1418` from the 1.4.17 commit; no version file is changed yet. Schema 15 (migration
+`0015_holiday_anchor.sql`, one nullable column, additive). Lint is not configured.
+Every behaviour below is unchanged by default except the old-path window start (second bullet).
+
+* New key `schedule.ops_blocked_windows` (Advanced settings; description and warning in both languages): the time windows
+  in which the heavy-work buttons, the data-write buttons and catch-up retries must not start, written
+  `HH:MM-HH:MM,HH:MM-HH:MM` (Vietnam time, at most 6, a window may pass midnight). The default is exactly the two windows
+  that were fixed in the code before, `23:45-00:15,00:45-03:45`; empty = no button is blocked by the time of day
+  (`BLOCKED_WINDOWS_INVALID` for a malformed value). See [docs/NUT-MOI-1416.md](docs/NUT-MOI-1416.md).
+* The OLD LightGBM path (training, the daily refresh panel, the feature preview and the data-quality report) starts its
+  model input at `max(window start, sel2_pipeline.open_hours_known_from)` (default 2025-01-07; empty = no clamp), the rule
+  the SEL2 path has had since 1.4.17, for the BIGQUERY source only. A window that starts BEFORE 07/01/2025 now changes
+  its input (the source's NULL / 0 open hours of 12/2024 - 06/01/2025 are no value, no error, one INFO line); a window that
+  starts on or after the date, another source, or the setting empty gives the same input as before. Stored data is not
+  touched. End-to-end tests from the D-1 load path: `backend/tests/test_v1418_open_hours_load_e2e.py`.
+* Documents no longer name the developer's machine, Windows account or drive (machine name, Windows account name, fixed drive path),
+  EXCEPT the cleaner's keep list `docs\quy-tac\keep_list.txt` (5 lines; left as is because the cleaner reads it and its
+  hash is approved; owner decision pending) and the GitHub repository address in `GITHUB_WORKFLOW.md` /
+  `PHAT-TRIEN-QA-PHAT-HANH.md`; DATA-MODEL section 15 describes `history.sqlite` (holiday-effect history cache, a separate file).
+* Backtest scripts (`scripts/le/`): optional environment variable `BT_NO_NEW_UNIT_AFTER` ("YYYY-MM-DD HH:MM", Vietnam
+  time) stops a run from starting a new unit after that moment (finished units are kept; a later run continues).
+* Holiday calendar: optional anchor day `anchor_date` per row (owner decision Q5, 21/12/2026; migration 0015, column
+  `holiday_calendar.anchor_date TEXT NULL`, the seeded rows stay empty, no value is filled in). EMPTY = 1.4.17 exactly:
+  the days relative to the holiday are counted from `date_from` (same factors, same Excel numbers, same pin and
+  `calendar_hash`, same `calendar_json`). When set (`date_from <= anchor_date <= date_to`, else `HOLIDAY_ANCHOR_INVALID`
+  422), learning (`holiday/learn.reanchor`, each year at its own shift) and applying (`holiday/adjust.py`,
+  `store.calendar_tuples(..., anchored=True)`) use k = day - anchor_date; the base period and the excluded days stay on
+  `date_from .. date_to`; the days between `date_from` and the anchor are in phase PRE (k < 0). API
+  `POST/PUT /api/holiday-calendar` take `anchor_date` (optional; a PUT without the field KEEPS the stored anchor, an
+  explicit null or "" clears it), the list and the change history carry it (null when empty). A learning run records
+  the anchor days it used (`summary_json` diagnostics `frame`, only when one was used; `calendar_json` rows). A learned
+  type whose anchor days no longer match the calendar (anchor set after learning, cleared, moved, or rows with and
+  without anchor mixed) is NOT applied (factor 1, `ngoai_khung`) until it is learned again; the export pin lists it
+  under `relearn_types` and a warning is logged; the export does not fail. The pin of an export gets a 4th element only
+  for a row with an anchor; old pins and old calendar CSV files (without the column) are still read. New data-check
+  `holiday_calendar_anchor` (a real day within the period; '' counts as empty). The parallel workbook
+  (`holiday/parallel_export.py`) and `scripts/le/daily_ab_snapshot.py` count k from the anchor as the app does;
+  `scripts/le/bt_score_ab.py` and `scripts/le/validate.py` still learn and apply from `date_from` only: block them (do
+  not run them) on a calendar with anchor days. No UI yet (separate task). Tests: `backend/tests/test_holiday_anchor.py`.
+* Holiday factor: AUTOMATIC ceiling, AUTOMATIC learning, safety gate, history + undo, forced re-read (owner requests
+  A1 / A2 / Q7, 21/12/2026; backend only, no UI yet; no migration: `holiday_learn_runs.status` is free text).
+  - Ceiling (`holiday/ceiling.py`): after EVERY learning run the ceiling of the increasing part is computed per type
+    (Q85 of the learned factors > 1 over every SKU x FC x day of the window; 1 year: 1 + 0.8 x (Q85 - 1), 2+ years: Q85;
+    clamped to [1.5, `max_increase_hard`]) and stored in `summary_json["ceiling"]` with its reason. New keys
+    `holiday_effect.max_increase_mode` (`auto` default / `fixed` = 1.4.17) and `max_increase_hard` (2.0). A run stored by
+    1.4.17 has no ceiling: `max_increase` is used (same numbers). The export pin gets `max_increase_by_type` only when a
+    computed ceiling is used. Reduction exponent and forecast_used rule unchanged.
+  - Automatic learning (`holiday/auto.py`, scheduler action, see SCHEDULER.md): keys `auto_learn_enabled` (ON),
+    `auto_learn_days_before` (31, 1..120). A holiday type with no past period gets factor 1.0, flagged in
+    `GET /api/holiday-effect/status` (`auto.upcoming[].factor_note = "x1.0"`).
+  - Safety gate of an automatic run (stored CHECKING, then DONE or HELD): learned window, frame matches the calendar,
+    factors finite >= 0, the newest daily Excel exists, the 9 KIEM_CHUNG rows of the parallel workbook on it, 0 rows
+    changed outside a window, 20-day total of forecast_used (recomputed from raw_value with the factors as used) within
+    `auto_learn_max_total_change_pct` (5 %) of the run in use. HELD keeps the previous DONE run and writes alert
+    `HOLIDAY_LEARN_HELD`. A manual run is DONE at once as before (its ceiling is computed too).
+  - `GET /api/holiday-effect/runs`, `POST /api/holiday-effect/undo` (newest DONE -> UNDONE; `HOLIDAY_UNDO_NOTHING` 409).
+  - Q7: `POST /api/holiday-effect/learn {force_reload: true | [[from, to], ...]}` re-reads days the history cache has
+    (dry runs first, at most 4 GiB estimated per run `HOLIDAY_LEARN_BUDGET`, disk floor 37 GB, replaced in one transaction
+    only when the answer passes the row / quantity check). There is no holiday CLI, so no CLI flag. The automatic learning
+    never forces a re-read (a BigQuery change cannot be seen from the loads table).
+  - Tests: `backend/tests/test_holiday_ceiling.py`, `backend/tests/test_holiday_auto.py`.
+  - Fix round B-2 (advice LE22-B-ADV-1, "auto-learn safety gate", see SCHEDULER.md): K1 the total change is compared
+    over the target days inside a holiday window (+- 2 days; item `tong_ngay_le`, was `tong_20_ngay` over the first 20
+    days); no such day = NOT CHECKED -> HELD, learned again on a later day. K2 the Excel must be at most 3 days old with
+    DU_BAO rows; new mandatory `lam_tron_file` (rows with a factor in the file: forecast_used = roundup(raw x he_so_le))
+    and `he_so_file_bang_lan_dang_dung` (mandatory when the file pins the run in use). K3 `du_lieu_day_du` (no missing
+    day, no base warning); an AUTO learning reads only up to the last day the D-1 load synced. K4 the scheduler starts
+    the automatic learning only after today's Excel exists, never next to D-1 / SEL2 / Excel / heavy jobs, never within
+    4 hours of the night slot (earliest of the D-1 poll start and the blocked windows, from the settings); a learning
+    under way (live job) is never closed FAILED by another start; a run's status changes only CHECKING -> DONE / HELD
+    and HELD -> DONE. K5 an AUTO run stops FAILED `HOLIDAY_RAM_LOW` between seasons below 2560 MB free RAM; the FIRST
+    automatic learning is HELD `cho_duyet` until `POST /api/holiday-effect/approve`; the only DONE run can be undone
+    (no run in use: every factor 1.0). (a) `GET /api/holiday-effect/status` `auto.relearn_types` / `relearn_warning`
+    for types whose anchor days changed (applied as x1.0), and the due rule learns them again (NEO_DOI). HELD writes the
+    alert `HOLIDAY_LEARN_HELD` and the status flags; the app has no phone / Windows notification of its own. Manual runs
+    are unchanged (no gate, no RAM stop, data to yesterday). Tests: `backend/tests/test_holiday_auto_gate2.py`.
+  - Fix round B-3 (reviewer LE22-B-REV-1): the night-slot rule never blocks a whole day (less than 4 hours to the next
+    night slot = looked at again 30 minutes later; a late D-1 poll such as 05:00 is fine a few hours later). K3 counts as
+    missing only days NOT covered by an OK load of the history cache; a loaded day without any row (every warehouse
+    closed at Tet) is not missing (`n_days_no_rows`, information); a run without the count fails the gate (fail-closed).
+    A gate error (disk below 37 GB, unreadable workbook) is HELD with `recheck` (learned again later). New due reason
+    `TRAN_CHUA_TINH`: in mode auto a reference run without a computed ceiling (learned by 1.4.17) is learned once more so
+    the coming holiday (Tet 2027) gets its automatic ceiling; that run goes through the gate like any automatic run and,
+    compared with the 1.5 ceiling in use, MAY be HELD (> 5 %) for the owner to approve; never repeated once a run has a
+    ceiling. The 4 GiB budget counts the force_reload ranges only; the usual missing-days load stays one query bounded by
+    its own dry run and the app's per-query cap (`maximum_bytes_billed`). Description of
+    `auto_learn_max_total_change_pct` corrected (holiday days +-2, first automatic learning waits for approval). Tests:
+    `backend/tests/test_holiday_auto_gate4.py`.
+  - Fix round B-4 (data-reviewer LE22-B-DREV-1): missing days are counted up to the end of each season (a period that
+    just became past whose last observed day is not loaded yet -> HELD, learned again later). `approve` refuses
+    (`HOLIDAY_APPROVE_REFUSED`) a run that failed a hard item; only `cho_duyet`, `tong_ngay_le` and
+    `he_so_file_bang_lan_dang_dung` can be overridden. The first automatic learning after an undo waits for approval as
+    well. Closing a run (FAILED / SKIPPED) merges its `job` key into `summary_json` (types / ceiling kept). New data
+    checks (WARN only) on `holiday_learn_runs` / factor rows; status contract in DATA-MODEL section 15.
+  - Operating notes: exporting again a forecast_date that was already exported, after a new automatic learning became
+    DONE, uses the NEW factors (as a manual learning did in 1.4.17; the earlier file keeps its pin). A manual learning
+    with force_reload has its own 4 GiB budget per run; there is no cumulative cap over several runs.
+  - Fix round B-5 (advisor LE22-B-ADV-2: a Tet peak day could rise ~27 % while the holiday total stayed under 5 %): new
+    gate item `doi_lon_nhat_ngay` compares the day total per holiday type and per day (window +-2; days beyond the
+    Excel estimated from the file's base forecast x the factors) against the new setting
+    `holiday_effect.auto_learn_max_day_change_pct` (default 15); not checkable -> HELD and learned again; only a failure
+    on the threshold can be approved. New item `cho_duyet_tran`: an automatic run that changes the ceiling in use of a
+    type is HELD once for approval (old -> new ceiling per type recorded). An automatic run applies its new ceiling only
+    to the types its gate compared (`ceiling.applies_to`; the others keep the ceiling in use, `carried`), and
+    TRAN_CHUA_TINH is due per type. `GET /runs` / status show the total and largest day change, the ceiling change and
+    the forecast date of the Excel compared. Tests: `backend/tests/test_holiday_auto_gate6.py`.
+  - Fix round B-6 (reviewer LE22-FINAL-REV-1): a day whose total in use is 0 and the new one above 0 is an unbounded
+    change, counted above the threshold (approvable, never a stuck reference). `approve` refuses
+    (`HOLIDAY_APPROVE_STALE`) when the run in use is no longer the one the gate compared with (e.g. undone since). The
+    gate view adds `day_methods`, `unchecked_days` (days without a change % and why) and `prev_run_id`. In mode fixed no
+    own ceiling is applied and every type carries the ceiling stored by the run in use (a later switch to auto never
+    drops a type to max_increase without a gate). Switched-off types (`disabled_types`) are neither compared nor held.
+    Tests: `backend/tests/test_holiday_auto_gate8.py`.
+
 ## Unreleased / 1.4.17 (holiday effect: calendar, factor learning, parallel Excel - not released, not installed)
 
 Owner 19/12/2026 (progress `reports/le-tet/TIEN_DO_20261219.md`; branch `feature/le-tet-20261219`, from tag v1.4.16).

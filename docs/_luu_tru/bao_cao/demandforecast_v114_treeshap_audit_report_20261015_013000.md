@@ -224,7 +224,7 @@ Mỗi trace chạy 11 kiểm tra. **Chỉ cần một kiểm tra hỏng là FAIL
 
 | | Trước khi cài | Sau khi cài + E2E chỉ đọc |
 |---|---|---|
-| DB runtime | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` (qua `storage.json`) | như cũ |
+| DB runtime | `<thư mục dự án>\data\runtime\db\app.db` (qua `storage.json`) | như cũ |
 | SHA256 `storage.json` | `8D79DBDD…00FDE047` | `8D79DBDD…00FDE047` |
 | storage ID | `6cff0821634b0447` | `6cff0821634b0447` |
 | Nguồn dữ liệu đang dùng | DEMO | DEMO (không tự đổi) |

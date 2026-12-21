@@ -583,7 +583,7 @@ def test_migration_0005_on_a_v4_database_keeps_every_row(tmp_path, monkeypatch):
             before = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabs}
             vals0 = c.execute("SELECT COUNT(*), SUM(yhat) FROM forecast_values").fetchone()
         res = db.migrate(target)
-        assert (res["from"], res["to"], res["applied"]) == (4, 14, ["0005_eod_backup_actual_close.sql",
+        assert (res["from"], res["to"], res["applied"]) == (4, 15, ["0005_eod_backup_actual_close.sql",
                                                                    "0006_eod_snapshot_retention.sql",
                                                                    "0007_open_hours.sql",       # 1.2.9: additive
                                                                    "0008_customer_aggregates.sql",  # 1.2.9b: additive
@@ -592,7 +592,8 @@ def test_migration_0005_on_a_v4_database_keeps_every_row(tmp_path, monkeypatch):
                                                                    "0011_lgbm_chot.sql",       # 1.3.1: additive
                                                                    "0012_sel2_pipeline.sql",   # 1.4.0: additive
                                                                    "0013_spike_lines.sql",     # 1.4.8: additive
-                                                                   "0014_holiday_effect.sql"])  # additive
+                                                                   "0014_holiday_effect.sql",  # additive
+                                                                   "0015_holiday_anchor.sql"])  # 1.4.18: additive
         assert db.migrate(target)["applied"] == []
         with db.read() as c:
             assert {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabs} == before

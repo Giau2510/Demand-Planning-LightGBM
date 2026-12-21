@@ -34,7 +34,9 @@ _live_lock = threading.Lock()
 
 JOB_TYPES = ("D1_SYNC", "D0_SYNC", "TRAIN_PUBLISH", "FORECAST_EXTEND", "EOD_FORECAST_SNAPSHOT", "ACTUAL_CLOSE",
              "FORECAST_REFRESH", "ACCURACY_REPORT", "CANDIDATE_TRAIN", "FORECAST_EXPORT", "SPIKE_LINES",
-             "HOLIDAY_LEARN")   # 1.4.17: manual only (button of the card "Lich ngay le"), no schedule, no flow switch
+             "HOLIDAY_LEARN")   # 1.4.17: manual (button of the card "Lich ngay le"), no flow switch; 1.4.18: also the
+                                # automatic learning of the scheduler (key HOLIDAY_LEARN:AUTO:<day>:<signature>,
+                                # switch holiday_effect.auto_learn_enabled, holiday/auto.py)
 # each automatic flow has its own switch (1.1.8); FORECAST_EXTEND is manual only
 # 1.4.0 (sel2_pipeline.enabled): CANDIDATE_TRAIN = weekly training of the SEL2 candidates (switch of the training flow),
 # FORECAST_EXPORT = stale / AVG_DEMAND re-export of the daily Excel (switch of the refresh flow)
@@ -130,7 +132,10 @@ def _handlers():
 
     def holiday_learn(job_id, params):
         from ..holiday import job as holiday_job     # 1.4.17: learning only, never a forecast number
-        return holiday_job.run_learn(progress=progress.reporter(job_id), job_id=job_id)
+        # 1.4.18: trigger AUTO (scheduler: safety gate before the run is applied) / MANUAL; force_reload (Q7)
+        return holiday_job.run_learn(progress=progress.reporter(job_id), job_id=job_id,
+                                     trigger=params.get("trigger") or "MANUAL",
+                                     force_reload=params.get("force_reload"))
 
     def report(job_id, params):
         from ..ml import accuracy_report
@@ -144,8 +149,11 @@ def _handlers():
 
 def is_manual_heavy_key(job_type: str, key: str | None) -> bool:
     """1.4.16: a manual CANDIDATE_TRAIN / SPIKE_LINES run (key with :MANUAL:) - ends FAILED / SKIPPED instead of
-    RETRY_WAIT in the runner, and the scheduler never re-runs it (also a row left waiting by an older version)."""
-    return job_type in MANUAL_NO_RETRY_TYPES and ":MANUAL:" in (key or "")
+    RETRY_WAIT in the runner, and the scheduler never re-runs it (also a row left waiting by an older version).
+    1.4.18: the automatic HOLIDAY_LEARN (key with :AUTO:) is treated the same way: a retry would skip the checks the
+    scheduler made before planning it (windows, RAM, locks); the next daily check plans it again."""
+    k = key or ""
+    return job_type in MANUAL_NO_RETRY_TYPES and (":MANUAL:" in k or (job_type == "HOLIDAY_LEARN" and ":AUTO:" in k))
 
 
 def _trigger_of(job_id: str) -> str:

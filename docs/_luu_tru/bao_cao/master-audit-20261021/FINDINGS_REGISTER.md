@@ -3,7 +3,7 @@
 Mỗi finding theo chuỗi: bằng chứng → nguyên nhân gốc → sửa → test hồi quy → kết quả test → rủi ro còn lại.
 Trạng thái: **FIXED_LOCAL** (đã sửa trong working tree, có test, CHƯA phát hành / chưa commit), **VERIFIED** (đã kiểm, không có lỗi),
 **BLOCKED** (chờ quyết định nghiệp vụ / nguồn / phê duyệt), **UNRESOLVED**, **PROPOSED** (đề xuất, chưa làm), **NOT_RUN**.
-"Sửa" luôn là mã nguồn trong `D:\Buymed\Lightgbm AI` (working tree trên `a9486bb`); production 1.2.8 không bị thay đổi.
+"Sửa" luôn là mã nguồn trong `<thư mục dự án>` (working tree trên `a9486bb`); production 1.2.8 không bị thay đổi.
 
 | ID | Mức | Hạng mục | Trạng thái |
 |---|---|---|---|

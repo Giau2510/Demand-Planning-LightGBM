@@ -13,7 +13,7 @@ Thời điểm kiểm tra: 2026-10-14 11:32 (giờ VN).
 
 | Mục | Kết luận |
 |---|---|
-| Đường dẫn database | **ĐÚNG**: `D:\Buymed\Lightgbm AI\data\runtime\db\app.db` |
+| Đường dẫn database | **ĐÚNG**: `<thư mục dự án>\data\runtime\db\app.db` |
 | Lô `DEMO-20261014042842-EA2CFA` | **CÓ TỒN TẠI**, trạng thái **REPLACED**. Đây không còn là lô hiện hành. |
 | Dữ liệu nghiệp vụ Demo | **ĐÃ GHI**, thuộc lô ACTIVE hiện tại `DEMO-20261014042925-CB692D`: 93 157 dòng đơn hàng, 38 533 dòng nhu cầu ngày |
 | Integrity | **OK** (`integrity_check` = ok, qua cả kết nối chỉ đọc và API của ứng dụng đang chạy) |
@@ -24,13 +24,13 @@ Thời điểm kiểm tra: 2026-10-14 11:32 (giờ VN).
 
 - `backend\app\paths.py` ưu tiên theo thứ tự: biến môi trường `DF_DATA_DIR` → `storage.json` → mặc định
   `%LOCALAPPDATA%\DemandForecast`.
-- `%LOCALAPPDATA%\DemandForecast\storage.json`: `data_dir = D:\Buymed\Lightgbm AI\data\runtime`,
+- `%LOCALAPPDATA%\DemandForecast\storage.json`: `data_dir = <thư mục dự án>\data\runtime`,
   `storage_id = 6cff0821634b0447`, `allow_create = false`.
 - `data\runtime\storage-id.json` có cùng `storage_id` `6cff0821634b0447`, nên thư mục khớp với cấu hình.
 - Tiến trình đang chạy: pid 10100, `…\Programs\DemandForecast\1.1.0\python\python.exe -m app.cli serve --port 8765`,
   khởi động lúc 10:23:09.
-- API của chính tiến trình đó (`GET /api/system/paths`) báo `db_path = D:\Buymed\Lightgbm AI\data\runtime\db\app.db`;
-  tất cả nguồn đường dẫn đều là `storage.json`; file log đang ghi là `D:\Buymed\Lightgbm AI\logs\runtime\app.log`.
+- API của chính tiến trình đó (`GET /api/system/paths`) báo `db_path = <thư mục dự án>\data\runtime\db\app.db`;
+  tất cả nguồn đường dẫn đều là `storage.json`; file log đang ghi là `<thư mục dự án>\logs\runtime\app.log`.
 - Log khởi động lúc 03:23:10Z ghi `path_sources = storage.json` và `db_created_now: false`, tức app mở database có sẵn,
   không tạo mới.
 
@@ -119,7 +119,7 @@ Kiểm tra mồ côi:
 - `GET /api/system/status` của app đang chạy trả `scope = DEMO-20261014042925-CB692D`, `rows = 38533`,
   `max_date = 2026-10-13`, `db_version = 2`, không có `scope_error`. Khớp với kết quả truy vấn trực tiếp.
 
-## 8. Đối chiếu log runtime (`D:\Buymed\Lightgbm AI\logs\runtime\app.log`)
+## 8. Đối chiếu log runtime (`<thư mục dự án>\logs\runtime\app.log`)
 
 ```
 03:23:10Z INFO app starting      version 1.1.0, path_sources=storage.json, db_created_now=false
@@ -144,7 +144,7 @@ Kiểm tra mồ côi:
 - Dữ liệu được đọc lại từ một tiến trình khác bằng kết nối chỉ đọc, và khớp với những gì ứng dụng báo qua API.
 
 **Kết luận:** đủ bằng chứng khẳng định dữ liệu Demo của lô ACTIVE hiện tại `CB692D` đã được lưu bền vững trong
-`D:\Buymed\Lightgbm AI\data\runtime\db\app.db`. Lô `EA2CFA` được lưu bền vững lúc tạo; dữ liệu dòng của nó đã bị
+`<thư mục dự án>\data\runtime\db\app.db`. Lô `EA2CFA` được lưu bền vững lúc tạo; dữ liệu dòng của nó đã bị
 xóa đúng quy tắc khi bị thay thế, metadata vẫn còn.
 
 **Chưa kiểm chứng trong lần này:** tôi không khởi động lại ứng dụng (theo yêu cầu), nên chưa có bằng chứng "đọc lại

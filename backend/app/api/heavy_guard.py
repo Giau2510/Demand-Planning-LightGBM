@@ -2,7 +2,8 @@
 the card "Viec nang" (GET /api/heavy-work, api/weekly_training_routes.py). Platform independent (no Windows API): the RAM
 readings come from jobs/resources.py (Windows and Linux).
 
-  forbidden_window(now)       the production window (Vietnam time, 23:45-00:15 or 00:45-03:45, end excluded) or None
+  forbidden_window(now)       the production window (Vietnam time, end excluded; schedule.ops_blocked_windows, default
+                              23:45-00:15 and 00:45-03:45, api/data_policy_routes.blocked_windows) or None
   heavy_state(conn)           read only: heavy job rows under way, what the scheduler's FORECAST_REFRESH / CANDIDATE_TRAIN
                               of today wait for, free RAM / commit, the window, the operations lock files, the thresholds
   check_can_start(...)        raises AppError 409 before a heavy job is started from a button: OPS_LOCK_PRESENT,
@@ -40,7 +41,7 @@ from ..jobs.flows import ACTIVE_STATUSES, _vn_day_start_utc, d1_success_today
 from ..messages import AppError
 from ..timeutil import VN_TZ, now_utc, now_vn, parse_iso, vn_slot
 from . import held_lines_routes as hl
-from .data_policy_routes import BLOCKED_WINDOWS_VN, REASON_MIN, _last_mark, _stale_seconds
+from .data_policy_routes import REASON_MIN, _last_mark, _stale_seconds, blocked_windows
 
 HEAVY_TYPES = runner.HEAVY_TYPES
 RAM_DEFAULT_MB = 3072           # owner 30/10/2026: free RAM >= 3 GB ...
@@ -51,14 +52,15 @@ _START_LOCK = threading.Lock()
 
 
 # ------------------------------------------------------------------ window
-def forbidden_window(now: datetime | None = None) -> str | None:
-    """The production window `HH:MM-HH:MM` (Vietnam time) that `now` (default: now, Vietnam) is in, else None."""
+def forbidden_window(now: datetime | None = None, conn=None) -> str | None:
+    """The production window `HH:MM-HH:MM` (Vietnam time) that `now` (default: now, Vietnam) is in, else None. The windows
+    are schedule.ops_blocked_windows (1.4.18; default the two slots fixed here before)."""
     if now is None:
         now = now_vn()
     elif now.tzinfo is None:
         now = now.replace(tzinfo=VN_TZ)
     t = now.astimezone(VN_TZ).strftime("%H:%M")
-    for a, b in BLOCKED_WINDOWS_VN:
+    for a, b in blocked_windows(conn):
         if (a <= t < b) if a < b else (t >= a or t < b):
             return f"{a}-{b}"
     return None
@@ -286,7 +288,7 @@ def waiting(c, now: datetime | None = None) -> list[dict]:
 # ------------------------------------------------------------------ the data of the card
 def _window_state(now: datetime | None = None) -> dict:
     name = forbidden_window(now)
-    return {"active": name is not None, "name": name, "windows": [f"{a}-{b}" for a, b in BLOCKED_WINDOWS_VN],
+    return {"active": name is not None, "name": name, "windows": [f"{a}-{b}" for a, b in blocked_windows()],
             "now_vn": (now or now_vn()).astimezone(VN_TZ).strftime("%H:%M")}
 
 

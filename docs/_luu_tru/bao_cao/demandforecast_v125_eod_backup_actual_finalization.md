@@ -150,7 +150,7 @@ flowchart LR
 | Lint | — | không cấu hình |
 
 Script và kết quả nằm trong scratchpad
-`C:\Users\GIAUVO~1\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p3\`:
+`C:\\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p3\`:
 `integ126.py`, `integ126_result.json`, `integ126_history_17_18.xlsx`, `backend_final.log`, `frontend_final.log`.
 
 ## 9. Kết quả pass / fail / blocked
@@ -283,7 +283,7 @@ Kiểm tra chỉ đọc lúc 12:08:
 **Kiểm tra lại một lượt (không đụng production):**
 
 ```powershell
-cd "D:\Buymed\Lightgbm AI\backend"; ..\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+cd "<thư mục dự án>\backend"; ..\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 cd ..\frontend; npm test; npm run typecheck; npm run build
 # hoặc: powershell -ExecutionPolicy Bypass -File scripts\run-tests.ps1
 ```

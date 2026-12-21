@@ -17,10 +17,10 @@ Tiếp nối `final_report.md` (bản xuyên đêm). Bằng chứng nằm trong 
 | Mục | Giá trị |
 |---|---|
 | SHA-256 thực tế | `2343261C8C921AAC0B831760DEC22C029F2C52BF1783900CD142854BAC37F666`, khớp với `.sha256` và giá trị dự kiến |
-| Backup | Online trước deploy: `D:\Buymed\Lightgbm AI\backups\backup-20261017-081320-manual.zip` (SHA `46E3FA7F…C827`). Lúc cài: `…\backup-20261017-081557-cli.zip`. Trước khi đổi mapping và nạp lại: `…\backup-20261017-082018-manual.zip`. Cả ba đọc được và có `db/app.db` |
-| Deploy | `scripts\deploy-upgrade.ps1 … -ConfirmToken UPGRADE-1.2.0` → exit 0, "UPGRADE OK: 1.1.9 -> 1.2.0"; log `D:\Buymed\Lightgbm AI\logs\runtime\deploy-20261017-081320.log` |
+| Backup | Online trước deploy: `<thư mục dự án>\backups\backup-20261017-081320-manual.zip` (SHA `46E3FA7F…C827`). Lúc cài: `…\backup-20261017-081557-cli.zip`. Trước khi đổi mapping và nạp lại: `…\backup-20261017-082018-manual.zip`. Cả ba đọc được và có `db/app.db` |
+| Deploy | `scripts\deploy-upgrade.ps1 … -ConfirmToken UPGRADE-1.2.0` → exit 0, "UPGRADE OK: 1.1.9 -> 1.2.0"; log `<thư mục dự án>\logs\runtime\deploy-20261017-081320.log` |
 | Version thực tế | `/api/health` 1.2.0, `current.txt` 1.2.0, pid 23632, cổng 8765 |
-| DB / storage | Sau deploy: fingerprint DB **không đổi** (dữ liệu, run, settings); `storage.json` vẫn `8D79DBDD…`; đường dẫn DB `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`; integrity ok. `data-check` = WARN chỉ do một forecast run DEMO tạo trước migration 0003 (đã có từ trước) |
+| DB / storage | Sau deploy: fingerprint DB **không đổi** (dữ liệu, run, settings); `storage.json` vẫn `8D79DBDD…`; đường dẫn DB `<thư mục dự án>\data\runtime\db\app.db`; integrity ok. `data-check` = WARN chỉ do một forecast run DEMO tạo trước migration 0003 (đã có từ trước) |
 | Settings | Giống hệt trước deploy, chỉ thêm khóa mặc định mới `bigquery.d0_table_id` |
 | Rollback | Còn thư mục 1.1.9 và 1.1.8. `rollback-version.ps1 -To 1.1.9 -CheckOnly` → "rollback possible without restoring the database" |
 

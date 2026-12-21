@@ -1,6 +1,6 @@
 # Báo cáo batch 1.1.6: xác thực Google, SQL editor lịch sử/D0, job đồng bộ độc lập
 
-Thời điểm: 15/10/2026, 13:20 – 14:55 (giờ Việt Nam). Máy: LOG-PC, tài khoản Windows `Giau Vo`.
+Thời điểm: 15/10/2026, 13:20 – 14:55 (giờ Việt Nam). Máy: <máy chủ>, tài khoản Windows `<tài khoản Windows>`.
 
 ## Kết luận: **BLOCKED**
 
@@ -21,7 +21,7 @@ Thời điểm: 15/10/2026, 13:20 – 14:55 (giờ Việt Nam). Máy: LOG-PC, t�
 | Kiểm thử bằng mock/giả lập | OAuth (endpoint Google giả, callback loopback thật trên máy), BigQuery (fake client), toàn bộ test backend/frontend, E2E trên bản sao DB, kiểm thử gói cô lập |
 | Kiểm thử logic SQL trên engine khác | DuckDB (chuyển từ SQL BigQuery) với dữ liệu tổng hợp: SQL D0 của người dùng + phần tổng hợp của ứng dụng, 10/10 |
 | Đăng nhập Google thật | **Không** — chưa có OAuth client |
-| Truy vấn BigQuery thật | **Không** — không có credentials hợp lệ cho tài khoản `Giau Vo` |
+| Truy vấn BigQuery thật | **Không** — không có credentials hợp lệ cho tài khoản `<tài khoản Windows>` |
 
 ---
 
@@ -29,7 +29,7 @@ Thời điểm: 15/10/2026, 13:20 – 14:55 (giờ Việt Nam). Máy: LOG-PC, t�
 
 | | Ban đầu | Cuối |
 |---|---|---|
-| Phiên bản đang chạy | 1.1.5 (pid 17220, `%LOCALAPPDATA%\Programs\DemandForecast\1.1.5`, chủ tiến trình `LOG-PC\Giau Vo`) | **vẫn 1.1.5**, không cài đè |
+| Phiên bản đang chạy | 1.1.5 (pid 17220, `%LOCALAPPDATA%\Programs\DemandForecast\1.1.5`, chủ tiến trình `<máy chủ>\<tài khoản Windows>`) | **vẫn 1.1.5**, không cài đè |
 | Mã nguồn | 1.1.5 | **1.1.6** (`backend/app/__init__.py`, `frontend/package.json`) |
 | Git | **Không phải Git repository** (`fatal: not a git repository`) | như cũ; không commit/push |
 
@@ -41,7 +41,7 @@ Vì không có Git, checkpoint mã nguồn được tạo bằng tệp:
 
 | Lỗi / vấn đề | Nguyên nhân (bằng chứng) |
 |---|---|
-| "Máy này chưa có thông tin xác thực Google…" | Tiến trình backend (pid 17220) chạy dưới `LOG-PC\Giau Vo`. `google.auth.default()` tìm ADC tại `C:\Users\Giau Vo\AppData\Roaming\gcloud\application_default_credentials.json`: **không tồn tại**. ADC có trong hồ sơ `C:\Users\Administrator`, nhưng tài khoản `Giau Vo` **không có quyền đọc** hồ sơ đó (kiểm tra trả về "no access"). gcloud không có trên PATH của `Giau Vo`. Biến môi trường của cửa sổ PowerShell Administrator không ảnh hưởng tiến trình chạy dưới tài khoản khác. |
+| "Máy này chưa có thông tin xác thực Google…" | Tiến trình backend (pid 17220) chạy dưới `<máy chủ>\<tài khoản Windows>`. `google.auth.default()` tìm ADC tại `C:\Users\<tài khoản Windows>\AppData\Roaming\gcloud\application_default_credentials.json`: **không tồn tại**. ADC có trong hồ sơ `C:\Users\Administrator`, nhưng tài khoản `<tài khoản Windows>` **không có quyền đọc** hồ sơ đó (kiểm tra trả về "no access"). gcloud không có trên PATH của `<tài khoản Windows>`. Biến môi trường của cửa sổ PowerShell Administrator không ảnh hưởng tiến trình chạy dưới tài khoản khác. |
 | Thông báo lỗi chung chung về ADC | 1.1.5 chỉ báo "thiếu ADC", không cho biết backend chạy dưới tài khoản nào và tìm file ở đâu. 1.1.6 hiển thị chẩn đoán và phân biệt rõ lỗi đăng nhập / IAM / bảng / location / SQL / chi phí. |
 | Job D0_SYNC và TRAIN_PUBLISH **FAILED** `NO_ACTIVE_DATASET` (14/10, 09:19 VN) | Chạy bù khi chưa có dữ liệu DEMO, trên bản 1.0.0. Từ 1.1.x mã này được ghi nhận là *SKIPPED (cần cấu hình)*, có test `test_scheduled_job_without_dataset_is_skipped_not_failed`. Lỗi **không tái hiện**. |
 | SQL D0 do người dùng cung cấp | Xem mục 9: có dấu phẩy trước `FROM`, `LEFT JOIN` + `WHERE` trên bảng phải, `DATE(created_at)` không có múi giờ. Chỉ dry-run BigQuery xác định được có lỗi cú pháp hay không; SQL **không** bị sửa. |
@@ -176,14 +176,14 @@ Ghi chú: `connector.py`, `sync.py`, `fake_bq.py` được ghi lại với kết
 
 - **Mới chỉ kiểm thử bằng mock** (endpoint Google giả, callback loopback thật trên máy). **Chưa đăng nhập Google thật**: chưa có OAuth client loại Desktop app.
 - Trên bản sao DB và gói cô lập:
-  - thẻ *Xác thực Google* hiển thị đúng `Giau Vo` và đường dẫn ADC không tồn tại;
+  - thẻ *Xác thực Google* hiển thị đúng `<tài khoản Windows>` và đường dẫn ADC không tồn tại;
   - nút *Đăng nhập Google* bị khóa kèm hướng dẫn cần OAuth client.
 - **Không tạo OAuth client giả và không mượn client của công cụ khác** (ví dụ client của gcloud).
 
 ## 7. Trạng thái BigQuery
 
 **BLOCKED — chưa kiểm chứng.**
-- Không có credentials hợp lệ cho tài khoản `Giau Vo` và chưa có OAuth client.
+- Không có credentials hợp lệ cho tài khoản `<tài khoản Windows>` và chưa có OAuth client.
 - Chưa chạy truy vấn thật nào (kể cả dry-run).
 - Trên bản sao DB: *Kiểm tra dữ liệu toàn kỳ* và *Kiểm tra (dry-run)* SQL D0 đều được ghi nhận **Không đạt — `BQ_AUTH_MISSING`**, đúng lý do thật. Chế độ sản xuất vẫn khóa.
 
@@ -246,7 +246,7 @@ Các kiểm tra đã sẵn sàng và sẽ chạy khi có quyền:
 | | Đầu batch | Cuối batch |
 |---|---|---|
 | Ứng dụng đang chạy | 1.1.5, pid 17220 | như cũ (không cài, không dừng) |
-| DB | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, schema 3, integrity ok | như cũ |
+| DB | `<thư mục dự án>\data\runtime\db\app.db`, schema 3, integrity ok | như cũ |
 | SHA256 `storage.json` / storage ID | `8D79DBDD…00FDE047` / `6cff0821634b0447` | như cũ |
 | Nguồn / scope | DEMO / `DEMO-20261014080556-5342EB` | như cũ |
 | Model | `MV-20261014-150621-DF32`, SHA256 `EC507FD6…49BD6C26` | như cũ |
@@ -308,7 +308,7 @@ Không cần khôi phục DB. Phiên bản SQL và OAuth client ID lưu bởi 1.
 - `roles/bigquery.dataViewer` trên dataset `lakehouse-prod-394907.gold_buymed_vn2` (hoặc các bảng `demand_planing_lightgbm`, `fact_order`, `fact_order_item`, `adhoc_pm_master_sku`);
 - `roles/bigquery.jobUser` trên project dùng để chạy truy vấn.
 
-**Hoặc, không cần IT:** đăng nhập Windows bằng **tài khoản `Giau Vo`** (tài khoản chạy ứng dụng), cài Google Cloud CLI, chạy `gcloud auth application-default login`. ADC trong hồ sơ Administrator không dùng được.
+**Hoặc, không cần IT:** đăng nhập Windows bằng **tài khoản `<tài khoản Windows>`** (tài khoản chạy ứng dụng), cài Google Cloud CLI, chạy `gcloud auth application-default login`. ADC trong hồ sơ Administrator không dùng được.
 
 **Người dùng, sau khi có quyền** (trên 1.1.6, khi quyết định cài):
 1. Kết nối BigQuery → Kiểm tra xác thực → Kiểm tra kết nối → Đọc schema → Gợi ý ánh xạ → Kiểm tra dữ liệu toàn kỳ.

@@ -95,7 +95,7 @@ from ..jobs import runner
 from ..messages import AppError, msg
 from ..timeutil import VN_TZ, iso, now_iso, now_utc, now_vn, parse_iso, today_vn
 from . import background
-from .data_policy_routes import BLOCKED_WINDOWS_VN, BUSY_JOB_TYPES, REASON_MAX, REASON_MIN, _busy_state
+from .data_policy_routes import BUSY_JOB_TYPES, REASON_MAX, REASON_MIN, _busy_state, blocked_windows
 
 log = logging.getLogger("df.held_lines")
 router = APIRouter(prefix="/api")
@@ -301,7 +301,7 @@ def _soon(c) -> dict:
     SCHEDULE_AHEAD_MIN / last SCHEDULE_BEHIND_MIN minutes (Vietnam)."""
     now = now_vn()
     cur = now.hour * 60 + now.minute
-    win = next((a for a, _b in BLOCKED_WINDOWS_VN if (_ahead(a, cur) or 0) <= START_MARGIN_MIN), None)
+    win = next((a for a, _b in blocked_windows(c) if (_ahead(a, cur) or 0) <= START_MARGIN_MIN), None)
     times = []
     for section, field in SCHEDULE_TIME_FIELDS:
         t = getattr(ss.get(section, c), field, None)

@@ -42,7 +42,7 @@ Quy tắc: lưu giờ không chạy job nào; bật một luồng không bật l
 Ngoài các mốc lịch, khi không có job đang chạy:
 
 ```powershell
-cd "D:\Buymed\Lightgbm AI"
+cd "<thư mục dự án>"
 powershell -ExecutionPolicy Bypass -File scripts\deploy-upgrade.ps1 -Package dist\DemandForecast-1.1.8-win64-portable.zip -ExpectedSha256 <SHA256> -CheckOnly
 powershell -ExecutionPolicy Bypass -File scripts\deploy-upgrade.ps1 -Package dist\DemandForecast-1.1.8-win64-portable.zip -ExpectedSha256 <SHA256>
 ```

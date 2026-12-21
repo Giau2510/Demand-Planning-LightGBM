@@ -2,7 +2,7 @@
 
 **Cách kiểm tra:** chỉ đọc.
 - Code production: commit `af835b8` (Release 1.2.14), đọc qua `git grep` / `git show` và worktree của branch mới `feature/lgbm-chot-20261029` (tạo từ `af835b8`, chưa sửa gì).
-- DB thật: mở `file:///D:/Buymed/Lightgbm AI/data/runtime/db/app.db?mode=ro` với `PRAGMA query_only=1`, chỉ `SELECT`.
+- DB thật: mở `file:///<thư mục dự án>/data/runtime/db/app.db?mode=ro` với `PRAGMA query_only=1`, chỉ `SELECT`.
 - Không đọc bảng / cấu hình chứa thông tin đăng nhập Google.
 
 ## 1. Bản cài, model, git
@@ -20,7 +20,7 @@
 | Lịch đang lưu | D-1 dò từ 05:00, mỗi 30 phút, mốc dự phòng 06:10; huấn luyện 05:20 (`train_catchup_policy` SKIP); D-0 08:00–18:00 mỗi 2 giờ; sao lưu cuối ngày 23:55; chốt thực bán 23:59 |
 | D-1 gần nhất | 28/10 09:40 chạy tay (`JOB-20261028024003-CC1012`), dữ liệu đến 27/10. Huấn luyện theo lịch 28/10: SKIPPED `MISSED_SLOT_NO_BACKFILL` |
 | Git (working tree chính) | branch `feature/du-bao-moi-20261028` (đóng băng), HEAD `3701f8b`. 8 file sửa và 5 file mới chưa commit: các file truy cập từ xa, `CHANGELOG.md`, `docs/CHECKPOINT.md`, `docs/ke_hoach_trien_khai.md`, cùng 2 tài liệu căn cứ `docs/project_map.md`, `docs/thanh_phan_tai_su_dung.md` |
-| Branch mới | `feature/lgbm-chot-20261029` từ `af835b8`, ở worktree riêng `D:\Buymed\lgbm-chot-20261029`; working tree chính không bị đụng tới |
+| Branch mới | `feature/lgbm-chot-20261029` từ `af835b8`, ở worktree riêng `<thư mục chứa dự án>\lgbm-chot-20261029`; working tree chính không bị đụng tới |
 
 ## 2. Đối chiếu B1–B12
 

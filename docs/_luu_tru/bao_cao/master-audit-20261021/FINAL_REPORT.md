@@ -83,5 +83,5 @@ Backend toàn bộ (cuối batch): **661 passed, 13 skipped, 0 failed** (342 s).
 
 ## 8. Hiện vật
 
-Báo cáo và workbook trong `D:\Buymed\Lightgbm AI\reports\master-audit-20261021\` (SHA-256 workbook trong `workbooks_manifest.json`);
+Báo cáo và workbook trong `<thư mục dự án>\reports\master-audit-20261021\` (SHA-256 workbook trong `workbooks_manifest.json`);
 checkpoint trước / sau trong `checkpoints\` (RESUME_CHECKPOINT.md); script và kết quả trong scratchpad `p25`.

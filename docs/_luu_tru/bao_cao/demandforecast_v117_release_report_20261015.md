@@ -1,6 +1,6 @@
 # Demand Forecasting 1.1.7 — final hardening, 2026 data window, BigQuery login completion
 
-Date: 2026-10-15 (Vietnam time). Machine LOG-PC, Windows user `LOG-PC\Giau Vo`. Repository `D:\Buymed\Lightgbm AI`
+Date: 2026-10-15 (Vietnam time). Machine <máy chủ>, Windows user `<máy chủ>\<tài khoản Windows>`. Repository `<thư mục dự án>`
 (not a Git repository: nothing committed or pushed). The installed version stays **1.1.6** (not touched by this batch).
 
 ## Final status: **CODE READY — GOOGLE ACCESS BLOCKED**
@@ -128,7 +128,7 @@ still example values, not business-approved.
 
 | Kind | Result |
 |---|---|
-| **Real (this machine, no mock)** | Windows account `Giau Vo` on LOG-PC: no OAuth client configured, no app entry in Windows Credential Manager, no ADC file, `GOOGLE_APPLICATION_CREDENTIALS` not set, gcloud not installed. `python -m app.cli bq-check` of the **installed 1.1.7 package** (isolated DB copy, same Windows account): exit 1, first failure gate `auth`, code `BQ_AUTH_MISSING`; later gates NOT_RUN. **No real OAuth sign-in, token, identity or BigQuery query was obtained.** |
+| **Real (this machine, no mock)** | Windows account `<tài khoản Windows>` on <máy chủ>: no OAuth client configured, no app entry in Windows Credential Manager, no ADC file, `GOOGLE_APPLICATION_CREDENTIALS` not set, gcloud not installed. `python -m app.cli bq-check` of the **installed 1.1.7 package** (isolated DB copy, same Windows account): exit 1, first failure gate `auth`, code `BQ_AUTH_MISSING`; later gates NOT_RUN. **No real OAuth sign-in, token, identity or BigQuery query was obtained.** |
 | Mocked / fake (unit + integration) | OAuth flow (state, PKCE S256, loopback, code exchange, refresh, revoke, logout), client JSON import, client change, error classification (expired, invalid client, network, missing scope vs IAM, API disabled, not found, location, timeout), access gates in order, CLI output without secrets, backup without secrets — all passing |
 | Not verifiable (missing access) | Google consent, token issuance and refresh with a real client; account identity from Google; BigQuery API enablement; IAM `roles/bigquery.jobUser` (project) and `roles/bigquery.dataViewer` (dataset); dataset location; table metadata and schema (`created_at` type); real read-only query; real row counts before/after the window |
 
@@ -194,7 +194,7 @@ All write tests ran on copies in the session scratchpad with an isolated `LOCALA
 
 ## 13. Package, SHA-256, rollback
 
-* Package: `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.7-win64-portable.zip` — 92,017,287 bytes, 7,112 files
+* Package: `<thư mục dự án>\dist\DemandForecast-1.1.7-win64-portable.zip` — 92,017,287 bytes, 7,112 files
   (manifest `DemandForecast-1.1.7-win64-portable.manifest.json`).
 * **SHA-256: `7D05CE491058BF8F26CB57627F7EDEC26285A8065B7582C7877AEE7A04C2F45B`** (also in the `.sha256` file).
 * Contents: embedded Python 3.14.7 + locked wheels (LightGBM 4.7.0, google-cloud-bigquery 3.46.1, …), backend, built UI,

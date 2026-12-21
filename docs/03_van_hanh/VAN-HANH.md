@@ -88,12 +88,12 @@ nên link giữ nguyên.
 
 ```powershell
 scripts\stop.ps1
-scripts\restore.ps1 -File "D:\Buymed\Lightgbm AI\backups\backup-20261014-070000-manual.zip"   # nên dùng đường dẫn đầy đủ
+scripts\restore.ps1 -File "<thư mục dự án>\backups\backup-20261014-070000-manual.zip"   # nên dùng đường dẫn đầy đủ
 scripts\start.ps1
 ```
 
 **Dùng đường dẫn đầy đủ.** Nếu chỉ đưa tên file, `restore.ps1` tìm trong `<thư mục dữ liệu>\backups`. Máy này cấu hình
-thư mục backup riêng trong `storage.json` (`D:\Buymed\Lightgbm AI\backups`), khác `data\runtime\backups`. Khi đó script
+thư mục backup riêng trong `storage.json` (`<thư mục dự án>\backups`), khác `data\runtime\backups`. Khi đó script
 báo "not found" và **không thay đổi gì**. Hành vi này được xác nhận trong buổi diễn tập 1.2.0 ngày 17/10/2026; khôi
 phục bằng đường dẫn đầy đủ thì thành công.
 
@@ -114,7 +114,7 @@ phục bằng đường dẫn đầy đủ thì thành công.
 1. Mở trang **Job & Scheduler**: chờ không còn job *Đang chạy* (huấn luyện/đồng bộ).
 2. Giải nén `DemandForecast-1.1.1-win64-portable.zip` vào một thư mục tạm → chạy `Install.bat` **của gói 1.1.1**.
    Script dừng 1.1.0, sao lưu DB, cài vào `%LOCALAPPDATA%\Programs\DemandForecast\1.1.1` (thư mục 1.1.0 giữ nguyên),
-   giữ nguyên `storage.json` (DB thật vẫn là `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`), khởi động 1.1.1.
+   giữ nguyên `storage.json` (DB thật vẫn là `<thư mục dự án>\data\runtime\db\app.db`), khởi động 1.1.1.
 3. Lần khởi động đầu chạy migration `0003_job_stages_explainability` (schema 2 → 3): chỉ **thêm** cột
    (`job_runs.stage…`, `forecast_runs.derived_from_run_id`) và bảng `forecast_series_meta`; không sửa/xóa dữ liệu cũ.
    Trước migration ứng dụng tự tạo bản sao lưu `pre-migration` trong thư mục backups.
@@ -201,7 +201,7 @@ Chi tiết: [TRIEN-KHAI-1.1.6.md](../_luu_tru/TRIEN-KHAI-1.1.6.md).
    cả thư mục `%LOCALAPPDATA%\Programs\DemandForecast`, rồi xóa các shortcut "Demand Forecasting" trên Desktop / Start
    Menu.
 3. **Không xóa** thư mục dữ liệu, là nơi `%LOCALAPPDATA%\DemandForecast\storage.json` trỏ tới. Trên máy này đó là
-   `D:\Buymed\Lightgbm AI\data\runtime`, gồm DB, model và cấu hình, cùng với thư mục `backups\`. Cài lại bất kỳ phiên bản
+   `<thư mục dự án>\data\runtime`, gồm DB, model và cấu hình, cùng với thư mục `backups\`. Cài lại bất kỳ phiên bản
    nào cũng dùng lại đúng dữ liệu đó.
 4. Nếu đường dẫn dữ liệu đã cấu hình không còn (ví dụ ổ D bị rút), ứng dụng **từ chối khởi động** với `STORAGE_NOT_FOUND`.
    Nó không tạo DB trống thay thế. Cắm lại ổ, hoặc khôi phục bản sao lưu bằng `scripts\restore.ps1`.
@@ -268,7 +268,7 @@ thống duyệt; gói cài vẫn còn trong `dist\`.
 `scripts\ops\don_dep_dinh_ky.ps1` (quy tắc chủ sở hữu 03/11/2026). Mặc định chỉ chạy thử (dry run): liệt kê ứng viên,
 không xóa gì. `-Apply` mới xóa. Chạy từ thư mục mã nguồn; bản trong gói đã cài phải có `-ProjectRoot <thư mục mã nguồn>`
 (ProjectRoot nằm trong `%LOCALAPPDATA%\Programs\DemandForecast` hoặc `%LOCALAPPDATA%\DemandForecast`, kể cả viết dạng
-tên ngắn 8.3 như `GIAUVO~1`, hoặc là thư mục phiên bản đã cài, có `VERSION` và `current.txt` ở thư mục cha, đều bị từ
+tên ngắn 8.3 như `<TENNGAN~1>`, hoặc là thư mục phiên bản đã cài, có `VERSION` và `current.txt` ở thư mục cha, đều bị từ
 chối, mã 2). `-TmpRoot` là gốc ổ đĩa, hoặc là thư mục dự án / dữ liệu / `%LOCALAPPDATA%` hay thư mục cha của chúng, cũng
 bị từ chối (mã 2).
 
@@ -283,7 +283,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ops\don_dep_dinh_ky.
 | backups | Zip ngoài quy tắc giữ (+ file `.sha256` / `config-*` đi kèm). Giữ: 7 bản `*-manual.zip` mới nhất, 7 bản `*-cli.zip` mới nhất, bản `*-pre-*` dưới 30 ngày, bản mới nhất trước mỗi lần cài, các bản trong 20 phút trước khi cài, cặp manual + cli của deploy. Giờ cài lấy từ thư mục phiên bản và được nhớ trong `<project>\logs\don_dep\install-history.json` (có thể thêm tay `{"version": ..., "created": "yyyy-MM-ddTHH:mm:ss"}`) |
 | exports | Thư mục `<data>\exports\du_bao\YYYYMMDD\` quá 90 ngày (theo tên thư mục) |
 | logs | File log quá 30 ngày (thư mục log của dữ liệu và `<project>\logs`): nén vào `logs-archive-YYYYMM.zip` cạnh file, kiểm tra rồi mới xóa; file đang mở không động tới |
-| tmp | Mục trong `-TmpRoot` (mặc định `D:\Buymed\tmp`) quá 1 ngày (thời điểm tạo / sửa mới nhất của mục và mọi thứ bên trong) mà không tiến trình nào đang dùng |
+| tmp | Mục trong `-TmpRoot` (mặc định `<thư mục chứa dự án>\tmp`) quá 1 ngày (thời điểm tạo / sửa mới nhất của mục và mọi thứ bên trong) mà không tiến trình nào đang dùng |
 | reports | File dữ liệu (`.parquet`, `.csv`, `.zip`, `order_lines*`) ngoài thư mục `package*` của thí nghiệm đã đóng gói; thư mục có tên trong `scripts\ops\don_dep_giu.txt` được giữ nguyên |
 | dist | Kế hoạch của `scripts\prune-artifacts.ps1`; chỉ xóa với `-Apply -IncludeDist -DistKeep <bản rollback>` (`-IncludeDist` thiếu `-DistKeep` bị từ chối). Còn junction / symlink hay mục không đọc được ở bất kỳ đâu trong `dist\` / `release\` thì `prune-artifacts.ps1` không chạy (cả chạy thử lẫn `-Apply`), nhóm bị bỏ qua |
 

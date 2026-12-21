@@ -200,19 +200,19 @@ tôi dùng `CB692D` lấy từ báo cáo cũ. DB thật cho thấy lô ACTIVE l�
 ## 11. Version và gói phân phối
 
 - Version **1.1.1** (`backend/app/__init__.py`, `frontend/package.json`, `VERSION` trong gói). Không dùng lại 1.1.0.
-- Gói: `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.1-win64-portable.zip`, 101 332 086 byte, SHA256 `52A79792BAFDF7277C04F32ADB6E56401CC1E0F392FD87CBEFB87ADEE554DE89`.
+- Gói: `<thư mục dự án>\dist\DemandForecast-1.1.1-win64-portable.zip`, 101 332 086 byte, SHA256 `52A79792BAFDF7277C04F32ADB6E56401CC1E0F392FD87CBEFB87ADEE554DE89`.
 - Thư mục: `dist\DemandForecast-1.1.1\`. Python nhúng 3.14.7, LightGBM 4.7.0.
 - Build bằng script chính thức `scripts\build-package.ps1`.
 
 ## 12. Dữ liệu, database và storage config được bảo toàn
 
-- DB thật `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`:
+- DB thật `<thư mục dự án>\data\runtime\db\app.db`:
   - vẫn **schema 2**, 1 forecast run, lô ACTIVE không đổi;
   - integrity + khóa ngoại OK;
   - app 1.1.0 vẫn dùng đúng DB này.
 - Không ghi gì vào DB thật trong batch này. Bản sao cho test nâng cấp được lấy bằng SQLite backup API, nguồn mở `mode=ro`.
 - Không cần sao lưu DB thật vì không có thao tác nào ghi vào nó.
-- `storage.json` không đổi: `storage_id 6cff0821634b0447`, `data_dir D:\Buymed\Lightgbm AI\data\runtime`, `updated_at 2026-10-14T03:23:06Z`.
+- `storage.json` không đổi: `storage_id 6cff0821634b0447`, `data_dir <thư mục dự án>\data\runtime`, `updated_at 2026-10-14T03:23:06Z`.
 - Không chạy `storage-repair --apply`. Không đổi runtime path hay cấu hình migration storage.
 - Không cài vào `%LOCALAPPDATA%\Programs\DemandForecast`: chỉ có 1.0.0 và 1.1.0. Không tạo shortcut, không có tác vụ autostart.
 - Các app cô lập đã dừng (cổng 8877/8878 đóng).
@@ -245,7 +245,7 @@ tôi dùng `CB692D` lấy từ báo cáo cũ. DB thật cho thấy lô ACTIVE l�
    - khởi động app.
 3. Trên trang **Hệ thống**, kiểm tra:
    - phiên bản 1.1.1;
-   - DB `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`;
+   - DB `<thư mục dự án>\data\runtime\db\app.db`;
    - schema 3.
 4. Trên trang **Kết quả dự báo**, chọn run `FCR-20261014080621-8D88F1`:
    - Trang sẽ báo thiếu khoảng 15 ngày.

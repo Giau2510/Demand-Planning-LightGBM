@@ -7,7 +7,7 @@
 | URL | `https://github.com/Giau2510/Demand-Planning-LightGBM` (clone: `https://github.com/Giau2510/Demand-Planning-LightGBM.git`) |
 | Chế độ | **Private** — chỉ người được mời mới xem được |
 | Nhánh chính | `main` |
-| Thư mục làm việc trên máy hiện tại | `D:\Buymed\Lightgbm AI` |
+| Thư mục làm việc trên máy hiện tại | `<thư mục dự án>` |
 | CI / tự động triển khai | **không có** — không có workflow GitHub Actions, không có hook tự push, không tự cài lên máy |
 
 Repository chỉ chứa **mã nguồn và tài liệu** để xây dựng lại ứng dụng. Dữ liệu, model, cấu hình chạy thật, backup và gói
@@ -41,7 +41,7 @@ OAuth client secret và refresh token chỉ nằm trong Windows Credential Manag
 
 ## 2. Mỗi lần cập nhật mã nguồn
 
-Mở PowerShell tại `D:\Buymed\Lightgbm AI`.
+Mở PowerShell tại `<thư mục dự án>`.
 
 ```powershell
 git status                      # 1. những gì đã đổi; không được có data/, backups/, *.db, *.xlsx, .env...
@@ -96,8 +96,8 @@ Node.js ≥ 18 (đã kiểm với Node 24 / npm 11), kết nối Internet (pip, 
 python.org). npm 11 có thể cảnh báo `allow-scripts` cho `esbuild` — build vẫn chạy (đã kiểm 16/10/2026).
 
 ```powershell
-git clone https://github.com/Giau2510/Demand-Planning-LightGBM.git "D:\Buymed\Lightgbm AI"
-cd "D:\Buymed\Lightgbm AI"
+git clone https://github.com/Giau2510/Demand-Planning-LightGBM.git "<thư mục dự án>"
+cd "<thư mục dự án>"
 git config user.name  "<Tên>"
 git config user.email "<email đã xác nhận>"
 powershell -ExecutionPolicy Bypass -File scripts\setup-dev.ps1   # tạo .venv, cài node_modules

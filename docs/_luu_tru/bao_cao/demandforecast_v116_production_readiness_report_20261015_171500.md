@@ -1,12 +1,12 @@
 # Báo cáo sẵn sàng triển khai 1.1.6 (1.1.5 → 1.1.6, Google OAuth / BigQuery)
 
-Thời điểm: 15/10/2026, 15:25 – 17:15 (giờ Việt Nam). Máy LOG-PC, tài khoản Windows `Giau Vo`.
+Thời điểm: 15/10/2026, 15:25 – 17:15 (giờ Việt Nam). Máy <máy chủ>, tài khoản Windows `<tài khoản Windows>`.
 
 ## Trạng thái cuối: **READY_FOR_EXTERNAL_SETUP**
 
 **Phần nội bộ đã xong:** gói, test tự động, nâng cấp/quay về trên bản sao, backup/khôi phục, script triển khai.
 
-**Chưa thể đánh dấu READY_FOR_DEPLOYMENT**, vì đăng nhập Google thật và truy vấn BigQuery thật chưa được xác minh. Các mục đó ở trạng thái **BLOCKED_EXTERNAL_SETUP** (mục 6): máy chưa có OAuth client do quản trị cấp và tài khoản `Giau Vo` chưa có credentials Google.
+**Chưa thể đánh dấu READY_FOR_DEPLOYMENT**, vì đăng nhập Google thật và truy vấn BigQuery thật chưa được xác minh. Các mục đó ở trạng thái **BLOCKED_EXTERNAL_SETUP** (mục 6): máy chưa có OAuth client do quản trị cấp và tài khoản `<tài khoản Windows>` chưa có credentials Google.
 
 **Theo yêu cầu, batch này không:**
 - cài 1.1.6;
@@ -52,7 +52,7 @@ Thời điểm: 15/10/2026, 15:25 – 17:15 (giờ Việt Nam). Máy LOG-PC, tà
 | | |
 |---|---|
 | Đang chạy (không đổi) | **1.1.5**, pid 17220, `%LOCALAPPDATA%\Programs\DemandForecast\1.1.5\python\python.exe`, cổng 8765, health OK |
-| Gói mới | `D:\Buymed\Lightgbm AI\dist\DemandForecast-1.1.6-win64-portable.zip` — 91.974.664 byte, 7.106 file |
+| Gói mới | `<thư mục dự án>\dist\DemandForecast-1.1.6-win64-portable.zip` — 91.974.664 byte, 7.106 file |
 | **SHA256** (tính 2 lần, trùng nhau) | **`A2E0345CEB654A281557BA1DA825E31E4DFD0A1DCA6C851166B9C144B3A19561`** |
 | Manifest | `dist\DemandForecast-1.1.6-win64-portable.manifest.json` (đường dẫn, kích thước, SHA256 từng file) và `…zip.sha256` |
 | Bản build trước được giữ | `dist\DemandForecast-1.1.6-build1-superseded-win64-portable.zip` (SHA256 `E2CFB67D…B3FF`) + `release\DemandForecast-1.1.6-build1-superseded` |
@@ -85,7 +85,7 @@ Thời điểm: 15/10/2026, 15:25 – 17:15 (giờ Việt Nam). Máy LOG-PC, tà
 | `forecast_values` | 4.368 |
 | `d0_snapshots` | 9 |
 
-**20 file backup ZIP** trong `D:\Buymed\Lightgbm AI\backups` đều **đạt**:
+**20 file backup ZIP** trong `<thư mục dự án>\backups` đều **đạt**:
 - kiểm tra ZIP, SHA256;
 - SQLite `integrity_check` ok, 0 lỗi khóa ngoại;
 - schema 2 hoặc 3;
@@ -157,7 +157,7 @@ Phát hiện **3 vấn đề**, đã sửa trong 1.1.6:
 | Cổng | Trạng thái | Ghi chú |
 |---|---|---|
 | Đăng nhập OAuth thật | **BLOCKED_EXTERNAL_SETUP** | chưa có OAuth client |
-| ADC của tài khoản `Giau Vo` | không có | ADC chỉ có trong hồ sơ Administrator (không đọc được); gcloud không có trên PATH |
+| ADC của tài khoản `<tài khoản Windows>` | không có | ADC chỉ có trong hồ sơ Administrator (không đọc được); gcloud không có trên PATH |
 | BigQuery API bật ở `lakehouse-prod-394907` | **BLOCKED_EXTERNAL_SETUP** | chưa xác minh (cần credentials) |
 | IAM `bigquery.jobUser` (project), `bigquery.dataViewer` (dataset `gold_buymed_vn2`) | **BLOCKED_EXTERNAL_SETUP** | chưa xác minh; ứng dụng không tự cấp quyền |
 | Location `asia-southeast1`, dataset, metadata bảng `demand_planing_lightgbm` | **BLOCKED_EXTERNAL_SETUP** | |
@@ -211,7 +211,7 @@ Trên bản sao DB, *Kiểm tra quyền BigQuery* dừng đúng ở cổng xác 
 | Logic SQL D0 (DuckDB): bản gốc / so sánh bản đề xuất | 10 / 5 | 0 | | |
 | Đăng nhập Google thật, IAM, API, location, dry-run và truy vấn BigQuery thật | | | | **8 mục** |
 
-Kiểm thử gói đã bao gồm: đường dẫn có dấu cách (`C:\Users\Giau Vo\…`), đường dẫn Windows, log, khởi động và health endpoint. Trong thư mục thử rất sâu có cảnh báo vượt 260 ký tự (MAX_PATH) với vài file; không ảnh hưởng, vì đường dẫn cài thật ngắn hơn nhiều.
+Kiểm thử gói đã bao gồm: đường dẫn có dấu cách (`C:\Users\<tài khoản Windows>\…`), đường dẫn Windows, log, khởi động và health endpoint. Trong thư mục thử rất sâu có cảnh báo vượt 260 ký tự (MAX_PATH) với vài file; không ảnh hưởng, vì đường dẫn cài thật ngắn hơn nhiều.
 
 ## 9. Không lộ secret
 

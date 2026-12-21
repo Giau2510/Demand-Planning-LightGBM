@@ -58,7 +58,7 @@ Việc học hệ số lễ nằm riêng với dự báo: từ 1.4.17 `ml/sel2/e
 
 | Module | Trách nhiệm |
 |---|---|
-| `holiday/calendar.py` | Lịch lễ (bảng `holiday_calendar`): thêm / sửa / xóa kỳ lễ, mỗi thay đổi cần `confirm=true` và ghi một dòng `holiday_calendar_history` trong cùng giao dịch; chuẩn hóa loại lễ; hai kỳ cùng loại không được trùng ngày (`HOLIDAY_OVERLAP`) |
+| `holiday/calendar.py` | Lịch lễ (bảng `holiday_calendar`): thêm / sửa / xóa kỳ lễ, mỗi thay đổi cần `confirm=true` và ghi một dòng `holiday_calendar_history` trong cùng giao dịch; chuẩn hóa loại lễ; hai kỳ cùng loại không được trùng ngày (`HOLIDAY_OVERLAP`); từ 1.4.18 (migration 0015) "ngày neo" `anchor_date` tùy chọn (để trống = đếm k từ `date_from` như cũ; có giá trị = học và áp hệ số với k = ngày - ngày neo, phải nằm trong kỳ, lỗi `HOLIDAY_ANCHOR_INVALID`) |
 | `holiday/history.py` | Bộ nhớ đệm `<data>\le-tet\history.sqlite` (ngày x FC x SKU, lấy từ BigQuery qua `bq/connector.fetch_daily_agg`): nạp theo khoảng ngày, kiểm ổ đĩa và mức tăng tệp, từ chối câu trả lời trông hỏng (`HOLIDAY_HISTORY_EMPTY`); không bao giờ là `app.db` — xem [LUU-TRU.md](LUU-TRU.md) |
 | `holiday/learn.py` | Lõi học thuần (numpy / pandas, không DB, không mạng): nền theo thứ trong tuần, hệ số theo nhóm (ALL / FC / ABC / FC x ABC), hệ số riêng SKU x FC theo pha (trước / trong / sau) co về nhóm khi ít dữ liệu, cửa sổ lễ, `apply_factors` (nhân vào số gốc, chưa làm tròn), đo ngoài mẫu so với nền đơn giản |
 | `holiday/store.py` | Ghi / đọc kết quả học: `holiday_learn_runs`, `holiday_factors`, `holiday_sku_multipliers` (một giao dịch); xuất / nạp thư mục CSV cho các script ngoài ứng dụng |

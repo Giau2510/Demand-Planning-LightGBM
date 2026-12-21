@@ -240,7 +240,7 @@ describe("1.4.15 guarded data-policy card", () => {
   });
 
   it.each([["DATA_POLICY_INVALID_VALUE", 422, "Giá trị mới không hợp lệ"], ["DATA_POLICY_EXPECTED_REQUIRED", 422, "Thiếu giá trị cũ"],
-    ["DATA_POLICY_UNKNOWN_FIELD", 422, "không thuộc 5 mục"], ["DATA_POLICY_BUSY", 409, "Hệ thống đang chạy job hoặc trong khung đêm 23:45-00:15 / 00:45-03:45; thử lại sau"],
+    ["DATA_POLICY_UNKNOWN_FIELD", 422, "không thuộc 5 mục"], ["DATA_POLICY_BUSY", 409, "Hệ thống đang chạy job hoặc trong khung đêm (đặt ở Cài đặt nâng cao, mặc định 23:45-00:15 / 00:45-03:45); thử lại sau"],
     ["DATA_POLICY_FIELD_LOCKED", 422, "đang bị khóa"], ["NO_CHANGE", 400, "giống hệt giá trị đang chạy"]])(
     "%s (%i) is shown by its code with its own text", async (code, status, text) => {
       backend({ apply: () => json({ code, vi: "x", en: "x", detail: "d", params: {} }, status) });

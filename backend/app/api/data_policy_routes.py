@@ -54,15 +54,27 @@ HELD_COUNT_CAP = 100_000    # the impact count stops here (index-only scan of th
 BUSY_JOB_TYPES = ("D1_SYNC", "FORECAST_REFRESH", "CANDIDATE_TRAIN", "TRAIN_PUBLISH", "FORECAST_EXPORT", "SPIKE_LINES",
                   "ACCURACY_REPORT")
 MAX_LISTED = 10             # jobs / stale_ignored listed in a busy answer (stale_ignored_total gives the full count)
-BLOCKED_WINDOWS_VN = (("23:45", "00:15"), ("00:45", "03:45"))      # production slots (Vietnam time), end excluded
+# production slots (Vietnam time), end excluded: the DEFAULT of schedule.ops_blocked_windows (1.4.18; blocked_windows() reads it)
+BLOCKED_WINDOWS_VN = (("23:45", "00:15"), ("00:45", "03:45"))
 STALE_MIN_S = 6 * 3600      # an active job row older than this (and the training timeout + STALE_TRAIN_MARGIN_S) ...
 STALE_TRAIN_MARGIN_S = 600  # ... with no live thread in this process does not block (same margin as ml/sel2/store.py)
 COVERAGE_TIMEOUT_S = 30     # the preview's open-hours coverage scan is interrupted after this (estimate only)
 
 
-def _blocked_window() -> str | None:
+def blocked_windows(conn=None) -> tuple[tuple[str, str], ...]:
+    """1.4.18: the production windows as (start, end) pairs, Vietnam time: schedule.ops_blocked_windows (Advanced settings;
+    empty = none), by default the two slots of BLOCKED_WINDOWS_VN. Settings that cannot be read or a stored value that does
+    not parse: the default pairs (fail closed, the windows stay), logged by ss.tunable once."""
+    text = ss.tunable("schedule", "ops_blocked_windows", ",".join(f"{a}-{b}" for a, b in BLOCKED_WINDOWS_VN), conn)
+    try:
+        return ss.parse_blocked_windows(text)
+    except AppError:
+        return BLOCKED_WINDOWS_VN
+
+
+def _blocked_window(conn=None) -> str | None:
     t = now_vn().strftime("%H:%M")
-    for a, b in BLOCKED_WINDOWS_VN:
+    for a, b in blocked_windows(conn):
         if (a <= t < b) if a < b else (t >= a or t < b):
             return f"{a}-{b}"
     return None
@@ -100,7 +112,7 @@ def _busy_state(c, job_types: tuple[str, ...] = BUSY_JOB_TYPES) -> dict:
     """{busy, detail, window, jobs, stale_ignored, stale_ignored_total}; never raises, never writes. jobs and
     stale_ignored list at most MAX_LISTED rows. job_types: BUSY_JOB_TYPES here; 1.4.15 lot 2 (settings_advanced_routes)
     passes every job type."""
-    win = _blocked_window()
+    win = _blocked_window(c)
     rows = db.rows(c, f"SELECT id, job_type, status, created_at, started_at, stage_updated_at, next_attempt_at "
                       f"FROM job_runs WHERE job_type IN ({','.join('?' * len(job_types))}) "
                       f"AND status IN ({','.join('?' * len(ACTIVE_STATUSES))}) "

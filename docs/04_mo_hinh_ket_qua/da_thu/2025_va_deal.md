@@ -17,7 +17,7 @@ Nguồn: `docs\hoc_lai_2025_deal_20261030.md` (worktree CHOT).
 **Nhiệm vụ:** chủ dự án giao ngày 30/10/2026, gồm 7 giai đoạn.
 
 **Branch:** `feature/lgbm-2025-deal-20261030`.
-- Tạo từ `feature/lgbm-chot-20261029` (`495384b`, bản 1.3.1 đang cài), làm trong worktree `D:\Buymed\lgbm-chot-20261029`.
+- Tạo từ `feature/lgbm-chot-20261029` (`495384b`, bản 1.3.1 đang cài), làm trong worktree `<thư mục chứa dự án>\lgbm-chot-20261029`.
 
 **Quyền được giao:**
 
@@ -173,7 +173,7 @@ Mặc định = hành vi 1.3.1. Khóa mới không vào mapping hash; khóa mode
 #### 2.4 Prompt hoàn chỉnh của chủ dự án (30/10, khoảng 11:50) – thay mọi đoạn bổ sung trước
 
 Prompt mới thêm các quy tắc sau:
-- **Bản sao DB tạm** và file trung gian lớn đặt ở `D:\Buymed\tmp\`. Riêng bản sao `g1` (C:, scratchpad) và lần thử khôi phục của bước 1.2 đang chạy được giữ như cũ.
+- **Bản sao DB tạm** và file trung gian lớn đặt ở `<thư mục chứa dự án>\tmp\`. Riêng bản sao `g1` (C:, scratchpad) và lần thử khôi phục của bước 1.2 đang chạy được giữ như cũ.
 - **Khung tránh** cho mọi bước ghi production: 04:50–06:40 và 23:45–00:15.
 - **Quy tắc pin / máy thức dậy** (A4), kèm một dòng nhật ký mỗi lần dừng hoặc tiếp tục.
 - **LightGBM khi chạy cùng app:** `num_threads` = số nhân − 2 (máy có 12 nhân logic, nên là 10).

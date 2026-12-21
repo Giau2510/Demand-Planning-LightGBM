@@ -54,7 +54,7 @@ Quy ước trong các bảng:
 | Trigger | Một lần, `2026-10-18T19:05:00+07:00`, enabled | PASS |
 | Action | `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ...\scratchpad\p6\deploytask126.ps1`, có `-Target prod -Sha 0464EEDA...6171 -Day 2026-10-18 -WindowStart 19:00 -WindowEnd 22:00 -DeployDeadline 21:30 -D0Slot 18:00`. Tham số không chứa token hay credential. Working directory là `...\scratchpad\p6`. | PASS |
 | Script thực tế | Vẫn còn; SHA-256 `350F754B7B32A659E34276B2AF1F4A8145A37045FB718AD3717711ABA684B70E`, sửa lần cuối 18/10 16:59:10. Khớp bản đã diễn tập đạt (lần 3). | PASS |
-| Điều kiện chạy | User Giau Vo, Interactive, Limited; IgnoreNew; StartWhenAvailable; không đánh thức máy; giới hạn 4 giờ | PASS |
+| Điều kiện chạy | User <tài khoản Windows>, Interactive, Limited; IgnoreNew; StartWhenAvailable; không đánh thức máy; giới hạn 4 giờ | PASS |
 | Tiến trình deploy còn chạy | Không có (0 tiến trình PowerShell liên quan đến deploy, install, restore, rollback hay poller) | PASS |
 | Event log `Microsoft-Windows-TaskScheduler/Operational` | 0 sự kiện cho task này (lịch sử task có vẻ chưa được bật trên máy) | UNKNOWN |
 
@@ -67,11 +67,11 @@ Task không thể tự chạy lại:
 
 | Nguồn | Có tìm thấy | Nội dung chính |
 |---|---|---|
-| `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\result.json` | Có (25,308 byte, 19:20:27) | `status: DEPLOYED_AND_VERIFIED`; mọi bước `ok`; `failed: []`; `issues: []` |
+| `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p6\prod_state\result.json` | Có (25,308 byte, 19:20:27) | `status: DEPLOYED_AND_VERIFIED`; mọi bước `ok`; `failed: []`; `issues: []` |
 | `...\p6\prod_state\task.log` | Có | Diễn biến (giờ VN) ở bảng ngay dưới |
 | `...\p6\prod_state\done.json` | Có | `DEPLOYED_AND_VERIFIED`, `finished_vn 2026-10-18 19:20:27` |
 | `...\p6\prod_state\deploy_run.txt` | Có | Precheck OK → backup online → xác nhận → install 1.2.6 (migration 5 và 6) → `doctor` OK → `UPGRADE OK: 1.2.5 -> 1.2.6` |
-| `D:\Buymed\Lightgbm AI\logs\runtime\deploy-20261018-190932.log` (transcript chính thức của `deploy-upgrade.ps1`, nằm ngoài TEMP) | Có (108 dòng, kết thúc 20261018191633) | Cùng nội dung với `deploy_run.txt` |
+| `<thư mục dự án>\logs\runtime\deploy-20261018-190932.log` (transcript chính thức của `deploy-upgrade.ps1`, nằm ngoài TEMP) | Có (108 dòng, kết thúc 20261018191633) | Cùng nội dung với `deploy_run.txt` |
 | Mục K của `reports\demandforecast_v126_final_release_and_deploy.md` | Có | Task tự ghi lúc 19:20; khớp với `result.json` |
 | `poll_app.csv`, `poll_link.csv` | Có | Thời gian gián đoạn (mục 9) |
 | `pre.json`, `post.json`, `final.json` cùng các bản sao `pre.db`, `post.db`, `final.db` | Có | Fingerprint DB trước, sau và cuối cùng |
@@ -95,11 +95,11 @@ Các file trong TEMP chỉ là bằng chứng phụ. Kết luận của báo cá
 | Kiểm tra | Giá trị | Kết quả |
 |---|---|---|
 | `GET /api/health` (nội bộ) | `version 1.2.6` | PASS |
-| `GET /api/system/status` | version 1.2.6, `db_version` 6, nguồn `BIGQUERY`, forecast `FCR-20261018043737-798B4D` `PUBLISHED`, data dir `D:\Buymed\Lightgbm AI\data\runtime` | PASS |
+| `GET /api/system/status` | version 1.2.6, `db_version` 6, nguồn `BIGQUERY`, forecast `FCR-20261018043737-798B4D` `PUBLISHED`, data dir `<thư mục dự án>\data\runtime` | PASS |
 | `current.txt` | 1.2.6 | PASS |
 | Thư mục cài đặt | Có đủ 1.0.0 … 1.2.5 và 1.2.6. Bản 1.2.5 còn nguyên để rollback. | PASS |
 | `storage.json` | SHA-256 `8D79DBDDC960B10964F3B137F352D9AD54D39F08C52EF841418781ED00FDE047`, không đổi so với trước deploy | PASS |
-| DB | `D:\Buymed\Lightgbm AI\data\runtime\db\app.db`, 572,317,696 byte, WAL 0 byte | PASS |
+| DB | `<thư mục dự án>\data\runtime\db\app.db`, 572,317,696 byte, WAL 0 byte | PASS |
 | `data-check` (1.2.6, mode=ro) | `WARN`, 24 kiểm tra. Chỉ một WARN, có từ trước: `forecast_series_meta` của run cũ `FCR-20261014080621-8D88F1`. | PASS (không có lỗi mới) |
 
 ## 6. Backup và checksum artifact
@@ -183,7 +183,7 @@ Chỉ thao tác đọc:
 Probe ghi chỉ đi qua proxy và link, tới đường dẫn không tồn tại `/api/__readonly_probe`. Proxy chặn trước khi chuyển tiếp (405), nên không có request nào tới app.
 
 File đã ghi:
-- trong `C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p7\`:
+- trong `C:\Users\<tài khoản Windows>\AppData\Local\Temp\claude\<thư mục dự án (tên đã mã hóa)>\672ca914-ddf0-41a6-b294-d1210c881018\scratchpad\p7\`:
   - script `dayend_check.ps1`;
   - kết quả `prod_check_recovery.json`, `dayend_check.json`;
   - hai DB giải nén từ backup trong `bk\`, mỗi file khoảng 560 MB;

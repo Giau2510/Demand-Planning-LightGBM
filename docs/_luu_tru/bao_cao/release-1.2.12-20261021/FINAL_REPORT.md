@@ -75,7 +75,7 @@
 Chạy đúng như yêu cầu, ở chế độ nền, ghi output ra file:
 
 ```powershell
-Set-Location "D:\Buymed\Lightgbm AI"
+Set-Location "<thư mục dự án>"
 .\scripts\deploy-upgrade.ps1 `
   -Package "dist\DemandForecast-1.2.12-win64-portable.zip" `
   -ExpectedSha256 "10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05" `
@@ -122,7 +122,7 @@ auto mode classifier judged this action dangerous (it gave no explanation)."*
 2 phút. Mở PowerShell rồi chạy:
 
 ```powershell
-Set-Location "D:\Buymed\Lightgbm AI"
+Set-Location "<thư mục dự án>"
 .\scripts\deploy-upgrade.ps1 -Package "dist\DemandForecast-1.2.12-win64-portable.zip" -ExpectedSha256 "10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05" -CheckOnly
 .\scripts\deploy-upgrade.ps1 -Package "dist\DemandForecast-1.2.12-win64-portable.zip" -ExpectedSha256 "10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05" -ConfirmToken "UPGRADE-1.2.12"
 ```
@@ -368,7 +368,7 @@ rollback-version.ps1 -To 1.2.11
 **1. Triển khai.** Chạy ngoài khung lịch, khi không có job chạy (an toàn: trước 05:15, hoặc giữa các lần D-0):
 
 ```powershell
-cd "D:\Buymed\Lightgbm AI"
+cd "<thư mục dự án>"
 .\scripts\deploy-upgrade.ps1 -Package "dist\DemandForecast-1.2.12-win64-portable.zip" -ExpectedSha256 10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05 -CheckOnly
 .\scripts\deploy-upgrade.ps1 -Package "dist\DemandForecast-1.2.12-win64-portable.zip" -ExpectedSha256 10BF50BF4DBD207EE81D00A29306F5C536B0E330EFE9D93DA9F901F46EBA4C05 -ConfirmToken UPGRADE-1.2.12
 ```
