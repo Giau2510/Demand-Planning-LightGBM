@@ -1,6 +1,10 @@
 """LE2 Tet 2026 backtest scripts (scripts/le/bt_common.py, bt_replay_run.py, bt_score_ab.py, bt_sandbox_load.py):
 time gate, checkpoint resume, A/B scoring on a fake selection. No BigQuery, no app.db, no HEAVY_LOCK file."""
 import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -325,3 +329,219 @@ def test_learn_2025_reads_nothing_after_cutoff(tmp_path):
         lo, hi = lt1.window
         k = (pd.to_datetime(cells["target_date"]) - pd.Timestamp("2026-02-14")).dt.days.to_numpy()
         assert (inw == ((k >= lo) & (k <= hi))).all()
+
+
+# ================================================================== 1.4.19 (1419-3b): machine paths, no fixed D:\Buymed folder
+# The defaults are fixed at import time from DF_OPS_* / scripts\ops\ops_config.json, so each case runs a child Python
+# (-X utf8, NOT -I: it needs the environment) on a fake tree under tmp_path. No real data, no storage.json, no task.
+
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _clean_env(tmp_path, **extra):
+    """The machine's DF_OPS_* / DF_DATA_DIR removed; DF_OPS_CONFIG points to a file that does not exist; then `extra`."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DF_OPS_") and k not in ("DF_DATA_DIR", "DF_STORAGE_CONFIG")}
+    env["DF_OPS_CONFIG"] = str(tmp_path / "no_such_ops_config.json")
+    env["PYTHONUTF8"] = "1"
+    env.update({k: str(v) for k, v in extra.items()})
+    return env
+
+
+def _child(code, env, timeout=300):
+    return subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, text=True, encoding="utf-8",
+                          timeout=timeout, env=env, cwd=str(_ROOT))
+
+
+_BC = f"import sys; sys.path.insert(0, {str(LE)!r}); import bt_common as bc\n"
+
+
+def _bc_value(expr, env):
+    p = _child(_BC + f"print(repr({expr}))\n", env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    return p.stdout.strip()
+
+
+def _fake_worktree(tmp_path):
+    """<tmp>/main (with .git directory) and <tmp>/wt/n1 whose .git is a file 'gitdir: <main>/.git/worktrees/n1'."""
+    main = tmp_path / "Main Tree"
+    (main / ".git" / "worktrees" / "n1").mkdir(parents=True)
+    (main / "scripts" / "ops" / "runner").mkdir(parents=True)
+    wt = tmp_path / "wt" / "n1"
+    wt.mkdir(parents=True)
+    (wt / ".git").write_text("gitdir: " + (main / ".git" / "worktrees" / "n1").as_posix() + "\n", encoding="utf-8")
+    return main, wt
+
+
+def test_default_sandbox_is_under_df_ops_tmp(tmp_path):
+    t = tmp_path / "my tmp"
+    got = _bc_value("str(bc.DEFAULT_SBX)", _clean_env(tmp_path, DF_OPS_TMP=t))
+    assert got == repr(str(t / "le_bt_sbx"))
+
+
+def test_default_sandbox_from_the_config_file_and_env_wins(tmp_path):
+    cfg_tmp, env_tmp = tmp_path / "from_cfg", tmp_path / "from_env"
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps({"tmp": str(cfg_tmp)}), encoding="utf-8-sig")
+    env = _clean_env(tmp_path, DF_OPS_CONFIG=cfg)
+    assert _bc_value("str(bc.DEFAULT_SBX)", env) == repr(str(cfg_tmp / "le_bt_sbx"))
+    env["DF_OPS_TMP"] = str(env_tmp)
+    assert _bc_value("str(bc.DEFAULT_SBX)", env) == repr(str(env_tmp / "le_bt_sbx"))
+
+
+def test_default_sandbox_without_configuration_is_next_to_the_main_tree_never_inside_the_checkout(tmp_path):
+    main, wt = _fake_worktree(tmp_path)
+    got = _bc_value("str(bc.DEFAULT_SBX)", _clean_env(tmp_path, DF_OPS_PROJECT_ROOT=wt))
+    assert got == repr(str(tmp_path / "tmp" / "le_bt_sbx"))              # <parent of the MAIN tree>\tmp\le_bt_sbx
+    assert str(wt) not in got
+
+
+def test_default_exports_dir_is_under_df_ops_data_dir(tmp_path):
+    d = tmp_path / "app data"
+    got = _bc_value("str(bc.DEFAULT_EXPORTS_DIR)", _clean_env(tmp_path, DF_OPS_DATA_DIR=d))
+    assert got == repr(str(d / "exports" / "du_bao"))
+
+
+def test_default_exports_dir_falls_back_to_storage_json_data_dir(tmp_path):
+    d = tmp_path / "storage data"
+    sj = tmp_path / "storage.json"
+    sj.write_text(json.dumps({"data_dir": str(d)}), encoding="utf-8")
+    got = _bc_value("str(bc.DEFAULT_EXPORTS_DIR)", _clean_env(tmp_path, DF_OPS_STORAGE_JSON=sj))
+    assert got == repr(str(d / "exports" / "du_bao"))
+
+
+@pytest.mark.parametrize("storage", ["missing", "no_data_dir", "corrupt"])
+def test_default_exports_dir_without_a_data_folder_is_a_clear_error_only_when_read(tmp_path, storage):
+    sj = tmp_path / "storage.json"
+    if storage == "no_data_dir":
+        sj.write_text("{}", encoding="utf-8")
+    elif storage == "corrupt":
+        sj.write_text("{ nope", encoding="utf-8")
+    env = _clean_env(tmp_path, DF_OPS_STORAGE_JSON=sj)
+    # importing the module and using the other defaults needs no data folder
+    assert _bc_value("(bc.DEFAULT_SBX.name, bc.DEFAULT_RUNNER_DIR.name)", env) == "('le_bt_sbx', 'runner')"
+    p = _child(_BC + "try:\n    bc.DEFAULT_EXPORTS_DIR\nexcept RuntimeError as e:\n    print('RT:' + str(e))\n"
+               "else:\n    print('NO ERROR')\n", env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.startswith("RT:DEFAULT_EXPORTS_DIR: the data folder is unknown"), p.stdout
+    assert "DF_OPS_DATA_DIR" in p.stdout and "--exports-dir" in p.stdout
+
+
+def test_unknown_module_attribute_is_still_an_attribute_error(tmp_path):
+    out = _bc_value("(hasattr(bc, 'NO_SUCH_THING'), hasattr(bc, 'DEFAULT_SBX'))", _clean_env(tmp_path))
+    assert out == "(False, True)"
+
+
+def test_default_runner_dir_is_the_main_trees_not_the_worktrees(tmp_path):
+    main, wt = _fake_worktree(tmp_path)
+    got = _bc_value("str(bc.DEFAULT_RUNNER_DIR)", _clean_env(tmp_path, DF_OPS_PROJECT_ROOT=wt))
+    assert got == repr(str(main / "scripts" / "ops" / "runner"))
+    # a plain folder (its .git is a directory, or there is none) is its own main tree
+    for plain in (main, tmp_path / "plain"):
+        plain.mkdir(exist_ok=True)
+        got = _bc_value("str(bc.DEFAULT_RUNNER_DIR)", _clean_env(tmp_path, DF_OPS_PROJECT_ROOT=plain))
+        assert got == repr(str(plain / "scripts" / "ops" / "runner"))
+
+
+def test_main_root_reads_only_a_well_formed_worktree_pointer(tmp_path):
+    f = bc.ops_config._main_root
+    main, wt = _fake_worktree(tmp_path)
+    assert f(wt) == main and f(main) == main
+    for i, text in enumerate(["", "no pointer here", "gitdir:", "gitdir: " + (tmp_path / "x" / "modules" / "n").as_posix(),
+                              "gitdir: " + (main / ".git" / "other" / "n1").as_posix()]):
+        d = tmp_path / f"bad{i}"
+        d.mkdir()
+        (d / ".git").write_text(text, encoding="utf-8")
+        assert f(d) == d, text                                           # anything else: the folder itself (fail closed)
+
+
+def test_snapshot_script_root_is_the_main_tree_from_a_worktree(tmp_path):
+    main, wt = _fake_worktree(tmp_path)
+    code = (f"import sys; sys.path.insert(0, {str(LE)!r}); import daily_ab_snapshot as d\n"
+            "print(repr((str(d.ROOT), str(d.NOTIFY_SCRIPT))))\n")
+    p = _child(code, _clean_env(tmp_path, DF_OPS_PROJECT_ROOT=wt), timeout=500)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.strip().splitlines()[-1] == repr((str(main), str(main / "scripts" / "ops" / "runner" / "notify.py")))
+
+
+@pytest.mark.parametrize("script", ["bt_replay_run.py", "bt_sandbox_load.py"])
+def test_help_works_without_any_data_folder(tmp_path, script):
+    env = _clean_env(tmp_path, DF_OPS_STORAGE_JSON=tmp_path / "absent_storage.json", DF_OPS_TMP=tmp_path / "t")
+    p = subprocess.run([sys.executable, "-X", "utf8", str(LE / script), "--help"], capture_output=True, text=True,
+                       encoding="utf-8", timeout=300, env=env, cwd=str(tmp_path))
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "usage:" in p.stdout and "--exports-dir" in p.stdout
+    assert "RuntimeError" not in p.stderr and "Traceback" not in p.stderr
+
+
+def test_sandbox_load_plan_only_needs_no_data_folder_and_creates_nothing(tmp_path):
+    t = tmp_path / "t"
+    env = _clean_env(tmp_path, DF_OPS_STORAGE_JSON=tmp_path / "absent_storage.json", DF_OPS_TMP=t)
+    p = subprocess.run([sys.executable, "-X", "utf8", str(LE / "bt_sandbox_load.py"), "--plan-only"], capture_output=True,
+                       text=True, encoding="utf-8", timeout=300, env=env, cwd=str(tmp_path))
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "Traceback" not in p.stderr and not t.exists()
+
+
+# -- register-song-song-task.ps1: only the refusal and -Plan paths are run, never a registration
+
+_REG = LE / "register-song-song-task.ps1"
+_PS = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
+_win_ps = pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"), reason="Windows PowerShell only")
+
+
+def _ps(script, *args, cwd=None):
+    p = subprocess.run([*_PS, str(script), *args], capture_output=True, timeout=180, cwd=str(cwd or _ROOT))
+    return p.returncode, (p.stdout + p.stderr).decode("utf-8", errors="replace")
+
+
+@_win_ps
+def test_register_script_is_ascii_and_has_no_fixed_python_default():
+    src = _REG.read_bytes().decode("ascii")                              # raises on any non-ASCII byte
+    assert '[string]$Python = ""' in src
+
+
+@_win_ps
+def test_register_with_a_python_that_does_not_exist_exits_1_and_registers_nothing(tmp_path):
+    code, out = _ps(_REG, "-Plan", "-Python", str(tmp_path / "no" / "python.exe"))
+    assert code == 1, out
+    assert "python.exe not found" in out and "Nothing registered" in out
+    assert "Plan (nothing registered)" not in out                       # stopped before the plan / registration part
+
+
+def _fake_le_tree(tmp_path, worktree):
+    """A copy of the register script + a stub snapshot script in a fake repo: <root>/scripts/le."""
+    if worktree:
+        main, root = _fake_worktree(tmp_path)
+    else:
+        main = root = tmp_path / "plain_repo"
+        (root / ".git").mkdir(parents=True)
+    le = root / "scripts" / "le"
+    le.mkdir(parents=True)
+    shutil.copy2(_REG, le / _REG.name)
+    (le / "daily_ab_snapshot.py").write_text("# stub\n", encoding="ascii")
+    return main, root, le
+
+
+@_win_ps
+@pytest.mark.parametrize("worktree", [True, False])
+def test_register_default_python_is_the_main_trees_venv_from_a_worktree(tmp_path, worktree):
+    main, root, le = _fake_le_tree(tmp_path, worktree)
+    py = main / ".venv" / "Scripts" / "python.exe"
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")                                                  # only its existence is looked at
+    code, out = _ps(le / _REG.name, "-Plan")
+    assert code == 0, out
+    assert "Plan (nothing registered)" in out
+    assert str(py).lower() in out.lower()
+    if worktree:
+        assert str(root / ".venv").lower() not in out.lower()
+
+
+@_win_ps
+@pytest.mark.parametrize("worktree", [True, False])
+def test_register_without_the_default_python_exits_1_and_says_how_to_pass_it(tmp_path, worktree):
+    main, root, le = _fake_le_tree(tmp_path, worktree)                   # no .venv anywhere
+    code, out = _ps(le / _REG.name, "-Plan")
+    assert code == 1, out
+    assert "pass -Python" in out and "Nothing registered" in out
+    assert "Plan (nothing registered)" not in out

@@ -54,8 +54,11 @@ from app.ml.accuracy_report import classify_cells  # noqa: E402
 from app.ml.sel2.xlsx_stream import MAX_DATA_ROWS, Sheet, write_xlsx  # noqa: E402
 from app.timeutil import now_vn, today_vn  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops"))
+import ops_config  # noqa: E402  (machine paths)
+
 VERSION_NOTE = "daily_ab_snapshot v1 (B = app.holiday.parallel_export, reused unchanged)"
-ROOT = Path(r"D:\Buymed\Lightgbm AI")
+ROOT = ops_config._main_root(ops_config.PROJECT_ROOT)   # the MAIN working tree even from a git worktree (run\ is shared)
 NOTIFY_SCRIPT: Path | None = ROOT / "scripts" / "ops" / "runner" / "notify.py"
 DEFAULT_FACTORS = ROOT / "reports" / "le-tet" / "ket-qua" / "learned_2026only_group"
 DEFAULT_CALENDAR = ROOT / "reports" / "le-tet" / "lich_le_seed.csv"

@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--settings-url", default=SETTINGS_URL)
     ap.add_argument("--max-gib", type=float, default=MAX_GIB)
     ap.add_argument("--min-free-gib", type=float, default=bc.MIN_FREE_GIB)
-    ap.add_argument("--exports-dir", default=str(bc.DEFAULT_EXPORTS_DIR))
+    ap.add_argument("--exports-dir", default=None)   # default: bc.DEFAULT_EXPORTS_DIR, looked up only when needed
     ap.add_argument("--runner-dir", default=str(bc.DEFAULT_RUNNER_DIR))
     ap.add_argument("--skip-demand", action="store_true")
     ap.add_argument("--skip-openhours", action="store_true")
@@ -252,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     state_path = sbx / "load_state.json"
     state = bc.read_json(state_path, None) or {"batches": {}, "open_hours": None, "dry_runs": {}}
     build_db(sbx, sandbox_settings(source_settings(a.settings_json, None if a.settings_json else a.settings_url), a.max_gib))
-    exports = Path(a.exports_dir)
+    exports = Path(a.exports_dir or bc.DEFAULT_EXPORTS_DIR)
     lock = None
     try:
         if a.dry_run:

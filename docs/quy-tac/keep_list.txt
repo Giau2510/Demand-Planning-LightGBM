@@ -1,5 +1,8 @@
 # keep_list.txt - danh sach GIU cua bo don scripts\ops\don_dep_dinh_ky.ps1 (-KeepListMaster; chu du an 18/11/2026)
 # Moi dong: mot duong dan hoac mau ky tu dai dien (* ?). Duong dan tuong doi tinh tu ProjectRoot (D:\Buymed\Lightgbm AI).
+# Dong "keep_list_format:2" (tu 1.4.19; khong phai muc giu, chi 1 lan) cho phep cac dong SAU no bat dau bang
+# %LOCALAPPDATA%\ hoac %USERPROFILE%\ (lay tu bien moi truong luc chay; khong ghi ten tai khoan Windows). Bien khac,
+# bien rong, '%' truoc dong do -> dong loi (fail-closed). Bo don truoc 1.4.19 tu choi dong nay -> khong xoa gi.
 # Dong bat dau bang # la chu thich; chu thich cuoi dong sau ' #' ghi ly do + ngay chot.
 # Bo don TU CHOI xoa muc trung / nam trong / chua (la thu muc cha cua) mot muc giu, hoac khop mau (ca thu muc to tien),
 # ghi dong KEEP_LIST va lam tiep muc khac. File thieu / rong / co dong loi -> bo don KHONG xoa gi (fail-closed), thoat 1.
@@ -10,6 +13,8 @@
 #     backup-20261014-102304-pre-storage-migration.zip, backup-20261023-001008-pre-migration-v9.zip,
 #     backup-20261029-022523-pre-migration-v10.zip, backup-20261103-174339-pre-migration-v11.zip
 #   v12: backup-20261109-201909-pre-migration-v12.zip xoa 17/11/2026 (reports\bao-cao\DON_O_D_20261117.log)
+
+keep_list_format:2
 
 # --- Sao luu (<ProjectRoot>\backups); zip giu thi .sha256 / config-* di kem cung duoc giu ---
 backups\backup-20261117-035441-pre-1414.zip*    # sao luu pre-1414 moi nhat (truoc lan cai ban dang chay 1.4.14); 18/11/2026
@@ -37,7 +42,7 @@ reports\backtest-ngay8-20-20261106              # 4b muc 3; 11/11/2026
 reports\cai-tien-20261031\package               # 4b muc 4 (goi2_CUOI); 11/11/2026
 reports\don-dot-bien                            # 4b muc 5; 11/11/2026
 archive\worktrees\ban-143_20261107.zip          # 4b muc 6; 11/11/2026
-C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\85d15b29-98c8-4fc7-bc4c-821aaa1df5dd\scratchpad\g1  # 4b muc 7 (ban sao DB g1); 11/11/2026
+%LOCALAPPDATA%\Temp\claude\d--Buymed-Lightgbm-AI\85d15b29-98c8-4fc7-bc4c-821aaa1df5dd\scratchpad\g1  # 4b muc 7 (ban sao DB g1); 11/11/2026
 
 # --- Bao cao / goi can giu ---
 reports\danh-gia-sku-30-ngay                    # U8 danh gia SKU 30 ngay; 18/11/2026
@@ -49,7 +54,7 @@ reports\ket-noi-du-lieu                         # 18/11/2026
 reports\bao-cao                                 # bao cao + ban sao luu bo don; 18/11/2026
 
 # --- Phien Claude Code ---
-C:\Users\Giau Vo\AppData\Local\Temp\claude\d--Buymed-Lightgbm-AI\145cefda-1716-4ca4-9121-024454354160  # U8 phien 145cefda (nhat ky runner dung ten phien nay); 11/11/2026
+%LOCALAPPDATA%\Temp\claude\d--Buymed-Lightgbm-AI\145cefda-1716-4ca4-9121-024454354160  # U8 phien 145cefda (nhat ky runner dung ten phien nay); 11/11/2026
 
 # --- Chinh bo don va danh sach giu ---
 docs\quy-tac\keep_list.txt                      # file nay; 18/11/2026
@@ -63,7 +68,7 @@ reports\backtest-ngay1-7-20261107               # U3; 11/11/2026
 archive\worktrees\ban-142_20261107.zip          # U4; 11/11/2026
 archive\worktrees\ban-144_20261107.zip          # U4; 11/11/2026
 archive\worktrees\*.zip                         # U5 (worktree da nen vao archive\worktrees); 18/11/2026
-C:\Users\Giau Vo\AppData\Local\Programs\DemandForecast\1.4.0  # U6 (tac vu DemandForecastCleanup tro vao); 11/11/2026
+%LOCALAPPDATA%\Programs\DemandForecast\1.4.0  # U6 (tac vu DemandForecastCleanup tro vao); 11/11/2026
 reports\cai-tien-deal-20261031                  # U2 (khong chac, GIU); 18/11/2026
 reports\cai-tien-dotbien-20261031               # U2 (khong chac, GIU); 18/11/2026
 

@@ -7,12 +7,14 @@
            on, battery allowed, 2 h time limit, no parallel instance. Keep this file ASCII-only.
 .PARAMETER Plan        Print the task definition, register / remove nothing.
 .PARAMETER Unregister  Remove the task.
-.PARAMETER Python      python.exe to run (default: D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe).
+.PARAMETER Python      python.exe to run (default: <main working tree>\.venv\Scripts\python.exe; the main tree is
+                       worked out from this file's place, a git worktree points back to its main folder; when that
+                       file does not exist nothing is registered: pass -Python).
 .PARAMETER Script      daily_ab_snapshot.py to run (default: the one next to this file).
 .PARAMETER ExtraArgs   Extra arguments appended to the command (default: --all).
 .EXAMPLE   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\le\register-song-song-task.ps1 -Plan
 #>
-param([switch]$Plan, [switch]$Unregister, [string]$Python = "D:\Buymed\Lightgbm AI\.venv\Scripts\python.exe",
+param([switch]$Plan, [switch]$Unregister, [string]$Python = "",
       [string]$Script = "", [string]$ExtraArgs = "--all")
 $ErrorActionPreference = "Stop"
 $TaskName = "DemandForecastSongSong"
@@ -25,9 +27,26 @@ if ($Unregister) {
 }
 
 if (-not $Script) { $Script = Join-Path $PSScriptRoot "daily_ab_snapshot.py" }
-foreach ($f in @($Python, $Script)) {
-    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { Write-Host "Not found: $f" -ForegroundColor Red; exit 1 }
+if (-not $Python) {
+    # <repo>\scripts\le -> <repo>; in a git worktree .git is a file "gitdir: <main>\.git\worktrees\<name>" -> <main>
+    $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $gitPath = Join-Path $root ".git"
+    if (Test-Path -LiteralPath $gitPath -PathType Leaf) {
+        $m = [regex]::Match((Get-Content -LiteralPath $gitPath -Raw), "gitdir:\s*(.+)")
+        if ($m.Success) {
+            $gd = $m.Groups[1].Value.Trim().Replace("/", "\")
+            if ((Split-Path -Leaf (Split-Path -Parent $gd)) -eq "worktrees") {
+                $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $gd))
+            }
+        }
+    }
+    $Python = Join-Path $root ".venv\Scripts\python.exe"
 }
+if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+    Write-Host "python.exe not found: $Python - pass -Python <path to python.exe>. Nothing registered." -ForegroundColor Red
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $Script -PathType Leaf)) { Write-Host "Not found: $Script" -ForegroundColor Red; exit 1 }
 $Script = (Resolve-Path -LiteralPath $Script).Path
 $workDir = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Script))
 foreach ($base in @((Join-Path $env:LOCALAPPDATA "Programs\DemandForecast"), (Join-Path $env:LOCALAPPDATA "DemandForecast"))) {

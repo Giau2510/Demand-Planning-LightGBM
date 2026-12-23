@@ -206,8 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--start", default="2026-01-11")
     ap.add_argument("--end", default="2026-02-19")
     ap.add_argument("--retention-days", type=int, default=36)
-    ap.add_argument("--exports-dir", default=str(bc.DEFAULT_EXPORTS_DIR),
-                    help="official export root (folder listing only: the 'Excel exported' signal)")
+    ap.add_argument("--exports-dir", default=None,
+                    help="official export root (folder listing only: the 'Excel exported' signal); default: <app data folder>\\exports\\du_bao")
     ap.add_argument("--runner-dir", default=str(bc.DEFAULT_RUNNER_DIR))
     ap.add_argument("--min-free-gib", type=float, default=bc.MIN_FREE_GIB)
     ap.add_argument("--max-units", type=int, help="stop after this many units (a batch <= 4 hours)")
@@ -243,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(console=False, filename="bt-replay.log")
     rep = Replay(sbx, out, start, end, a.retention_days)
     lock = bc.HeavyLock(RUN_NAME, Path(a.runner_dir), say=say)
-    exports = Path(a.exports_dir)
+    exports = Path(a.exports_dir or bc.DEFAULT_EXPORTS_DIR)   # default looked up only when the option is not given
     try:
         ck = run_units(units, out / "checkpoint.json", rep, excel_ready=lambda d: bc.excel_ready(exports, d),
                        resources=lambda: bc.resource_block(sbx, a.min_free_gib), lock=lock, on_sleep=rep.free,

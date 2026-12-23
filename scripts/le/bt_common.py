@@ -25,11 +25,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops"))
+import ops_config  # noqa: E402  (machine paths: DF_OPS_* env > scripts\ops\ops_config.json > computed default)
+
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 GIB = 1024 ** 3
-DEFAULT_SBX = Path(r"D:\Buymed\tmp\le_bt_sbx")
-DEFAULT_RUNNER_DIR = Path(r"D:\Buymed\Lightgbm AI\scripts\ops\runner")
-DEFAULT_EXPORTS_DIR = Path(r"D:\Buymed\Lightgbm AI\data\runtime\exports\du_bao")
+# the MAIN working tree even when run from a git worktree: HEAVY_LOCK / OPS_LOCK / run\ are not split per worktree
+_MAIN_ROOT = ops_config._main_root(ops_config.PROJECT_ROOT)
+DEFAULT_SBX = ops_config.get("tmp", _MAIN_ROOT.parent / "tmp") / "le_bt_sbx"     # outside the git tree
+DEFAULT_RUNNER_DIR = _MAIN_ROOT / "scripts" / "ops" / "runner"
 MIN_FREE_GIB = 38.0          # owner: drive D floor 37 GiB (as Windows shows it) + 1 GiB margin before each unit / batch
 MIN_RAM_MB = 3072
 POLL_S = 600                 # re-check of the "Excel exported" signal while inside 00:40 -> Excel
@@ -43,6 +47,18 @@ HARD = (((23, 45), (0, 15), True), ((0, 45), (3, 45), False))
 def now_vn() -> datetime:
     """Vietnam wall clock, naive (the gate works on naive Vietnam times)."""
     return datetime.now(VN).replace(tzinfo=None)
+
+
+def __getattr__(name: str):
+    """DEFAULT_EXPORTS_DIR = <app data folder>\\exports\\du_bao (DF_OPS_DATA_DIR / ops_config.json "data_dir" / storage.json,
+    read only), resolved on first use so that importing this module needs no storage.json; never a guessed path."""
+    if name == "DEFAULT_EXPORTS_DIR":
+        try:
+            return ops_config.data_dir() / "exports" / "du_bao"
+        except (OSError, ValueError, RuntimeError) as e:
+            raise RuntimeError("DEFAULT_EXPORTS_DIR: the data folder is unknown (" + str(e) + "); set DF_OPS_DATA_DIR "
+                               "or pass --exports-dir") from e
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # ------------------------------------------------------------------ environment

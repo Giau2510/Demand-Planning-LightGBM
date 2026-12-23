@@ -298,7 +298,12 @@ def sheet_dimensions(p: Path) -> dict:
 
 
 def _load_common():
-    for base in (REPO / "scripts" / "ops" / "runner", Path(r"D:\Buymed\Lightgbm AI\scripts\ops\runner")):
+    ops = str(REPO / "scripts" / "ops")
+    if ops not in sys.path:
+        sys.path.insert(0, ops)
+    import ops_config
+    main_root = ops_config._main_root(ops_config.PROJECT_ROOT)        # the main working tree when run from a worktree
+    for base in (REPO / "scripts" / "ops" / "runner", main_root / "scripts" / "ops" / "runner"):
         f = base / "common.py"
         if f.is_file() and "def heavy_lock" in f.read_text(encoding="utf-8"):
             dont0, path0 = sys.dont_write_bytecode, list(sys.path)

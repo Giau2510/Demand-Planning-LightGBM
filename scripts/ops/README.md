@@ -68,7 +68,7 @@ Priority: env `DF_OPS_<KEY>` > `scripts\ops\ops_config.json` (optional, kept out
 | `venv` | `<project_root>\.venv\Scripts\python.exe` |
 | `reports` | `<project_root>\reports` |
 | `status_md` | `<project_root>\STATUS.md` |
-| `tmp` | `<project_root>\..\tmp` (restore tests, watchdog ignore path) |
+| `tmp` | `<project_root>\..\tmp` (restore tests, watchdog ignore path); the cleanup `don_dep_dinh_ky.ps1` reads `DF_OPS_TMP` / `"tmp"` too but never uses this default (1.4.19) |
 | `worktrees` / `ban` | `<project_root>\..` / `<worktrees>\ban-<version>` (cai_14x release worktree) |
 | `ops_lock` | `<main working tree>\run\OPS_LOCK` (env `DF_OPS_LOCK` also accepted) |
 | `data_dir`, `backups` | `data_dir` / `backups_dir` of storage.json |
@@ -105,10 +105,15 @@ exist and the installed script has these parameters.
 
 Master keep list (owner 18/11/2026): `<ProjectRoot>\docs\quy-tac\keep_list.txt` (`-KeepListMaster` overrides it), one
 path or wildcard pattern (`*` `?`) per line, relative to `<ProjectRoot>`, `#` comment lines and ` #` end-of-line comments
-(reason + date). It is checked right before every deletion of every group (`Test-KeepListBlocked`, also before
-`prune-artifacts.ps1 -Apply`): a candidate that equals, lies inside or contains a kept path, or that (or a parent folder)
-matches a pattern, or a folder holding (at any depth) an entry that matches a pattern (`contains kept (pattern)`; a folder
-that cannot be listed counts as kept), is not deleted and logged as a `KEEP_LIST` line; a kept backup zip keeps its
+(reason + date). 1.4.19: the line `keep_list_format:2` (not an entry, at most once) lets the lines after it start with
+`%LOCALAPPDATA%\` or `%USERPROFILE%\` (environment of the run; the value must be a full path with a drive, without `*`
+`?`), so the list names no Windows account; `%` before that line, any other variable, an empty or unexpanded variable
+is a bad line (fail-closed); a list WITHOUT the format line whose path has two `%` signs (e.g. `50%done\x%y`) is now a bad line too (before 1.4.19 it was plain text). A cleaner older than 1.4.19 (e.g. the installed copy run by `don_dep_current.ps1`) rejects
+the format line (`':' inside the path`) and also fails closed instead of keeping a wrong path. It is checked right
+before every deletion of every group (`Test-KeepListBlocked`, also before `prune-artifacts.ps1 -Apply`): a candidate
+that equals, lies inside or contains a kept path, or that (or a parent folder) matches a pattern, or a folder holding
+(at any depth) an entry that matches a pattern (`contains kept (pattern)`; a folder that cannot be listed counts as
+kept), is not deleted and logged as a `KEEP_LIST` line; a kept backup zip keeps its
 companions. Missing, empty or unreadable list (one bad line is enough) -> fail-closed: nothing deleted, exit 1, with
 `-Apply` one notice through `runner\notify.py` (`<ProjectRoot>\.venv` python): `notice_status` sent only when notify.py
 exits 0, else `failed` (logged `BAO THAT BAI / notify FAILED`) and the next `-Apply` run tries again. Every run prints
@@ -187,7 +192,7 @@ Keep list patterns (S1, 1.4.15): a backtick in a folder name before the first wi
 | backups | `<project>\backups` zips (+ `.sha256` / `config-*`) except: newest overall, last 7 days, per current / previous version the newest `*-pre-<ver without dots>.zip`, the newest backup before its install and those within 20 min before it. |
 | exports | day folders outside the 30 newest AND older than 30 days; `du_bao_<day>_v<K>_bo.xlsx` of kept days older than 3 days while a newer `du_bao_<day>_v<M>.xlsx` (M > K) exists (else kept_uncertain; a `_TAM` file does not count). |
 | logs | files older than 30 days, archived to `logs-archive-YYYYMM.zip` first (unchanged). |
-| tmp | `D:\Buymed\tmp` entries older than `-TmpMinAgeHours` (default 24) not used by a process (unchanged); names in `-TmpKeep` are kept. |
+| tmp | entries of the machine's tmp folder older than `-TmpMinAgeHours` (default 24) not used by a process (unchanged); names in `-TmpKeep` are kept. The folder (1.4.19, no fixed default) is, by priority: `-TmpRoot`, env `DF_OPS_TMP`, key `"tmp"` of `scripts\ops\ops_config.json` (`DF_OPS_CONFIG` = another file); env / config must be a full path. None of them (or an unreadable config / not a JSON object / `"tmp"` not a string: one warning) -> no folder, never guessed: the default run skips the group (`tmp group skipped: ...`, exit unchanged); `-Groups` naming tmp or `-TmpKeep` -> exit 2, nothing done. Report `tmp_root_source` = explicit / env / config / none. The drive root / UNC share root (`\\server\share`; a folder inside a share is allowed) / project / data / `%LOCALAPPDATA%` refusals and "not a valid path" (exit 2) apply whatever the source. |
 | deploy_temp | `%TEMP%\DemandForecast-deploy-*` older than 1 day, not on a process command line. |
 | reports | packaged folders: data files outside `package*` (unchanged); folders in `don_dep_ket_luan.txt`: .parquet .pkl .npz .npy .log .tmp .feather and `_v<N>` files with a higher plain `_v<M>` (code / text .py .ps1 .sql .ipynb .sh .R .bat .md .json .txt .yaml .yml always kept; lettered `_v3b` variants and matches inside `package*` -> kept_uncertain); `don_dep_giu.txt` wins. |
 | installs | version folders other than current / previous; newer than current, not x.y.z or named in a scheduled task action -> kept_uncertain; used by a process -> kept; current.txt re-read before each deletion. The whole group is skipped (nothing selected) when the scheduled tasks or the process list cannot be read. |
@@ -197,7 +202,9 @@ Keep list patterns (S1, 1.4.15): a backtick in a folder name before the first wi
 
 `-Groups a,b` runs only the named groups (unknown name -> exit 2). A `-TmpKeep` / `-ClaudeKeep` entry that matches no
 entry / session folder -> exit 2 (typo guard). tmp candidates are re-checked right before deletion (processes, age, DB in
-use). Owner-approved run 08/11:
+use). On the owner's PC the tmp group deletes nothing from 1.4.19 on until the owner creates
+`scripts\ops\ops_config.json` with `{"tmp": "D:\\Buymed\\tmp"}` (or adds `-TmpRoot D:\Buymed\tmp` to the command); the
+file is machine-specific, kept out of Git and not created by the release. Owner-approved run 08/11:
 `don_dep_dinh_ky.ps1 -Groups tmp,claude_temp -TmpMinAgeHours 12 -TmpKeep src148 -ClaudeKeep 145cefda,85d15b29 -Apply`;
 with `-Apply` the `.txt` report lists every candidate as `deleted <group> <GB> <path>` or
 `NOT deleted <group> <path> - <reason>`.

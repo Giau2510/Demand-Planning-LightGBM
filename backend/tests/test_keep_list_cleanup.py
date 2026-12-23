@@ -760,12 +760,18 @@ def test_real_keep_list_parses_without_a_bad_line(w: World):
     if src is None:
         pytest.skip("docs/quy-tac/keep_list.txt not found next to this checkout")
     raw = src.read_bytes()
+    text = raw.decode("utf-8-sig")
+    # 1.4.19: the owner's list uses keep_list_format:2 and never names a Windows account
+    assert re.search(r"^keep_list_format:2\s*(#.*)?$", text, re.M | re.I), "keep_list_format:2 line missing"
+    assert not [ln for ln in text.splitlines() if "c:\\users\\" in ln.lower()], "a line names C:\\Users\\"
     entries = []
-    for line in raw.decode("utf-8-sig").splitlines():
+    for line in text.splitlines():
         s = line.strip()
         if not s or s.startswith("#"):
             continue
         s = re.sub(r"\s#.*$", "", s).strip().replace("/", "\\")
+        if re.fullmatch(r"keep_list_format:\d+", s, re.I):            # 1.4.19 marker line: not an entry
+            continue
         entries.append(s)
         if re.match(r"^[A-Za-z]:\\", s):
             assert s.isascii(), f"absolute path not ASCII: {s!r}"
@@ -793,6 +799,269 @@ def test_cleanup_script_is_ascii_and_parses_as_powershell(tmp_path: Path):
     p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(chk),
                         str(CLEANUP)], capture_output=True, timeout=120)
     assert p.returncode == 0, (p.stdout + p.stderr).decode("utf-8", errors="replace")
+
+
+# ================================================================== 1.4.19 (1419-1): keep_list_format:2, %LOCALAPPDATA% / %USERPROFILE%
+# Fake trees only. The environment of the script run is set per call (env_extra); never the real %LOCALAPPDATA%.
+
+
+def _fmt2(*lines: str) -> list[str]:
+    return ["# list with the 1.4.19 marker", "keep_list_format:2", *lines]
+
+
+def _tree_for_percent(w: World) -> dict:
+    """tmp group (old entries directly under tmproot) + logs group (old files under proj\\logs): kept by exact path, inside a
+    kept folder, and a candidate folder that CONTAINS a kept file; some free candidates."""
+    t = w.tmproot
+    kept_dir, kept_file = _file(t / "kept_dir" / "f.txt"), _file(t / "kept_file.txt")
+    parent = _file(t / "parent_of_kept" / "sub" / "keepme.txt")
+    _file(t / "parent_of_kept" / "other.txt")
+    free_dir = _file(t / "free_dir" / "f.txt")
+    w.age(3, t / "kept_dir", kept_file, t / "parent_of_kept", t / "free_dir")
+    logs = w.p("logs")
+    old_log, single = _file(logs / "old.log"), _file(logs / "single.log")
+    kept_logs = _file(logs / "kept_logs" / "a.log"), _file(logs / "kept_logs" / "deep" / "b.log")
+    keepdeep, free_deep = _file(logs / "keepdeep" / "x" / "y.log"), _file(logs / "keepdeep" / "z" / "free.log")
+    w.age(45, logs)
+    return dict(kept_dir=kept_dir, kept_file=kept_file, parent=parent, free_dir=free_dir, old_log=old_log, single=single,
+                kept_logs=kept_logs, keepdeep=keepdeep, free_deep=free_deep)
+
+
+def _percent_keep_lines(prefix: str) -> list[str]:
+    return [f"{prefix}tmproot\\kept_dir                 # (a) exact folder",
+            f"{prefix}tmproot\\kept_file.txt           # (a) exact file",
+            f"{prefix}tmproot\\parent_of_kept\\sub\\keepme.txt   # (c) the candidate parent_of_kept CONTAINS it",
+            f"{prefix}proj\\logs\\single.log",
+            f"{prefix}proj\\logs\\kept_logs             # (b) files inside a kept folder",
+            f"{prefix}proj\\logs\\keepdeep\\x"]
+
+
+def _check_percent_world(w: World, f: dict, rep: dict, var: str) -> None:
+    assert rep["keep_list"]["ok"] is True and not rep["keep_list"]["error"], rep["keep_list"]
+    assert _cands(rep, "tmp") == {_n(f["free_dir"].parent)}, _cands(rep, "tmp")
+    assert _cands(rep, "logs") == {_n(f["old_log"]), _n(f["free_deep"])}, _cands(rep, "logs")
+    bl = _blocked(rep)
+    for p in (f["kept_dir"].parent, f["kept_file"], f["parent"].parents[1], f["single"], *f["kept_logs"], f["keepdeep"]):
+        assert _n(p) in bl, (p, sorted(bl))
+    assert "is a kept path" in bl[_n(f["kept_dir"].parent)]["how"]
+    assert "contains kept" in bl[_n(f["parent"].parents[1])]["how"]
+    assert "inside kept" in bl[_n(f["kept_logs"][1])]["how"]
+    # the matched entry text is the line as written (with %VAR%), not the expanded one
+    assert f"%{var}%".lower() in bl[_n(f["kept_dir"].parent)]["entry"].lower()
+    assert rep["keep_list"]["blocked_count"] == len(bl)
+
+
+@pytest.mark.parametrize("var", ["USERPROFILE", "LOCALAPPDATA"])
+def test_p19_percent_variable_entries_block_exact_inside_and_containing_candidates_plan_and_apply(w: World, var: str):
+    f = _tree_for_percent(w)
+    # the variable points at the fake root, so %VAR%\tmproot\... and %VAR%\proj\logs\... are the fake paths
+    env = {var: str(w.root)}
+    w.write_keep(_fmt2(*_percent_keep_lines(f"%{var}%\\")))
+    code, out, rep = w.run("tmp,logs", env_extra=env)
+    assert code == 0, out
+    assert rep["mode"] == "DRY_RUN" and rep["keep_list"]["entries"] == 6          # the marker line is not an entry
+    _check_percent_world(w, f, rep, var)
+    assert "KEEP_LIST ERROR" not in out
+    # control: the same list written with the absolute paths gives the same plan
+    w.write_keep(_fmt2(*_percent_keep_lines(str(w.root) + "\\")))
+    code, out, rep2 = w.run("tmp,logs", env_extra=env)
+    assert code == 0, out
+    assert _cands(rep2, "tmp") == _cands(rep, "tmp") and _cands(rep2, "logs") == _cands(rep, "logs")
+    assert set(_blocked(rep2)) == set(_blocked(rep))
+    # apply with the percent list: only the free candidates go
+    w.write_keep(_fmt2(*_percent_keep_lines(f"%{var}%\\")))
+    code, out, rep = w.run("tmp,logs", apply=True, env_extra=env)
+    assert code == 0, out
+    assert rep["totals"]["deleted_count"] == 3, (rep["totals"], out)
+    _gone(f["free_dir"].parent, f["old_log"], f["free_deep"])
+    _alive(f["kept_dir"], f["kept_file"], f["parent"], f["parent"].parents[1] / "other.txt", f["single"], *f["kept_logs"],
+           f["keepdeep"])
+
+
+def test_p19_variable_name_in_lower_case_and_marker_in_upper_case_are_accepted(w: World):
+    f = _tree_for_percent(w)
+    lines = ["# list", "KEEP_LIST_FORMAT:2   # marker, any case", r"%localappdata%\tmproot\kept_dir", r"%UserProfile%\tmproot\kept_file.txt"]
+    w.write_keep(lines)
+    code, out, rep = w.run("tmp", env_extra={"LOCALAPPDATA": str(w.root), "USERPROFILE": str(w.root)})
+    assert code == 0, out
+    assert rep["keep_list"]["ok"] is True and rep["keep_list"]["entries"] == 2
+    assert _cands(rep, "tmp") == {_n(f["free_dir"].parent), _n(f["parent"].parents[1])}
+    assert {_n(f["kept_dir"].parent), _n(f["kept_file"])} <= set(_blocked(rep))
+
+
+def test_p19_wildcard_entries_after_a_percent_prefix_block_claude_sessions(w: World):
+    """Three lines like the real keep list (Temp\\claude\\...) with a fake %LOCALAPPDATA% that holds the fake Claude temp."""
+    la2 = w.root / "LA2"
+    shutil.copytree(w.la, la2)
+    w.claude = la2 / "Temp" / "claude"
+    proj_dir = w.claude / "projx"
+    sid_exact, sid_contains = "145cefda-0000-4000-8000-000000000001", "85d15b29-0000-4000-8000-000000000002"
+    sid_pat, sid_star = "9a9a9a9a-0000-4000-8000-000000000003", "bbbbbbbb-0000-4000-8000-000000000004"
+    sid_old = "aaaaaaaa-0000-4000-8000-000000000005"
+    for sid in (sid_exact, sid_contains, sid_pat, sid_star, sid_old):
+        _file(proj_dir / sid / "a.txt")
+    _file(proj_dir / sid_contains / "scratchpad" / "g1" / "db.txt")
+    _file(proj_dir / sid_star / "scratchpad" / "x.txt")
+    w.age(2, *(proj_dir / s for s in (sid_exact, sid_contains, sid_pat, sid_star, sid_old)))
+    w.write_keep(_fmt2(f"%LOCALAPPDATA%\\Temp\\claude\\projx\\{sid_exact}      # (a) exact session folder",
+                       f"%LOCALAPPDATA%\\Temp\\claude\\projx\\{sid_contains}\\scratchpad\\g1    # (c) the session contains it",
+                       "%LOCALAPPDATA%\\Temp\\claude\\projx\\9a9a9a9a-*                         # pattern: name",
+                       "%LOCALAPPDATA%\\Temp\\claude\\projx\\*\\scratchpad                     # pattern in the middle"))
+    env = {"LOCALAPPDATA": str(la2)}
+    code, out, rep = w.run("claude_temp", env_extra=env)
+    assert code == 0, out
+    assert rep["keep_list"]["ok"] is True and rep["keep_list"]["entries"] == 4
+    assert _cands(rep, "claude_temp") == {_n(proj_dir / sid_old)}, _cands(rep, "claude_temp")
+    bl = _blocked(rep)
+    for sid in (sid_exact, sid_contains, sid_pat, sid_star):
+        assert _n(proj_dir / sid) in bl, (sid, sorted(bl))
+    code, out, rep = w.run("claude_temp", apply=True, env_extra=env)
+    assert code == 0, out
+    assert rep["totals"]["deleted_count"] == 1
+    _gone(proj_dir / sid_old)
+    _alive(*(proj_dir / s / "a.txt" for s in (sid_exact, sid_contains, sid_pat, sid_star)))
+
+
+# (id, keep list lines, text expected in the error). Every one is exit 1, KEEP_LIST ERROR, nothing deleted.
+_P19_BAD = [
+    ("temp", _fmt2(r"%TEMP%\x"), "not allowed"),
+    ("appdata", _fmt2(r"%APPDATA%\x"), "not allowed"),
+    ("foo", _fmt2(r"%FOO%\x"), "not allowed"),
+    ("no_backslash_after", _fmt2(r"%LOCALAPPDATA%"), "not expanded"),
+    ("text_right_after", _fmt2(r"%LOCALAPPDATA%x\y"), "not expanded"),
+    ("variable_in_the_middle", _fmt2(r"logs\%LOCALAPPDATA%\x"), "not expanded"),
+    ("second_variable_left", _fmt2(r"%LOCALAPPDATA%\%x%\y"), "not expanded"),
+    ("percent_without_marker", ["# no marker", r"%LOCALAPPDATA%\x"], "keep_list_format:2"),
+    ("percent_before_marker", ["# list", r"%LOCALAPPDATA%\x", "keep_list_format:2", r"logs\ok"], "keep_list_format:2"),
+    ("two_markers", ["keep_list_format:2", r"logs\ok", "keep_list_format:2"], "second keep_list_format"),
+    ("marker_1_then_2", ["keep_list_format:1", "keep_list_format:2", r"logs\ok"], "second keep_list_format"),
+    ("format_3", ["keep_list_format:3", r"logs\ok"], "not supported"),
+    ("format_0", ["keep_list_format:0", r"logs\ok"], "not supported"),
+    ("marker_without_entry", ["# only a marker", "keep_list_format:2", "# and a comment"], "no entry"),
+]
+
+
+@pytest.mark.parametrize("case", _P19_BAD, ids=[c[0] for c in _P19_BAD])
+def test_p19_bad_percent_or_marker_lines_are_keep_list_errors_exit_1_nothing_deleted(w: World, case):
+    _id, lines, frag = case
+    files = _fail_world(w)
+    w.fake_python()
+    w.write_keep(lines)
+    env = {"LOCALAPPDATA": str(w.la), "USERPROFILE": str(w.root)}
+    code, out, rep = w.run("tmp,logs", env_extra=env)
+    assert code == 1, out
+    assert "KEEP_LIST ERROR" in out and "NOT USABLE" in out
+    assert rep["keep_list"]["ok"] is False and frag in rep["keep_list"]["error"], rep["keep_list"]["error"]
+    assert _cands(rep, "tmp") == set() and _cands(rep, "logs") == set()
+    _alive(*files)
+    code, out, rep = w.run("tmp,logs", apply=True, env_extra=env)
+    assert code == 1, out
+    assert rep["totals"]["deleted_count"] == 0
+    _alive(*files)
+    assert not list(w.p("logs").glob("logs-archive-*.zip"))
+
+
+@pytest.mark.parametrize("var,value,frag", [("USERPROFILE", "", "is empty"), ("USERPROFILE", r"relative\dir", "not a full path"),
+                                            ("USERPROFILE", "C:foo", "not a full path"), ("USERPROFILE", "*", "not a full path"),
+                                            ("USERPROFILE", r"C:\a*b", "contains * or ?"),
+                                            ("LOCALAPPDATA", r"relative\dir", "not a full path")])
+def test_p19_variable_that_is_empty_relative_or_has_a_wildcard_deletes_nothing_exit_1(w: World, var: str, value: str, frag: str):
+    files = _fail_world(w)
+    w.write_keep(_fmt2(f"%{var}%\\x"))
+    env = {"LOCALAPPDATA": str(w.la), "USERPROFILE": str(w.root)}
+    env[var] = value
+    # reviewer 1419-1-R: the keep list IS read in every case (checked), so a report, a failed keep list and the exact
+    # reason are required; a script that failed earlier for another reason must not pass this test
+    code, out, rep = w.exec(w._args("tmp,logs", True, "explicit", None), env_extra=env, report=False)
+    assert code == 1, out
+    _alive(*files)
+    assert rep is not None, out
+    assert rep["totals"]["deleted_count"] == 0
+    assert rep["keep_list"]["ok"] is False and frag in rep["keep_list"]["error"], rep["keep_list"]["error"]
+    assert "KEEP_LIST ERROR" in out
+
+
+def test_p19_a_single_percent_in_a_name_is_valid_with_the_marker(w: World):
+    f = _tree_for_percent(w)
+    w.write_keep(_fmt2(r"reports\50%done", r"tmproot\50%done\sub", f"{w.tmproot}\\kept_dir"))
+    code, out, rep = w.run("tmp", env_extra={"LOCALAPPDATA": str(w.la), "USERPROFILE": str(w.root)})
+    assert code == 0, out
+    assert rep["keep_list"]["ok"] is True and not rep["keep_list"]["error"] and rep["keep_list"]["entries"] == 3
+    assert _n(f["kept_dir"].parent) in _blocked(rep) and "KEEP_LIST ERROR" not in out
+    assert _n(f["free_dir"].parent) in _cands(rep, "tmp")
+
+
+def test_p19_the_marker_line_is_not_an_entry_and_is_not_a_kept_path(w: World):
+    f = _tree_for_percent(w)
+    w.write_keep(["# c", "", "keep_list_format:2     # marker with a comment", "", f"{w.tmproot}\\kept_dir", "# end"])
+    code, out, rep = w.run("tmp")
+    assert code == 0, out
+    assert rep["keep_list"]["entries"] == 1, rep["keep_list"]
+    # nothing is blocked because of the marker: only the one real entry
+    assert list(_blocked(rep)) == [_n(f["kept_dir"].parent)] and rep["keep_list"]["blocked_count"] == 1
+    # a plain list without a marker keeps working (format 1 is the default)
+    w.write_keep(["# c", f"{w.tmproot}\\kept_dir"])
+    code, out, rep = w.run("tmp")
+    assert code == 0 and rep["keep_list"]["entries"] == 1, out
+    # explicit format 1 is accepted too
+    w.write_keep(["keep_list_format:1", f"{w.tmproot}\\kept_dir"])
+    code, out, rep = w.run("tmp")
+    assert code == 0 and rep["keep_list"]["entries"] == 1 and rep["keep_list"]["ok"] is True, out
+
+
+def test_p19_changed_keep_list_or_changed_variable_after_the_dry_run_refuses_apply(w: World):
+    f = _tree_for_percent(w)
+    w.write_keep(_fmt2(r"%USERPROFILE%\tmproot\kept_dir"))
+    env = {"USERPROFILE": str(w.root)}
+    code, out, rep = w.plan("tmp", env_extra=env)
+    assert code == 0, out
+    ph, kh = _hashes(out)
+    assert ph and kh and kh == _sha(w.keep_file.read_bytes())
+    olds = [f["kept_dir"].parent, f["free_dir"].parent, f["parent"].parents[1], f["kept_file"]]
+    # (1) the keep list file changed -> the old -KeepListHash is refused (exit 2)
+    new = w.keep_file.read_bytes() + b"# a note\r\n"
+    w.keep_file.write_bytes(new)
+    code, out, rep = w.run("tmp", apply=True, hashes=(ph, kh), env_extra=env)
+    assert code == 2, out
+    assert rep["mode"] == "APPLY_REFUSED"
+    assert any("keep_list changed after the plan" in r and kh in r and _sha(new) in r for r in _reasons(rep)), _reasons(rep)
+    _no_delete(rep, olds)
+    # (2) same file, but %USERPROFILE% points elsewhere at apply time: the expanded entry no longer blocks kept_dir -> the
+    # plan changed -> refused (exit 2) although the keep list hash is the same
+    w.keep_file.write_bytes(new[:-len(b"# a note\r\n")])
+    alt = w.root / "alt_profile"
+    (alt / "tmproot").mkdir(parents=True)
+    code, out, rep = w.run("tmp", apply=True, hashes=(ph, kh), env_extra={"USERPROFILE": str(alt)})
+    assert code == 2, out
+    assert any(r.startswith("plan changed") for r in _reasons(rep)), _reasons(rep)
+    _no_delete(rep, olds)
+    # (3) unchanged file and variable: the printed hashes are accepted
+    code, out, rep = w.run("tmp", apply=True, hashes=(ph, kh), env_extra=env)
+    assert code == 0, out
+    _alive(f["kept_dir"])                                                 # the only kept entry
+    _gone(f["free_dir"].parent, f["kept_file"], f["parent"].parents[1])  # the other old entries were candidates
+
+
+def test_p19_the_1418_cleaner_rejects_the_new_marker_line_and_deletes_nothing(w: World):
+    git = shutil.which("git")
+    if not git:
+        pytest.skip("git not found")
+    p = subprocess.run([git, "show", "fda68c8:scripts/ops/don_dep_dinh_ky.ps1"], cwd=str(ROOT), capture_output=True, timeout=60)
+    if p.returncode != 0 or not p.stdout.strip():
+        pytest.skip("git show fda68c8:scripts/ops/don_dep_dinh_ky.ps1 gave no file: " + p.stderr.decode("utf-8", "replace")[:200])
+    old_script = p.stdout
+    assert b"keep_list_format" not in old_script                          # really the pre-1.4.19 script
+    f = _tree_for_percent(w)
+    (w.tool / CLEANUP.name).write_bytes(old_script)                       # the copy in the fake tool folder only
+    w.write_keep(_fmt2(f"{w.tmproot}\\kept_dir", r"%USERPROFILE%\tmproot\kept_file.txt"))
+    env = {"USERPROFILE": str(w.root)}
+    for apply in (False, True):
+        code, out, rep = w.run("tmp,logs", apply=apply, hashes="none", env_extra=env)
+        assert code == 1, out
+        assert "KEEP_LIST ERROR" in out and "keep_list_format:2" in out and "':' inside the path" in out, out
+        assert rep["keep_list"]["ok"] is False and rep["totals"]["deleted_count"] == 0
+        assert _cands(rep, "tmp") == set() and _cands(rep, "logs") == set()
+        _alive(f["kept_dir"], f["kept_file"], f["free_dir"], f["old_log"], f["free_deep"])
 
 
 # ================================================================== KL-8: S1 (wildcard in the middle of a pattern)
@@ -2822,3 +3091,411 @@ def test_b14_items_log_is_utf8_and_every_line_parses_with_diacritics_in_the_path
     assert [(i["phase"], i["action"]) for i in ln] == [("intent", "deleting"), ("result", "deleted")], ln
     assert any(i.get("action") == "archived" and i["path"].endswith(".zip") for i in parsed)
     _gone(*dirs, old)
+
+
+# ================================================================== 1.4.19 (1419-3a): no fixed -TmpRoot
+# By priority: -TmpRoot, env DF_OPS_TMP, key "tmp" of <ProjectRoot>\scripts\ops\ops_config.json (DF_OPS_CONFIG = another
+# file); none -> the tmp group is skipped. Fake trees only; the machine's DF_OPS_TMP / DF_OPS_CONFIG are removed per test.
+
+_NT_SKIP = "tmp group skipped: no -TmpRoot / DF_OPS_TMP / ops_config.json tmp"
+
+
+@pytest.fixture()
+def nw(tmp_path: Path, monkeypatch) -> World:
+    monkeypatch.delenv("DF_OPS_TMP", raising=False)
+    monkeypatch.delenv("DF_OPS_CONFIG", raising=False)
+    w = World(tmp_path)
+    w.write_keep(["# unrelated", r"reports\no_such_folder"])
+    return w
+
+
+def _nt_args(w: World, groups: str | None = None, extra: list[str] | None = None) -> list[str]:
+    """Like World._args but WITHOUT -TmpRoot (the folder comes from the extra args, env_extra or the config file)."""
+    args = ["-ProjectRoot", str(w.proj), "-ClaudeTempRoot", str(w.claude), "-ClaudeProjectsRoot", str(w.cproj),
+            "-KeepListMaster", str(w.keep_file)]
+    if groups:
+        args += ["-Groups", groups]
+    return args + (extra or [])
+
+
+def _nt_exec(w: World, groups: str | None = None, extra: list[str] | None = None, env_extra: dict | None = None,
+             apply: bool = False) -> tuple[int, str, dict | None]:
+    """A dry run, or (apply=True) a dry run and then -Apply with the hashes it printed. Returns the last run."""
+    args = _nt_args(w, groups, extra)
+    if apply:
+        _c, o, _r = w.exec(args, env_extra, report=False)
+        ph, kh = _hashes(o)
+        assert ph and kh, o
+        args = args + ["-Apply", "-PlanHash", ph, "-KeepListHash", kh]
+    return w.exec(args, env_extra, report=False)
+
+
+def _nt_config(w: World, text: str | bytes, name: str = "ops_config.json", bom: bool = False) -> Path:
+    f = w.proj / "scripts" / "ops" / name if name == "ops_config.json" else w.root / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    raw = text if isinstance(text, bytes) else text.encode("utf-8")
+    f.write_bytes((b"\xef\xbb\xbf" if bom else b"") + raw)
+    return f
+
+
+def _nt_cfg_json(path: Path) -> str:
+    return json.dumps({"tmp": str(path)})
+
+
+def _nt_warn_lines(out: str) -> list[str]:
+    """Console warnings (a line that starts with WARNING); the text summary repeats the text inline after TMP_ROOT."""
+    return [ln for ln in out.splitlines() if ln.strip().startswith("WARNING")]
+
+
+def _nt_old(folder: Path, name: str, w: World) -> Path:
+    """An old (3 days) entry directly under <folder>: a candidate of the tmp group."""
+    d = _file(folder / name / "f.txt").parent
+    w.age(3, d)
+    return d
+
+
+def test_p19b_no_source_skips_the_tmp_group_deletes_nothing_exit_0(nw: World):
+    w = nw
+    sibling = _nt_old(w.root / "tmp", "old_sibling", w)        # <parent of the project>\tmp: the old fixed default
+    code, out, rep = _nt_exec(w, apply=True)
+    assert code == 0, out
+    assert _NT_SKIP in out and "WARNING" not in out
+    assert rep is not None
+    assert rep["tmp_root"] is None and rep["tmp_root_source"] == "none" and not rep["tmp_root_warning"]
+    g = _groups(rep)["tmp"]
+    assert g["status"] == "skipped" and g["note"] == _NT_SKIP and not _list(g.get("candidates"))
+    _alive(sibling)
+
+
+def test_p19b_no_source_a_run_of_other_groups_prints_no_skip_line(nw: World):
+    code, out, rep = _nt_exec(nw, groups="logs")
+    assert code == 0, out
+    assert _NT_SKIP not in out
+    assert rep["tmp_root"] is None and rep["tmp_root_source"] == "none" and "tmp" not in _groups(rep)
+
+
+@pytest.mark.parametrize("groups", ["tmp", "tmp,logs", "Tmp"])
+def test_p19b_groups_tmp_without_a_source_is_refused_exit_2_nothing_done(nw: World, groups: str):
+    w = nw
+    sibling = _nt_old(w.root / "tmp", "old_sibling", w)
+    code, out, rep = _nt_exec(w, groups=groups)
+    assert code == 2, out
+    assert "without a tmp folder" in out and "Nothing done" in out
+    assert rep is None and not (w.proj / "logs" / "don_dep").exists()      # refused before any report / log
+    _alive(sibling)
+
+
+@pytest.mark.parametrize("groups", [None, "tmp", "logs"])
+def test_p19b_tmp_keep_without_a_source_is_refused_exit_2_nothing_done(nw: World, groups: str | None):
+    w = nw
+    sibling = _nt_old(w.root / "tmp", "x", w)
+    code, out, rep = _nt_exec(w, groups=groups, extra=["-TmpKeep", "x"])
+    assert code == 2, out
+    assert "without a tmp folder" in out and "Nothing done" in out
+    assert rep is None
+    _alive(sibling)
+
+
+def test_p19b_priority_explicit_then_env_then_config(nw: World):
+    w = nw
+    a = _nt_old(w.root / "tmp_explicit", "old_a", w)
+    b = _nt_old(w.root / "tmp_env", "old_b", w)
+    c = _nt_old(w.root / "tmp_cfg", "old_c", w)
+    _nt_config(w, _nt_cfg_json(c.parent))
+    env = {"DF_OPS_TMP": str(b.parent)}
+    # all three present: -TmpRoot wins
+    code, out, rep = _nt_exec(w, groups="tmp", extra=["-TmpRoot", str(a.parent)], env_extra=env)
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "explicit" and _n(rep["tmp_root"]) == _n(a.parent)
+    assert _cands(rep, "tmp") == {_n(a)}
+    # env + config: env wins
+    code, out, rep = _nt_exec(w, groups="tmp", env_extra=env)
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "env" and _n(rep["tmp_root"]) == _n(b.parent)
+    assert _cands(rep, "tmp") == {_n(b)}
+    # config only
+    code, out, rep = _nt_exec(w, groups="tmp")
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "config" and _n(rep["tmp_root"]) == _n(c.parent)
+    assert _cands(rep, "tmp") == {_n(c)} and not rep["tmp_root_warning"]
+    _alive(a, b, c)                                                        # dry runs only
+
+
+def test_p19b_an_empty_tmp_root_argument_is_the_same_as_none(nw: World):
+    w = nw
+    b = _nt_old(w.root / "tmp_env", "old_b", w)
+    code, out, rep = _nt_exec(w, groups="tmp", extra=["-TmpRoot", ""], env_extra={"DF_OPS_TMP": str(b.parent)})
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "env" and _cands(rep, "tmp") == {_n(b)}
+    code, out, rep = _nt_exec(w, extra=["-TmpRoot", "  "])
+    assert code == 0 and _NT_SKIP in out and rep["tmp_root_source"] == "none", out
+
+
+def test_p19b_an_explicit_tmp_root_does_not_look_at_a_bad_env_value(nw: World):
+    w = nw
+    a = _nt_old(w.root / "tmp_explicit", "old_a", w)
+    code, out, rep = _nt_exec(w, groups="tmp", extra=["-TmpRoot", str(a.parent)], env_extra={"DF_OPS_TMP": r"relative\dir"})
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "explicit" and not rep["tmp_root_warning"] and "WARNING" not in out
+    assert _cands(rep, "tmp") == {_n(a)}
+
+
+def test_p19b_plan_hash_is_the_same_for_the_same_folder_whatever_the_source_and_the_hashes_apply(nw: World):
+    w = nw
+    d = _nt_old(w.tmproot, "old_one", w)
+    other = _nt_old(w.root / "tmp_other", "old_one", w)
+    _nt_config(w, _nt_cfg_json(w.tmproot))
+    h = {}
+    for label, extra, env in (("explicit", ["-TmpRoot", str(w.tmproot)], {}), ("env", [], {"DF_OPS_TMP": str(w.tmproot)}),
+                              ("config", [], {})):
+        code, out, rep = _nt_exec(w, groups="tmp,logs", extra=extra, env_extra=env)
+        assert code == 0 and rep["tmp_root_source"] == label, out
+        h[label] = _hashes(out)
+        assert h[label][0] == rep["plan_hash"]
+    assert h["explicit"][0] and h["explicit"] == h["env"] == h["config"], h
+    # another folder is another plan
+    code, out, rep = _nt_exec(w, groups="tmp,logs", extra=["-TmpRoot", str(other.parent)])
+    assert code == 0 and _hashes(out)[0] != h["explicit"][0], out
+    # the hashes of the explicit dry run are accepted by an -Apply run that takes the folder from the environment
+    ph, kh = h["explicit"]
+    code, out, rep = _nt_exec(w, groups="tmp,logs", extra=["-Apply", "-PlanHash", ph, "-KeepListHash", kh],
+                              env_extra={"DF_OPS_TMP": str(w.tmproot)})
+    assert code == 0, out
+    assert rep["apply_gate"] == "MATCHED" and rep["tmp_root_source"] == "env"
+    _gone(d)
+    _alive(other)
+
+
+@pytest.mark.parametrize("value", ["tmp", r"relative\dir", r"..\tmp", "./tmp", r"\no_drive", "C:no_slash", "not a path"])
+def test_p19b_env_value_that_is_not_a_full_path_warns_once_and_is_no_source_never_the_config(nw: World, value: str):
+    w = nw
+    cfg_old = _nt_old(w.root / "tmp_cfg", "old_c", w)
+    _nt_config(w, _nt_cfg_json(cfg_old.parent))                            # a valid config must NOT replace a bad env value
+    env = {"DF_OPS_TMP": value}
+    code, out, rep = _nt_exec(w, env_extra=env, apply=True)                # default groups
+    assert code == 0, out
+    assert len(_nt_warn_lines(out)) == 1 and "DF_OPS_TMP is not a full path" in _nt_warn_lines(out)[0], out
+    assert _NT_SKIP in out
+    assert rep["tmp_root"] is None and rep["tmp_root_source"] == "none" and "DF_OPS_TMP" in rep["tmp_root_warning"]
+    _alive(cfg_old)
+    code, out, rep = _nt_exec(w, groups="tmp", env_extra=env)              # named: refused
+    assert code == 2 and "without a tmp folder" in out and len(_nt_warn_lines(out)) == 1, out
+    _alive(cfg_old)
+
+
+# (id, config text or bytes, text expected in the warning)
+_NT_BAD_CFG = [("corrupt", "{ this is not json", "unreadable"),
+               ("array", "[1, 2]", "not a JSON object"),
+               ("string_root", '"just a string"', "not a JSON object"),
+               ("number", '{"tmp": 5}', "not a non-empty string"),
+               ("null", '{"tmp": null}', "not a non-empty string"),
+               ("empty", '{"tmp": ""}', "not a non-empty string"),
+               ("blank", '{"tmp": "   "}', "not a non-empty string"),
+               ("list", '{"tmp": ["C:\\\\x"]}', "not a non-empty string"),
+               ("relative", '{"tmp": "tmp"}', "not a full path"),
+               ("relative_dots", '{"tmp": "..\\\\tmp"}', "not a full path")]
+
+
+@pytest.mark.parametrize("cfg", _NT_BAD_CFG, ids=[c[0] for c in _NT_BAD_CFG])
+def test_p19b_unusable_config_warns_once_tmp_is_skipped_exit_0_nothing_deleted(nw: World, cfg):
+    w = nw
+    sibling = _nt_old(w.root / "tmp", "old_sibling", w)
+    _nt_config(w, cfg[1])
+    code, out, rep = _nt_exec(w, apply=True)
+    assert code == 0, out
+    assert len(_nt_warn_lines(out)) == 1 and cfg[2] in _nt_warn_lines(out)[0], out
+    assert _NT_SKIP in out
+    assert rep["tmp_root"] is None and rep["tmp_root_source"] == "none" and cfg[2] in rep["tmp_root_warning"]
+    _alive(sibling)
+    code, out, rep = _nt_exec(w, groups="tmp")
+    assert code == 2 and "without a tmp folder" in out, out
+
+
+def test_p19b_config_without_a_tmp_key_is_no_source_and_no_warning_a_missing_default_file_too(nw: World):
+    w = nw
+    assert not (w.proj / "scripts" / "ops" / "ops_config.json").exists()          # default file absent: optional, silent
+    code, out, rep = _nt_exec(w)
+    assert code == 0 and _NT_SKIP in out and not _nt_warn_lines(out) and not rep["tmp_root_warning"], out
+    for text in ('{"other": "C:\\\\x"}', '{"tmpx": "C:\\\\x"}', '{"my_tmp": "C:\\\\x"}', "{}"):
+        _nt_config(w, text)
+        code, out, rep = _nt_exec(w)
+        assert code == 0 and _NT_SKIP in out and not _nt_warn_lines(out), (text, out)
+        assert rep["tmp_root_source"] == "none" and not rep["tmp_root_warning"]
+
+
+@pytest.mark.parametrize("key", ["TMP", "Tmp", "tMP"])
+def test_p19b_config_key_in_another_case_warns_once_and_is_no_source(nw: World, key: str):
+    w = nw
+    sibling = _nt_old(w.root / "tmp", "old_sibling", w)
+    _nt_config(w, json.dumps({key: str(w.root / "tmp")}))
+    code, out, rep = _nt_exec(w, apply=True)
+    assert code == 0, out
+    assert len(_nt_warn_lines(out)) == 1, out
+    assert "key must be lower case 'tmp' (ignored)" in _nt_warn_lines(out)[0] and f'"{key}"' in _nt_warn_lines(out)[0]
+    assert _NT_SKIP in out
+    assert rep["tmp_root"] is None and rep["tmp_root_source"] == "none" and "lower case" in rep["tmp_root_warning"]
+    _alive(sibling)
+    code, out, rep = _nt_exec(w, groups="tmp")
+    assert code == 2 and "without a tmp folder" in out, out
+
+
+def test_p19b_tmp_and_TMP_in_the_same_file_fail_closed_one_warning_no_source(nw: World):
+    # Windows PowerShell 5.1 ConvertFrom-Json refuses two keys that differ only by case: the file counts as unreadable
+    w = nw
+    c = _nt_old(w.root / "tmp_cfg", "old_c", w)
+    _nt_config(w, json.dumps({"TMP": str(w.root / "nowhere"), "tmp": str(c.parent)}))
+    code, out, rep = _nt_exec(w)
+    assert code == 0 and _NT_SKIP in out, out
+    assert len(_nt_warn_lines(out)) == 1 and "unreadable" in _nt_warn_lines(out)[0], out
+    assert rep["tmp_root"] is None and rep["tmp_root_source"] == "none"
+    _alive(c)
+
+
+@pytest.mark.parametrize("bom", [True, False])
+def test_p19b_config_with_or_without_a_bom_is_read(nw: World, bom: bool):
+    w = nw
+    c = _nt_old(w.root / "tmp_cfg", "old_c", w)
+    _nt_config(w, _nt_cfg_json(c.parent) + "\r\n", bom=bom)
+    code, out, rep = _nt_exec(w, groups="tmp")
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "config" and _cands(rep, "tmp") == {_n(c)} and not rep["tmp_root_warning"]
+
+
+def test_p19b_df_ops_config_points_to_another_file_a_missing_one_warns_and_the_default_file_is_not_read(nw: World):
+    w = nw
+    x = _nt_old(w.root / "tmp_x", "old_x", w)
+    y = _nt_old(w.root / "tmp_y", "old_y", w)
+    _nt_config(w, _nt_cfg_json(y.parent))                                  # <project>\scripts\ops\ops_config.json
+    other = _nt_config(w, _nt_cfg_json(x.parent), name="other_config.json")
+    code, out, rep = _nt_exec(w, groups="tmp", env_extra={"DF_OPS_CONFIG": str(other)})
+    assert code == 0, out
+    assert rep["tmp_root_source"] == "config" and _n(rep["tmp_root"]) == _n(x.parent) and _cands(rep, "tmp") == {_n(x)}
+    # a file that does not exist: no source (no fall back to the default file) and one WARNING
+    missing = w.root / "missing.json"
+    code, out, rep = _nt_exec(w, env_extra={"DF_OPS_CONFIG": str(missing)})
+    assert code == 0 and _NT_SKIP in out and rep["tmp_root_source"] == "none", out
+    assert len(_nt_warn_lines(out)) == 1 and "DF_OPS_CONFIG names no file" in _nt_warn_lines(out)[0], out
+    assert "missing.json" in rep["tmp_root_warning"] and rep["tmp_root"] is None
+    code, out, rep = _nt_exec(w, groups="tmp", env_extra={"DF_OPS_CONFIG": str(missing)})
+    assert code == 2 and "without a tmp folder" in out, out
+    # the env folder still beats DF_OPS_CONFIG
+    code, out, rep = _nt_exec(w, groups="tmp", env_extra={"DF_OPS_CONFIG": str(other), "DF_OPS_TMP": str(y.parent)})
+    assert rep["tmp_root_source"] == "env" and _cands(rep, "tmp") == {_n(y)}
+    # a broken file named by DF_OPS_CONFIG warns with its own path
+    bad = _nt_config(w, "[]", name="bad_config.json")
+    code, out, rep = _nt_exec(w, env_extra={"DF_OPS_CONFIG": str(bad)})
+    assert code == 0 and "not a JSON object" in rep["tmp_root_warning"] and "bad_config.json" in rep["tmp_root_warning"], out
+
+
+def _nt_refused_folders(w: World) -> dict[str, str]:
+    return {"drive_root": w.root.anchor, "parent_of_project": str(w.root), "project_itself": str(w.proj),
+            "data_dir": str(w.data), "localappdata_parent": str(w.la), "localappdata_df": str(w.la / "DemandForecast")}
+
+
+@pytest.mark.parametrize("name", ["drive_root", "parent_of_project", "project_itself", "data_dir", "localappdata_parent",
+                                  "localappdata_df"])
+@pytest.mark.parametrize("via", ["env", "config", "explicit"])
+def test_p19b_refused_folders_stay_refused_whatever_the_source_exit_2_nothing_deleted(nw: World, name: str, via: str):
+    w = nw
+    folder = _nt_refused_folders(w)[name]
+    victim = _nt_old(w.proj / "logs_like", "old_inside", w)               # inside the project (and data / la trees)
+    extra, env = [], {}
+    if via == "env":
+        env = {"DF_OPS_TMP": folder}
+    elif via == "config":
+        _nt_config(w, json.dumps({"tmp": folder}))
+    else:
+        extra = ["-TmpRoot", folder]
+    code, out, rep = _nt_exec(w, groups="tmp", extra=extra, env_extra=env)
+    assert code == 2, out
+    assert f"({via}) is " in out and "refused. Nothing done." in out, out
+    assert rep is None
+    _alive(victim)
+
+
+def test_p19b_script_has_no_fixed_machine_folder_for_the_tmp_default():
+    src = CLEANUP.read_text(encoding="ascii")
+    assert re.search(r"\bD:\\Buymed\\tmp\b", src, re.I) is None
+    assert re.search(r'\[string\]\$TmpRoot = ""', src), "the -TmpRoot default must be empty"
+
+
+# -- 1419-3a, second round: UNC share roots, characters a path cannot hold, a warning is not part of the plan
+
+_NT_UNC_ROOTS = ["\\\\localhost\\c$", "\\\\srv\\share", "\\\\srv\\share\\"]
+
+
+@pytest.mark.parametrize("unc", _NT_UNC_ROOTS, ids=["localhost_c", "srv_share", "srv_share_trailing"])
+@pytest.mark.parametrize("via", ["env", "config", "explicit"])
+def test_p19b_unc_share_root_is_refused_exit_2_nothing_listed(nw: World, unc: str, via: str):
+    w = nw
+    victim = _nt_old(w.root / "tmp", "old_sibling", w)
+    extra, env = [], {}
+    if via == "env":
+        env = {"DF_OPS_TMP": unc}
+    elif via == "config":
+        _nt_config(w, json.dumps({"tmp": unc}))
+    else:
+        extra = ["-TmpRoot", unc]
+    code, out, rep = _nt_exec(w, groups="tmp", extra=extra, env_extra=env)
+    assert code == 2, out
+    assert "drive root / UNC share root" in out and "refused. Nothing done." in out and f"({via})" in out, out
+    assert rep is None and not (w.proj / "logs" / "don_dep").exists()      # refused before any group, report or log
+    _alive(victim)
+
+
+@pytest.mark.parametrize("via", ["env", "config", "explicit"])
+def test_p19b_a_folder_below_a_unc_share_is_not_refused_by_the_share_root_check(nw: World, via: str):
+    w = nw
+    sub = "\\\\nonexistent-srv-t3a\\share\\tmp"                          # a name that cannot exist: nothing is scanned
+    extra, env = [], {}
+    if via == "env":
+        env = {"DF_OPS_TMP": sub}
+    elif via == "config":
+        _nt_config(w, json.dumps({"tmp": sub}))
+    else:
+        extra = ["-TmpRoot", sub]
+    code, out, rep = _nt_exec(w, groups="tmp", extra=extra, env_extra=env)
+    assert code == 0, out
+    assert "UNC share root" not in out and "refused" not in out, out
+
+
+@pytest.mark.parametrize("bad", ["C:\\a|b", "C:\\a:b", "C:\\a<b", "C:\\a?b"])
+@pytest.mark.parametrize("via", ["env", "config", "explicit"])
+def test_p19b_a_character_a_path_cannot_hold_is_refused_exit_2_without_a_raw_exception(nw: World, bad: str, via: str):
+    w = nw
+    victim = _nt_old(w.root / "tmp", "old_sibling", w)
+    extra, env = [], {}
+    if via == "env":
+        env = {"DF_OPS_TMP": bad}
+    elif via == "config":
+        _nt_config(w, json.dumps({"tmp": bad}))
+    else:
+        extra = ["-TmpRoot", bad]
+    code, out, rep = _nt_exec(w, groups="tmp", extra=extra, env_extra=env)
+    assert code == 2, out
+    assert "is not a valid path: refused. Nothing done." in out and f"({via})" in out, out
+    assert "Exception" not in out and "at System." not in out and "At line" not in out, out
+    assert rep is None
+    _alive(victim)
+
+
+def test_p19b_a_warning_does_not_change_the_plan_hash(nw: World):
+    # a warning always means "no folder" (explicit never reads env / config, a bad env value or file gives no folder), so
+    # the plan with a warning is compared with the same no-folder plan without one, for the default groups and for logs
+    w = nw
+    d = _nt_old(w.root / "tmp", "old_sibling", w)
+    clean_by: dict = {}
+    for groups in (None, "logs"):
+        code, out, rep = _nt_exec(w, groups=groups)
+        assert code == 0 and not _nt_warn_lines(out) and not rep["tmp_root_warning"], out
+        clean = _hashes(out)
+        clean_by[groups] = clean
+        assert clean[0] and clean[0] == rep["plan_hash"]
+        for env in ({"DF_OPS_CONFIG": str(w.root / "gone.json")}, {"DF_OPS_TMP": r"relative\\dir"}):
+            code, out, rep = _nt_exec(w, groups=groups, env_extra=env)
+            assert code == 0 and len(_nt_warn_lines(out)) == 1 and rep["tmp_root_warning"], out
+            assert _hashes(out) == clean and rep["plan_hash"] == clean[0], (env, out)
+    _nt_config(w, "[1]")                                                   # a bad default config file: one more warning
+    code, out, rep = _nt_exec(w)
+    assert code == 0 and len(_nt_warn_lines(out)) == 1 and _hashes(out) == clean_by[None], out
+    _alive(d)

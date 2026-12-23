@@ -18,9 +18,17 @@
                       %LOCALAPPDATA%\DemandForecast\storage.json (read only); unreadable -> group skipped.
              logs     <data> log folder and <project>\logs\** files older than 30 days: added to
                       logs-archive-YYYYMM.zip next to them (verified) BEFORE deletion; a file in use is never touched.
-             tmp      -TmpRoot (default D:\Buymed\tmp) entries older than -TmpMinAgeHours (default 24; newest creation /
+             tmp      -TmpRoot entries older than -TmpMinAgeHours (default 24; newest creation /
                       last write time of the entry and, for a folder, of everything in it) that no running process names on
                       its command line and that hold no database file in use; names in -TmpKeep are never candidates.
+                      1.4.19: no fixed default folder. -TmpRoot, else env DF_OPS_TMP, else key "tmp" of
+                      <project>\scripts\ops\ops_config.json (DF_OPS_CONFIG = another file, as scripts\ops\ops_config.py);
+                      the env / config value must be a full path (drive or \\server). None of them (or a config file that
+                      cannot be read, is not a JSON object, or a "tmp" that is not a non-empty string: one warning) -> no
+                      tmp folder: in the default run the group is skipped ("tmp group skipped: ..."), the run goes on;
+                      -Groups naming tmp or -TmpKeep without a tmp folder -> exit 2, nothing done. Never guessed (no
+                      <parent of project>\tmp). Report tmp_root_source = explicit | env | config | none. A UNC share
+                      root (\\server\share) is refused like a drive root, a path that is not valid -> exit 2.
              deploy_temp  %TEMP%\DemandForecast-deploy-* folders older than 1 day (same age rule as tmp) that no
                       running process names on its command line (the managed %TEMP%\DemandForecast-deploy\ is not touched).
              reports  <project>\reports\<folder> with a package* subfolder: data files (.parquet, .csv, .zip,
@@ -61,10 +69,15 @@
            name -> exit 2, nothing done.
            Master keep list (owner 18/11/2026): -KeepListMaster (default <project>\docs\quy-tac\keep_list.txt), one path or
            wildcard pattern (* ?) per line, relative = from <project>; "#" line = comment, " #" starts an end-of-line
-           comment (reason + date). Checked right before EVERY deletion of every group (and before prune-artifacts.ps1
-           -Apply): a candidate that equals, lies inside or contains (is a parent folder of) a kept path, or that (or
-           one of its parent folders) matches a pattern, is never deleted: "KEEP_LIST" line (path, matched entry, line
-           of the list), the run goes on with the other entries; a kept backup zip keeps its companions. Paths compared
+           comment (reason + date). 1.4.19: the line "keep_list_format:2" (not an entry; once; format 1 or 2) allows a
+           path that starts with %LOCALAPPDATA%\ or %USERPROFILE%\ on the lines after it (process environment of the
+           run; value must be a full path with a drive, without * ?); '%' before that line, another variable name, a
+           variable that is empty or not expanded -> a line that cannot be read (fail-closed). A cleaner older than
+           1.4.19 rejects the format line (':' inside the path) and so also fails closed. Checked right before EVERY
+           deletion of every group (and before prune-artifacts.ps1 -Apply): a candidate that equals, lies inside or
+           contains (is a parent folder of) a kept path, or that (or one of its parent folders) matches a pattern, is
+           never deleted: "KEEP_LIST" line (path, matched entry, line of the list), the run goes on with the other
+           entries; a kept backup zip keeps its companions. Paths compared
            case-insensitive, / = \, . and .. resolved, 8.3 names expanded, junction / symlink targets resolved. List
            missing, empty (no entry) or with a line that cannot be read -> fail-closed: nothing deleted (every candidate
            counts as blocked), exit 1, with -Apply ONE notice through scripts\ops\runner\notify.py. Every run prints the
@@ -125,7 +138,7 @@
 #>
 param([string]$ProjectRoot = "", [switch]$Apply, [switch]$IncludeDist, [string[]]$DistKeep = @(),
       [string]$KeepListFile = "", [string]$ConcludedListFile = "",   # reports lists (default: next to this script)
-      [string]$TmpRoot = "D:\Buymed\tmp",       # owner rule: the only folder on D: this script cleans (tests pass their own)
+      [string]$TmpRoot = "",                    # 1.4.19: else DF_OPS_TMP, else ops_config.json "tmp", else none (tests pass their own)
       [string[]]$Groups = @(),                  # default: every group except claude_temp
       [int]$TmpMinAgeHours = 24, [string[]]$TmpKeep = @(),
       [string]$ClaudeTempRoot = "",             # default %TEMP%\claude (tests pass their own)
@@ -176,7 +189,7 @@ public static extern uint GetShortPathName(string longPath, System.Text.StringBu
 '@
 
 function Get-LongPath([string]$Path) {
-    # full path with 8.3 short names (C:\Users\GIAUVO~1\...) expanded, so that every prefix check compares one form;
+    # full path with 8.3 short names (C:\Users\USERNA~1\...) expanded, so that every prefix check compares one form;
     # a part that does not exist (yet) is kept as given
     $p = [IO.Path]::GetFullPath($Path)
     if ($p.Length -gt 3) { $p = $p.TrimEnd('\') }
@@ -202,7 +215,6 @@ function Test-Under([string]$Path, [string]$Base) {
     return ($Path.TrimEnd('\') + '\').StartsWith($Base.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
 }
 
-$TmpRoot = Get-LongPath $TmpRoot
 $LocalApp = Get-LongPath (Join-Path $env:LOCALAPPDATA "DemandForecast")
 $ProgDir = Get-LongPath (Join-Path $env:LOCALAPPDATA "Programs\DemandForecast")
 
@@ -225,6 +237,57 @@ if ((Test-Path -LiteralPath (Join-Path $ProjectRoot "VERSION") -PathType Leaf) -
     Write-Host "ProjectRoot is an installed version folder ($ProjectRoot): pass -ProjectRoot <source folder>. Nothing done." -ForegroundColor Red
     exit 2
 }
+
+function Read-OpsConfigTmp {
+    # key "tmp" of scripts\ops\ops_config.json (DF_OPS_CONFIG = another file, like ops_config.py), READ ONLY:
+    # @{ value; warn }; a file that cannot be used gives no value and one warning (never a guess)
+    $f = if ($env:DF_OPS_CONFIG) { $env:DF_OPS_CONFIG } else { Join-Path $ProjectRoot "scripts\ops\ops_config.json" }
+    if (-not [IO.Path]::IsPathRooted($f)) { $f = Join-Path (Get-Location -PSProvider FileSystem).Path $f }
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) {
+        # the default file is optional; a DF_OPS_CONFIG that names no file is worth one line
+        return @{ value = ""; warn = $(if ($env:DF_OPS_CONFIG) { "DF_OPS_CONFIG names no file ($f): no tmp folder from it" } else { "" }) }
+    }
+    try { $cfg = [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) | ConvertFrom-Json }     # a UTF-8 BOM is dropped
+    catch { return @{ value = ""; warn = "ops_config.json unreadable ($f): $($_.Exception.GetType().Name)" } }
+    if ($cfg -isnot [Management.Automation.PSCustomObject]) { return @{ value = ""; warn = "ops_config.json is not a JSON object ($f)" } }
+    $p = @($cfg.PSObject.Properties | Where-Object { $_.Name -ceq "tmp" })
+    if (-not $p.Count) {
+        $q = @($cfg.PSObject.Properties | Where-Object { $_.Name -ieq "tmp" })      # "TMP" / "Tmp": ignored, as ops_config.py
+        return @{ value = ""; warn = $(if ($q.Count) { "ops_config.json key `"$($q[0].Name)`": key must be lower case 'tmp' (ignored) ($f)" } else { "" }) }
+    }
+    if ($p[0].Value -isnot [string] -or -not $p[0].Value.Trim()) { return @{ value = ""; warn = "ops_config.json `"tmp`" is not a non-empty string ($f)" } }
+    return @{ value = $p[0].Value.Trim(); warn = "" }
+}
+
+# -TmpRoot (1.4.19): no fixed default folder. By priority -TmpRoot, env DF_OPS_TMP, "tmp" of ops_config.json; none ->
+# no tmp folder (fail-closed: the tmp group selects nothing; never <parent of project>\tmp, it could be a shared C:\tmp)
+$TmpRoot = "$TmpRoot".Trim()
+$TmpRootSource = "none"
+$TmpRootWarn = ""
+$fullRe = '^([A-Za-z]:\\|\\\\[^\\?.])'                      # env / config: a full path (drive or \\server), nothing relative
+if ($TmpRoot) { $TmpRootSource = "explicit" }
+elseif ("$env:DF_OPS_TMP".Trim()) {
+    $v = "$env:DF_OPS_TMP".Trim()
+    if ($v -match $fullRe) { $TmpRoot = $v; $TmpRootSource = "env" }
+    else { $TmpRootWarn = "DF_OPS_TMP is not a full path ($v): ignored" }
+} else {
+    $oc = Read-OpsConfigTmp
+    $TmpRootWarn = $oc.warn
+    if ($oc.value -and $oc.value -match $fullRe) { $TmpRoot = $oc.value; $TmpRootSource = "config" }
+    elseif ($oc.value) { $TmpRootWarn = "ops_config.json `"tmp`" is not a full path ($($oc.value)): ignored" }
+}
+if ($TmpRootWarn) { Write-Host "WARNING: $TmpRootWarn" -ForegroundColor Yellow }
+$TmpSkipNote = "tmp group skipped: no -TmpRoot / DF_OPS_TMP / ops_config.json tmp"
+if ($TmpRoot) {
+    # a character a path cannot hold (C:\a|b, C:\a:b) must refuse the run, not stop it with a raw .NET exception
+    try { $TmpRoot = Get-LongPath $TmpRoot }
+    catch { Write-Host "-TmpRoot $TmpRoot ($TmpRootSource) is not a valid path: refused. Nothing done." -ForegroundColor Red; exit 2 }
+}
+elseif ($Groups -contains "tmp" -or $TmpKeep.Count) {
+    # the tmp group asked for by name (or -TmpKeep given) but no folder known: refuse instead of a silent no-op
+    Write-Host "-Groups tmp / -TmpKeep without a tmp folder: pass -TmpRoot, set DF_OPS_TMP or `"tmp`" in scripts\ops\ops_config.json. Nothing done." -ForegroundColor Red
+    exit 2
+} elseif ($Selected -contains "tmp") { Write-Host $TmpSkipNote -ForegroundColor Yellow }
 $HistFile = Join-Path $ProjectRoot "logs\don_dep\install-history.json"
 $Script:InstallHistory = $null
 
@@ -350,13 +413,15 @@ function Get-PathUsers([string]$Path) {
 }
 
 # -TmpRoot: never a drive root, never the project / data / %LOCALAPPDATA% folders or one of their parents
+# (whatever its source; no tmp folder: nothing to check, the group is skipped); a UNC share root (\\server\share, e.g.
+# \\localhost\c$ = a whole drive) counts as a drive root, a folder inside a share (\\server\share\tmp) is allowed
 $tmpBad = $null
-if ($TmpRoot.Length -le 3) { $tmpBad = "a drive root" }
+if ($TmpRoot -and ($TmpRoot.Length -le 3 -or $TmpRoot -match '^\\\\[^\\]+\\[^\\]+\\?$')) { $tmpBad = "a drive root / UNC share root" }
 foreach ($x in @($ProjectRoot, $DataDir, $LocalApp, $ProgDir)) {
-    if (-not $tmpBad -and $x -and (Test-Under $x $TmpRoot)) { $tmpBad = "$x or one of its parents" }
+    if ($TmpRoot -and -not $tmpBad -and $x -and (Test-Under $x $TmpRoot)) { $tmpBad = "$x or one of its parents" }
 }
 if ($tmpBad) {
-    Write-Host "-TmpRoot $TmpRoot is ${tmpBad}: refused. Nothing done." -ForegroundColor Red
+    Write-Host "-TmpRoot $TmpRoot ($TmpRootSource) is ${tmpBad}: refused. Nothing done." -ForegroundColor Red
     exit 2
 }
 # -ClaudeTempRoot (claude_temp group): same refusals as -TmpRoot; checked only when the group is selected
@@ -380,7 +445,7 @@ if ($ClaudeProjectsRoot) { $ProjRootClaude = Get-LongPath $ClaudeProjectsRoot }
 elseif ($env:USERPROFILE -and [IO.Path]::IsPathRooted($env:USERPROFILE)) { $ProjRootClaude = Get-LongPath (Join-Path $env:USERPROFILE ".claude\projects") }
 
 # typo guard (owner 08/11, g1 copy): a -TmpKeep / -ClaudeKeep entry that matches nothing refuses the whole run
-if ($Selected -contains "tmp") {
+if ($TmpRoot -and $Selected -contains "tmp") {
     foreach ($n in $TmpKeep) {
         if (-not (Test-Path -LiteralPath (Join-Path $TmpRoot $n))) {
             Write-Host "-TmpKeep: no entry $n under $TmpRoot (typo?). Nothing done." -ForegroundColor Red; exit 2
@@ -461,6 +526,9 @@ function Read-KeepList([string]$File) {
     } catch { $kl.error = "keep list unreadable: $File ($($_.Exception.Message))"; return $kl }
     $entries = @()
     $no = 0
+    # 1.4.19: a line "keep_list_format:2" (not an entry) allows %LOCALAPPDATA% / %USERPROFILE% at the start of a path;
+    # an older cleaner rejects that line (':' inside the path) and so fails closed instead of keeping a wrong path
+    $format = 0
     foreach ($line in $raw) {
         $no += 1
         $t = "$line".Trim()
@@ -468,6 +536,25 @@ function Read-KeepList([string]$File) {
         $s = ($t -replace '\s#.*$', '').Trim().Replace('/', '\')
         try {
             if (-not $s) { throw "no path before the comment" }
+            if ($s -match '^keep_list_format:(\d+)$') {
+                if ($format) { throw "second keep_list_format line" }
+                $format = [int]$Matches[1]
+                if ($format -lt 1 -or $format -gt 2) { throw "keep_list_format $format not supported (1 or 2)" }
+                continue
+            }
+            if ($s.Contains('%')) {
+                if ($format -lt 2) { throw "'%' without a keep_list_format:2 line before it" }
+                if ($s -match '^%([^%\\]+)%\\') {
+                    $name = $Matches[1]
+                    if (@('LOCALAPPDATA', 'USERPROFILE') -notcontains $name.ToUpperInvariant()) { throw "variable %$name% not allowed (LOCALAPPDATA, USERPROFILE)" }
+                    $v = [Environment]::GetEnvironmentVariable($name)
+                    if (-not $v -or -not $v.Trim()) { throw "variable %$name% is empty" }
+                    if ($v -notmatch '^[A-Za-z]:\\') { throw "variable %$name% is not a full path with a drive" }
+                    if ($v.IndexOfAny([char[]]@('*', '?')) -ge 0) { throw "variable %$name% contains * or ?" }
+                    $s = $v.TrimEnd('\') + $s.Substring($name.Length + 2)
+                }
+                if ($s -match '%[^%\\]+%') { throw "variable not expanded (only %LOCALAPPDATA%\ or %USERPROFILE%\ at the start)" }
+            }
             if ($s.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0) { throw "invalid character in path" }
             if ($s -match '^[A-Za-z]:(?!\\)') { throw "drive without \ (drive-relative path)" }
             if ($s.StartsWith('\') -and -not $s.StartsWith('\\')) { throw "path without a drive" }
@@ -912,10 +999,11 @@ function Get-LogGroup {
 
 # ------------------------------------------------------------------ temporary DB copies
 function Get-TmpGroup {
+    if (-not $TmpRoot) { $g = New-Group "tmp" @(); $g.status = "skipped"; $g.note = $TmpSkipNote; return $g }   # 1.4.19: no folder known
     $g = New-Group "tmp" @($TmpRoot)
     if (-not (Test-GroupRoot $g $TmpRoot)) { $g.status = "skipped"; $g.note = "reparse point in path: nothing selected"; return $g }
     if (-not (Test-Path -LiteralPath $TmpRoot -PathType Container)) { $g.status = "skipped"; $g.note = "folder not found"; return $g }
-    # Git Bash form of the folder on a command line: D:\Buymed\tmp -> /d/Buymed/tmp (-> \d\buymed\tmp after Replace)
+    # Git Bash form of the folder on a command line: X:\work\tmp -> /x/work/tmp (-> \x\work\tmp after Replace)
     $bash = if ($TmpRoot -match '^([A-Za-z]):\\(.*)$') { ("\" + $Matches[1] + "\" + $Matches[2]).ToLowerInvariant() } else { $null }
     try {
         $procs = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.CommandLine } |
@@ -1704,7 +1792,8 @@ $stamp = $Now.ToString("yyyyMMdd-HHmmss")
 $outDir = Join-Path $ProjectRoot "logs\don_dep"
 $report = [ordered]@{ tool = "scripts\ops\don_dep_dinh_ky.ps1"; mode = $mode; started_at = $Now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
                       local_time = $Now.ToString("s"); project_root = $ProjectRoot; include_dist = [bool]$IncludeDist
-                      dist_keep = @($DistKeep); tmp_root = $TmpRoot; groups_selected = @($Selected)
+                      dist_keep = @($DistKeep); tmp_root = $(if ($TmpRoot) { $TmpRoot } else { $null })
+                      tmp_root_source = $TmpRootSource; tmp_root_warning = $TmpRootWarn; groups_selected = @($Selected)
                       tmp_min_age_hours = $TmpMinAgeHours; tmp_keep = @($TmpKeep); claude_temp_root = $ClaudeRoot
                       claude_keep = @($ClaudeKeep); claude_min_age_hours = $ClaudeMinAgeHours
                       data_dir = $DataDir; storage_note = $Storage.note; current_version = $Inst.current
@@ -1843,6 +1932,7 @@ $report.exit_code = $exitCode
 
 $gb = { param($b) "{0:N3} GB" -f ($b / 1GB) }
 $lines = @("Don dep dinh ky / periodic cleanup  mode=$mode  $($Now.ToString('s'))  project=$ProjectRoot  groups=$($Selected -join ',')")
+$lines += "TMP_ROOT: $(if ($TmpRoot) { $TmpRoot } else { '(none)' }) (source: $TmpRootSource)$(if ($TmpRootWarn) { "  WARNING: $TmpRootWarn" })"
 if (-not $Apply) { $lines += "DRY RUN: nothing deleted. To delete exactly these candidates: the same arguments + -Apply -PlanHash <PLAN_HASH> -KeepListHash <KEEP_LIST_SHA256> (dist only with -IncludeDist)." }
 foreach ($r in $Refused) { $lines += "APPLY REFUSED: $r" }
 if ($Refused.Count) { $lines += "APPLY REFUSED: nothing archived or deleted, exit 2." }
