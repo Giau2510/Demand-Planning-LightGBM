@@ -39,8 +39,8 @@ một PC Windows khác (đã thay bằng clone + venv mới + build gói trong t
 
 | Kiểm tra | Kết quả | Bằng chứng |
 |---|---|---|
-| Repository | `Giau2510/Demand-Planning-LightGBM`, owner User `Giau2510`, **Private**, default branch `main`, quyền admin/push | GitHub API (credential trong Git Credential Manager, không in) |
-| Remote `origin` | `https://github.com/Giau2510/Demand-Planning-LightGBM.git` (fetch/push), không nhúng token | `git remote -v` |
+| Repository | `<ten-chu-kho>/Demand-Planning-LightGBM`, owner User `<ten-chu-kho>`, **Private** lúc audit 16/10/2026 (nay là Public, xác nhận 23/12/2026), default branch `main`, quyền admin/push | GitHub API (credential trong Git Credential Manager, không in) |
+| Remote `origin` | `https://github.com/<ten-chu-kho>/Demand-Planning-LightGBM.git` (fetch/push), không nhúng token | `git remote -v` |
 | Commit | local HEAD = `origin/main` = `ls-remote refs/heads/main` = `d87c315c3e9d450c967a44298fca8fbf08c24f94`; 1 commit; nhánh duy nhất `main` | `git rev-parse`, `git ls-remote` |
 | Working tree trước audit | sạch (`## main...origin/main`, không staged/unstaged/untracked) | `git status --short --branch` |
 | File theo dõi | **173** (backend 85, frontend 43, scripts 19, docs 16 gồm `docs/data/`, `.claude` 3, config 1, gốc 6); 169 blob | `git ls-files`, `git ls-tree -r HEAD` |

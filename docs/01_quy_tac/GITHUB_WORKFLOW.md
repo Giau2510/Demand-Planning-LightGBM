@@ -4,8 +4,8 @@
 
 | Mục | Giá trị |
 |---|---|
-| URL | `https://github.com/Giau2510/Demand-Planning-LightGBM` (clone: `https://github.com/Giau2510/Demand-Planning-LightGBM.git`) |
-| Chế độ | **Private** — chỉ người được mời mới xem được |
+| URL | `https://github.com/<ten-chu-kho>/Demand-Planning-LightGBM` (clone: `https://github.com/<ten-chu-kho>/Demand-Planning-LightGBM.git`) |
+| Chế độ | **Public** — ai có đường dẫn cũng xem được (chủ dự án xác nhận 22–23/12/2026; đội kỹ thuật dùng) |
 | Nhánh chính | `main` |
 | Thư mục làm việc trên máy hiện tại | `<thư mục dự án>` |
 | CI / tự động triển khai | **không có** — không có workflow GitHub Actions, không có hook tự push, không tự cài lên máy |
@@ -91,12 +91,12 @@ Trước khi bắt đầu sửa:
 git pull --ff-only              # lấy thay đổi mới từ GitHub; chỉ tua tới, không tạo merge ngầm
 ```
 
-Máy mới (cần quyền truy cập repository private). Cần cài sẵn: Git, Python **3.14** (lệnh `py -3.14` phải chạy được),
+Máy mới (repository public; chỉ đẩy lên cần quyền ghi). Cần cài sẵn: Git, Python **3.14** (lệnh `py -3.14` phải chạy được),
 Node.js ≥ 18 (đã kiểm với Node 24 / npm 11), kết nối Internet (pip, npm; `build-package.ps1` còn tải Python embedded từ
 python.org). npm 11 có thể cảnh báo `allow-scripts` cho `esbuild` — build vẫn chạy (đã kiểm 16/10/2026).
 
 ```powershell
-git clone https://github.com/Giau2510/Demand-Planning-LightGBM.git "<thư mục dự án>"
+git clone https://github.com/<ten-chu-kho>/Demand-Planning-LightGBM.git "<thư mục dự án>"
 cd "<thư mục dự án>"
 git config user.name  "<Tên>"
 git config user.email "<email đã xác nhận>"
@@ -153,7 +153,7 @@ Khôi phục **mã** không khôi phục dữ liệu. Phiên bản chương trì
 4. Database, model, backup, `storage.json` nằm ngoài repository nên `git pull`, `git checkout`, `git restore` không bao
    giờ chạm vào chúng.
 
-## 7. Bảo vệ repository private và thông tin đăng nhập
+## 7. Bảo vệ repository public và thông tin đăng nhập (không đưa dữ liệu thật, khoá, token lên repository)
 
 - Đăng nhập GitHub qua Git Credential Manager (lưu trong Windows Credential Manager của tài khoản Windows). Không ghi
   token vào URL remote (`git remote -v` chỉ được hiện `https://github.com/...` thuần), không dán token vào chat, tài liệu,

@@ -81,7 +81,7 @@ if (-not (Test-Path "$env:WINDIR\System32\vcomp140.dll")) {
 & (Join-Path $src "scripts\stop.ps1") | Out-Null
 $script:stopped = $wasRunning
 # never replace program files that are still in use (a half-deleted install could not start any more)
-# both sides normalised the same way (GetFullPath expands 8.3 short names like GIAUVO~1)
+# both sides normalised the same way (GetFullPath expands 8.3 short names like USERNA~1)
 $busy = Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath).StartsWith($destFull, [System.StringComparison]::OrdinalIgnoreCase) }
 if ($busy) {

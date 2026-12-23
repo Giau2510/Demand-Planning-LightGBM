@@ -42,7 +42,7 @@ where report data lives: **[docs/README.md](docs/README.md)**. Most used:
 1. Read the relevant code, tests, migrations and the latest report (`.md` in `docs/`, see `docs/README.md`) before
    editing. Verify any value given in a prompt (paths, versions, hashes, table names) against the machine; prompts can
    be stale.
-2. The source is a Git repository (private GitHub `Giau2510/Demand-Planning-LightGBM`, branch `main`; no CI). Commit and
+2. The source is a Git repository (public GitHub `<ten-chu-kho>/Demand-Planning-LightGBM`, branch `main`; no CI). Commit and
    push only as described in [docs/01_quy_tac/GITHUB_WORKFLOW.md](docs/01_quy_tac/GITHUB_WORKFLOW.md); runtime data,
    backups, checkpoints, report data (parquet, zip, csv, xlsx, json under `reports/`) and packages stay outside Git.
    Report `.md` files live in `docs/` (merged by topic, old reports in `docs/_luu_tru/`), versioned with the source.

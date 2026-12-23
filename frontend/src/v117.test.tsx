@@ -50,7 +50,7 @@ describe("v1.1.7 incumbent protection + Google access", () => {
   });
 
   it("Google page: imports the client JSON once, shows the action for a failed gate and an administrator checklist", async () => {
-    const runtime = { windows_user: "Giau Vo", computer: "LOG-PC", appdata: "C:\\x", adc_path_checked: "C:\\x\\adc.json", adc_exists: false,
+    const runtime = { windows_user: "Test User", computer: "LOG-PC", appdata: "C:\\x", adc_path_checked: "C:\\x\\adc.json", adc_exists: false,
       google_application_credentials_set: false, google_application_credentials_exists: false, gcloud_on_path: false,
       effective_method: "OAUTH_USER", note: { vi: "n", en: "n" } };
     const ident = { runtime, target: { project: "lakehouse-prod-394907", location: "asia-southeast1", dataset: "gold_buymed_vn2", table: "demand_planing_lightgbm" },

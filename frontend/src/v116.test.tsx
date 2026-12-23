@@ -19,8 +19,8 @@ function mock(routes: Record<string, any>) {
   return calls;
 }
 
-const runtime = { windows_user: "Giau Vo", computer: "LOG-PC", appdata: "C:\\Users\\Giau Vo\\AppData\\Roaming",
-  adc_path_checked: "C:\\Users\\Giau Vo\\AppData\\Roaming\\gcloud\\application_default_credentials.json", adc_exists: false,
+const runtime = { windows_user: "Test User", computer: "LOG-PC", appdata: "C:\\Users\\Test User\\AppData\\Roaming",
+  adc_path_checked: "C:\\Users\\Test User\\AppData\\Roaming\\gcloud\\application_default_credentials.json", adc_exists: false,
   google_application_credentials_set: false, google_application_credentials_exists: false, gcloud_on_path: false,
   effective_method: "ADC", note: { vi: "ADC của tài khoản Windows khác (ví dụ Administrator) không dùng được.", en: "x" } };
 
@@ -30,7 +30,7 @@ describe("v1.1.6 Google sign-in + SQL feeds", () => {
     await act(async () => { render(wrap(<GoogleAuth />)); });
     await waitFor(() => expect(screen.getByTestId("ga-identity")).toBeTruthy());
     const txt = screen.getByTestId("ga-identity").textContent!;
-    expect(txt).toContain("Giau Vo");
+    expect(txt).toContain("Test User");
     expect(txt).toContain("application_default_credentials.json");
     expect(txt).toContain("không có");
     expect(txt).toContain("Administrator");
