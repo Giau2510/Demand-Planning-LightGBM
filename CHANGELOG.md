@@ -5,6 +5,51 @@ are in the report named in brackets (folder `reports/`). "Changed defaults" list
 they take effect without any data change for every section/key that was never saved (see
 [docs/data/DATA-MODEL.md](docs/data/DATA-MODEL.md) section 9).
 
+## 1.4.19 (not released, not installed)
+
+Branch `feature/1419` from the 1.4.18 commit; no version file is changed yet. Lint is not configured.
+
+* Cleaner keep list (`scripts\ops\don_dep_dinh_ky.ps1`, `docs\quy-tac\keep_list.txt`): a line `keep_list_format:2` (not
+  an entry) lets the lines after it start with `%LOCALAPPDATA%\` or `%USERPROFILE%\`, read from the environment of the
+  run (full path with a drive, no `*` `?`); any other variable, an empty or unexpanded one, or `%` before the format
+  line is a bad line (fail-closed: nothing deleted, exit 1). The three lines of the keep list that named the Windows
+  account now start with `%LOCALAPPDATA%\` and keep the same folders on the owner's PC. A cleaner older than 1.4.19
+  (the installed 1.4.18 copy run by `don_dep_current.ps1`) rejects the format line and so deletes nothing until 1.4.19
+  is installed. A list without `%` and without the format line behaves as before.
+* Cleaner tmp folder (`scripts\ops\don_dep_dinh_ky.ps1`): no fixed default `-TmpRoot D:\Buymed\tmp` any more. The
+  folder is `-TmpRoot`, else env `DF_OPS_TMP`, else key `"tmp"` of `scripts\ops\ops_config.json` (full path); none ->
+  the default run skips the tmp group (one line, exit unchanged) and `-Groups tmp` / `-TmpKeep` are refused (exit 2);
+  report `tmp_root_source`. A UNC share root (`\\server\share`) is refused like a drive root and a path with invalid
+  characters is refused (exit 2), whatever the source. Same folder = same PLAN_HASH as before. On the owner's PC the
+  tmp group deletes nothing until the owner creates `scripts\ops\ops_config.json` with `{"tmp": "D:\\Buymed\\tmp"}` (or
+  adds `-TmpRoot`); the release does not create it.
+* Holiday learning page (`HolidayAutoBlocks.tsx`, UI only; the check `he_so_ve_0` itself is in `backend\app\holiday`):
+  the held-run warning and the approval box list the entries that fell from above 0 to exactly 0 (type, kind, day,
+  before -> after; the first 5 and "and N more" from `zero_items_total`; a record stored before 1.4.19 shows nothing);
+  `he_so_ve_0` is a soft check (the owner may approve it by hand); a manual run with `zero_warning` gets one yellow line
+  in the runs table (it stays applied). New alert text `HOLIDAY_LEARN_ZERO_FACTOR` (vi + en) in `messages.py`.
+* Holiday automatic learning, new gate item `he_so_ve_0` (`backend\app\holiday\auto.py`, owner rule 22/12/2026): a
+  group factor / SKU multiplier, or a (holiday type, day) total, that is above 0 in the run in use and exactly 0 in the
+  new run HOLDS the run (the run in use stays applied, alert `HOLIDAY_LEARN_HELD`); > 0 -> > 0 and 0 -> 0 pass; a key
+  absent from the run in use counts as x1.0. With no run in use (first learning) a 0 passes only when the actual of
+  that type at that day was <= 0.01 of its base in every learned year (`summary_json["actual_by_year"]`, written for
+  AUTOMATIC runs only; a missing type / year / day holds). The 0.01 (= `learn.LOG_FLOOR`) is a NEW threshold waiting
+  for the owner's confirmation. The owner may approve the item by hand; the gate keeps `zero_items` (day totals first,
+  at most 50) and `zero_items_total`. A MANUAL run passes no gate as before: only `summary_json["zero_warning"]` and
+  one WARNING alert `HOLIDAY_LEARN_ZERO_FACTOR`, it stays DONE. No migration, no new setting (an item of the gate of
+  `holiday_effect.auto_learn_enabled`). 1419-4b (owner decision 23/12/2026; 0.01 and the threshold 2 are numbers
+  chosen by the owner, NOT measured or backtested): a GROUP factor at or below 0.01 (`ZERO_FACTOR_MAX` =
+  `learn.LOG_FLOOR`, the learner's floor; SKU multipliers stay at exactly 0) counts as "to 0" (> 0.01 -> <= 0.01 holds,
+  <= 0.01 -> <= 0.01 passes); and a ROW level, in the same streamed pass over the daily Excel: a model row SKU x FC x
+  target day inside a holiday window whose number in use (roundup(raw_value x factor in use), x1.0 with no run in use,
+  the forecast_used rounding) is >= 2 and whose new number is exactly 0 holds the run (entries `dong` in `zero_items`,
+  `zero_items_total` counts every held row); rows 1 -> 0 and 0 -> up are only counted (`gate.zero_rows`, per holiday
+  type, shown as information). A target day beyond the file has no row and is not checked at the row level (only its
+  day-total estimate); a manual run has no Excel, so no row level (its `zero_warning` stays the factor level); a first
+  learning exempts the rows of a day whose actual was ~0, as at the other levels; the number of exempt rows is named
+  in the item text and on the information line of the held-run block. The group threshold <= 0.01 also applies to the
+  warning shown after a MANUAL learn (`manual_zero_warning`; it never changes the run status).
+
 ## 1.4.18 (not released, not installed: code and documents for the tech compatibility table)
 
 Branch `feature/1418` from the 1.4.17 commit; no version file is changed yet. Schema 15 (migration

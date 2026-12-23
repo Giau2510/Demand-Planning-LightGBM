@@ -965,6 +965,9 @@ CATALOG: dict[str, tuple[str, str]] = {
                              "The data to read again is estimated above the limit of one learning run (about 4 GiB) — nothing was read or written; choose a shorter range of days."),
     "HOLIDAY_LEARN_HELD": ("Lần tự học hệ số lễ mới KHÔNG qua bước kiểm an toàn nên bị giữ lại, chưa áp; số dự báo vẫn dùng lần học trước. Xem chi tiết ở Lịch sử học hệ số lễ.",
                            "The new automatic holiday learning did NOT pass the safety check and is held, not applied; the forecast keeps the previous learning. See the holiday learning history."),
+    # 1.4.19: factors fallen to exactly 0 (holiday/auto.py he_so_ve_0; WARNING alert of a manual run, which stays applied)
+    "HOLIDAY_LEARN_ZERO_FACTOR": ("Lần học hệ số lễ này có hệ số (hoặc tổng ngày lễ) từ lớn hơn 0 xuống đúng 0 so với lần trước. Lần học tự động bị giữ lại, chưa áp, số đang dùng không đổi; lần học tay đã được áp dụng vì học tay không qua bước kiểm an toàn. Xem danh sách ở Lịch sử học hệ số lễ.",
+                                  "This holiday factor learning has a factor (or a holiday-day total) that fell from above 0 to exactly 0 against the previous run. An automatic run is held, not applied, and the numbers in use do not change; a manual run was applied because it does not go through the safety check. See the list in the holiday learning history."),
     "HOLIDAY_UNDO_NOTHING": ("Không có lần học trước đó để quay về — chưa đổi gì.",
                              "There is no earlier learning run to go back to — nothing was changed."),
     "HOLIDAY_RAM_LOW": ("Máy còn ít RAM trống giữa chừng lần tự học hệ số lễ — đã dừng, hệ số đang dùng giữ nguyên; lần kiểm hằng ngày sau sẽ học lại.",

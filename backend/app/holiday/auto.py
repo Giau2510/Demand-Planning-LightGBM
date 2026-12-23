@@ -29,6 +29,28 @@ B-2 K1-K5 of 21/12/2026):
   co_ket_qua            at least one learned type has a window;
   khung_khop_lich       adjust.frame_mismatch of the new run against the calendar is empty;
   he_so_hop_le          every stored factor / SKU multiplier is a finite number >= 0;
+  he_so_ve_0            1419-4a (owner rule 22/12/2026): nothing that was above 0 drops to EXACTLY 0, at two levels
+                        (_zero_factors, _zero_days). Factor level: a group factor (applied, key type x level x FC x ABC
+                        x k) or a SKU multiplier (key type x FC x SKU x phase) 0 in the new run while the run in use has
+                        it above 0, or has no such key (= x1.0); 0 -> 0 and > 0 -> > 0 pass. Day level: a (type, day) of
+                        doi_lon_nhat_ngay whose total in use is above 0 and the new total 0 (a day beyond the file is
+                        the estimate, method thay_the, still held). With no run in use (first learning) the comparison
+                        is with x1.0 and a 0 passes only when the actual of that type at that k was <= ACTUAL_ZERO
+                        (learn.LOG_FLOOR) of its base in every learned year with a number (summary_json
+                        ["actual_by_year"], written by job.run_learn for an AUTO run; missing type / year -> held); a
+                        SKU multiplier 0 with no run in use is always held. Switched-off types are skipped.
+                        1419-4b (owner decision 23/12/2026; 0.01 and 2 are numbers chosen by the owner, not measured):
+                        a GROUP factor counts as 0 at or below ZERO_FACTOR_MAX (0.01 = learn.LOG_FLOOR; > 0.01 -> <= 0.01
+                        held, <= 0.01 -> <= 0.01 passes). Row level (_tally_rows, in the same streamed scan of the file
+                        as the day totals): a model row SKU x FC x target day inside a window of a type whose number in
+                        use (roundup(raw_value x factor in use), x1.0 when none, pe._roundup = forecast_used rule) is
+                        >= ZERO_ROW_MIN (2) and the new one exactly 0 holds the run (cap "dong"); rows 1 -> 0 and
+                        0 -> >= 1 are only counted (gate.zero_rows, per type). A target day beyond the file has no row:
+                        not checked at the row level (only the day-total estimate); a first learning exempts the rows of
+                        a day whose actual was ~ 0 (_actual_near_zero, rows_exempt), as at the other levels. A MANUAL
+                        run has no Excel: no row level (manual_zero_warning is the factor level only). The owner MAY
+                        approve it (APPROVABLE): a valid change would otherwise stay held for ever; the failed entries
+                        are kept in gate.zero_items (UI; zero_items_total counts every held row);
   du_lieu_day_du        K3: no day of its seasons outside the OK loads of the history cache (a loaded day without any
                         row, e.g. every warehouse closed for Tet, is NOT missing), no base_check_warning, and the count
                         recorded (absent -> not passed, fail-closed) (an AUTO
@@ -116,7 +138,9 @@ log = logging.getLogger("df.holiday.auto")
 # dong_ngoai_khung_0, lam_tron_file, loi) refuses the approval
 # A2 (owner 22/12/2026): cho_duyet_tran is gone (a ceiling change is applied by itself); cho_duyet is left only after an
 # undo by the owner. Approving a run held on a threshold stays POSSIBLE (optional): the run is otherwise learned again
-APPROVABLE = ("cho_duyet", "tong_ngay_le", "he_so_file_bang_lan_dang_dung")
+# 1419-4a: he_so_ve_0 (a factor / day total above 0 dropped to 0) is a judgement of the owner too: approvable after
+# reading gate.zero_items (a hard item would keep a valid change held for ever, the HELD run becoming the reference)
+APPROVABLE = ("cho_duyet", "tong_ngay_le", "he_so_file_bang_lan_dang_dung", "he_so_ve_0")
 # B-5: doi_lon_nhat_ngay may be approved ONLY when it failed on its threshold (kind DAY_THRESHOLD); not checked (days
 # beyond the file without a base) or not computable is refused
 APPROVABLE_IF_THRESHOLD = ("doi_lon_nhat_ngay",)
@@ -141,6 +165,17 @@ KIEM_CHUNG_ITEMS = ("tong_dong_khop_ban_chinh_thuc", "dong_doi_chi_trong_khung",
 CONSIDERED = (store.STATUS_DONE, store.STATUS_HELD, store.STATUS_UNDONE)
 CHUA_HOC, KY_QUA_KHU_DOI, NEO_DOI, NGUON_DOI = "CHUA_HOC", "KY_QUA_KHU_DOI", "NEO_DOI", "NGUON_DOI"
 TRAN_CHUA_TINH = "TRAN_CHUA_TINH"      # B-3: the reference run has no automatic ceiling (1.4.17) and the mode is auto
+ZERO_ITEM = "he_so_ve_0"        # 1419-4a: a factor / day total above 0 dropped to exactly 0 (module docstring)
+ZERO_MAX = 50                   # 1419-4a: zero entries kept in the gate record (gate.zero_items, + zero_items_total)
+ZERO_EXAMPLES = 10              # 1419-4a: examples kept in summary_json["zero_warning"] of a manual run
+ACTUAL_ZERO = hl.LOG_FLOOR      # 1419-4a: actual / base at or below this in every learned year = "the actual was ~ 0"
+ZERO_WARNING_CODE = "HOLIDAY_LEARN_ZERO_FACTOR"     # 1419-4a: WARNING alert of a manual run (it stays DONE)
+# 1419-4b (owner 23/12/2026; numbers chosen by the owner, not measured): a group factor at or below this counts as "to
+# zero" (= learn.LOG_FLOOR, the learner's floor; ZERO_FACTOR_EPS absorbs exp(log(0.01)) = 0.010000000000000004)
+ZERO_FACTOR_MAX = hl.LOG_FLOOR
+ZERO_FACTOR_EPS = 1e-9
+ZERO_ROW_MIN = 2                # 1419-4b: a row of the file at or above this in use and exactly 0 new holds the run
+ZERO_ROW_KEYS = ("rows_total_model", "rows_hold", "rows_1_to_0", "rows_0_to_up", "rows_exempt")
 
 
 def hard_failures(g: dict) -> list[str]:
@@ -465,6 +500,161 @@ def _day_changes(plan: dict, acc: dict, new_h, old_h) -> list[dict]:
     return out
 
 
+def _actual_near_zero(summ: dict, t: str, k) -> bool:
+    """1419-4a, first learning: the actual of type t at day k (summary_json["actual_by_year"][t][year][k], actual / base
+    at the ALL level) was <= ACTUAL_ZERO in every learned year, at least one with a number. A value None (NaN when
+    stored: no base that year) is skipped; no such record, a learned year missing in it, the day k missing in a year,
+    or k unknown -> False (held: nothing justifies the 0)."""
+    if k is None:
+        return False
+    by_year = (summ.get("actual_by_year") or {}).get(t)
+    years = next((m.get("years") for m in summ.get("types", []) if m.get("holiday_type") == t), None)
+    if not isinstance(by_year, dict) or not years:
+        return False
+    vals = []
+    for y in years:
+        row = by_year.get(str(y))
+        if not isinstance(row, dict):
+            return False
+        if str(int(k)) not in row:          # the day was not measured that year: held
+            return False
+        v = row[str(int(k))]
+        if v is None:                       # NaN when stored (no base that year): skipped
+            continue
+        try:
+            vals.append(float(v))
+        except (TypeError, ValueError):
+            return False
+    return bool(vals) and all(v <= ACTUAL_ZERO for v in vals)
+
+
+def _zero_factors(conn, run_id: str, prev_id: str | None, off=frozenset(), summ: dict | None = None) -> list[dict]:
+    """1419-4a, factor level of he_so_ve_0: the group factors (applied, holiday_factors.factor) and SKU multipliers of the
+    run that are "0" while the same key of prev_id is above it or absent (absent = x1.0, no adjustment); 0 -> 0 passes.
+    1419-4b: a group factor counts as 0 at or below ZERO_FACTOR_MAX (0.01 -> 0.01 passes, 0.05 -> 0.011 passes); a SKU
+    multiplier only at exactly 0. prev_id None (first learning): a group factor 0 passes only when the actual was ~ 0
+    (_actual_near_zero on `summ`), a SKU multiplier 0 never. Switched-off types (`off`, parsed disabled_types) are
+    skipped."""
+    out = []
+    lim = ZERO_FACTOR_MAX + ZERO_FACTOR_EPS
+    for t, lv, fc, abc, k, new, old in conn.execute(
+            "SELECT n.holiday_type, n.level, n.fc_id, n.abc, n.rel_day, n.factor, o.factor FROM holiday_factors n "
+            "LEFT JOIN holiday_factors o ON o.run_id=? AND o.scope_key=n.scope_key AND o.holiday_type=n.holiday_type "
+            "AND o.level=n.level AND o.fc_id=n.fc_id AND o.abc=n.abc AND o.rel_day=n.rel_day "
+            "WHERE n.run_id=? AND n.factor<=? ORDER BY n.holiday_type, n.level, n.fc_id, n.abc, n.rel_day",
+            (prev_id, run_id, lim)):
+        if adjust._norm(t) in off or (old is not None and old <= lim):
+            continue
+        if prev_id is None and _actual_near_zero(summ or {}, t, k):
+            continue
+        out.append({"cap": "he_so_nhom", "holiday_type": t, "k": int(k), "level": lv, "fc_id": fc, "abc": abc,
+                    "truoc": None if prev_id is None else (1.0 if old is None else float(old)), "moi": float(new),
+                    **({"truoc_vang": True} if prev_id is not None and old is None else {})})
+    for t, fc, sku, ph, old in conn.execute(
+            "SELECT n.holiday_type, n.fc_id, n.sku_id, n.phase, o.multiplier FROM holiday_sku_multipliers n "
+            "LEFT JOIN holiday_sku_multipliers o ON o.run_id=? AND o.scope_key=n.scope_key "
+            "AND o.holiday_type=n.holiday_type AND o.fc_id=n.fc_id AND o.sku_id=n.sku_id AND o.phase=n.phase "
+            "WHERE n.run_id=? AND n.multiplier=0 ORDER BY n.holiday_type, n.fc_id, n.sku_id, n.phase", (prev_id, run_id)):
+        if adjust._norm(t) in off or (old is not None and old == 0):
+            continue
+        out.append({"cap": "he_so_sku", "holiday_type": t, "fc_id": fc, "sku_id": sku, "phase": ph,
+                    "truoc": None if prev_id is None else (1.0 if old is None else float(old)), "moi": 0.0,
+                    **({"truoc_vang": True} if prev_id is not None and old is None else {})})
+    return out
+
+
+def _day_k(h, td: date):
+    """k (day relative to the holiday, anchor frame) of a target day in the windows of a Holiday, None outside."""
+    if h is None:
+        return None
+    k = h._calc(td, [("", "")])[0][0]
+    return None if k != k else int(k)
+
+
+def _zero_days(ch: list, prev_id: str | None, new_h, summ: dict) -> list[dict]:
+    """1419-4a, day level of he_so_ve_0: the (type, day) entries of _day_changes whose total in use (x1.0 when nothing is
+    in use) is above 0 and the new total exactly 0. With no run in use one passes only when the actual of the type at
+    that k was ~ 0 (_actual_near_zero). A day beyond the file (method thay_the) is held as well, its method recorded."""
+    out = []
+    for x in ch:
+        if x.get("total_new") is None or x["total_new"] != 0 or not (x.get("total_in_use") or 0) > 0:
+            continue
+        k = _day_k(new_h, date.fromisoformat(x["day"]))
+        if prev_id is None and _actual_near_zero(summ, x["holiday_type"], k):
+            continue
+        out.append({"cap": "tong_ngay", "holiday_type": x["holiday_type"], "day": x["day"], "k": k,
+                    "truoc": x["total_in_use"], "moi": 0.0, "method": x["method"]})
+    return out
+
+
+def _zero_text(z: dict) -> str:
+    """One readable line of a he_so_ve_0 entry (type, k / day, level, before -> after)."""
+    where = (f"ngay {z['day']} (k={z.get('k')}, {z.get('method')})" if z["cap"] == "tong_ngay" else
+             f"fc={z['fc_id']} sku={z['sku_id']} ngay {z['day']} (k={z.get('k')})" if z["cap"] == "dong" else
+             f"k={z['k']} {z['level']} fc={z['fc_id'] or '-'} abc={z['abc'] or '-'}" if z["cap"] == "he_so_nhom" else
+             f"fc={z['fc_id']} sku={z['sku_id']} {z['phase']}")
+    before = "x1.0 (chua co lan dang dung)" if z["truoc"] is None else f"{z['truoc']:g}"
+    return f"{z['cap']} {z['holiday_type']} {where}: {before} -> {float(z.get('moi') or 0.0):g}"
+
+
+def zero_rows_acc(off=frozenset(), exempt=None) -> dict:
+    """1419-4b: the accumulator of the row level of he_so_ve_0, given to scan(zrows=...) with holidays [new, in use].
+    `off` = switched-off types (skipped); `exempt(type, k)` -> True = a held row of that day is not held (first
+    learning, the actual was ~ 0: _actual_near_zero), counted in rows_exempt. Filled by _tally_rows: "types" {type:
+    counters ZERO_ROW_KEYS}, "held" the first ZERO_MAX held rows (cap "dong"); "_day" caches (type, k, exempt) per day."""
+    return {"off": off, "exempt": exempt, "types": {}, "held": [], "_day": {}}
+
+
+def _tally_rows(z: dict, rows: list, vals: list, new_h, old_h) -> None:
+    """1419-4b, row level of he_so_ve_0 (owner 23/12/2026), one block of model rows: per holiday type of the target day
+    (_day_type of the new run, else of the run in use; a row outside every window is the same in both and skipped) the
+    rows whose number in use (roundup(raw_value x factor in use), x1.0 when none) is >= ZERO_ROW_MIN and the new one
+    exactly 0 (rows_hold: holds the run), 1 -> 0 (rows_1_to_0) and 0 -> >= 1 (rows_0_to_up), information only. `vals`
+    = the rounded numbers per Holiday of _block (vals[0] new, vals[1] in use); only the counters and ZERO_MAX examples
+    are kept, never the rows."""
+    for i, (sku, fc, td, _raw, _u0, elig, _u, _f) in enumerate(rows):
+        if not elig:
+            continue
+        d = z["_day"].get(td)
+        if d is None:
+            t = _day_type(new_h, td, z["off"]) or _day_type(old_h, td, z["off"])
+            k = _day_k(new_h, td)
+            k = _day_k(old_h, td) if k is None else k
+            d = z["_day"][td] = (t, k, t is not None and z["exempt"] is not None and bool(z["exempt"](t, k)))
+        t, k, ex = d
+        if t is None:
+            continue
+        c = z["types"].get(t)
+        if c is None:
+            c = z["types"][t] = dict.fromkeys(ZERO_ROW_KEYS, 0)
+        new, old = vals[0][i], vals[1][i]
+        c["rows_total_model"] += 1
+        if new == 0 and old >= ZERO_ROW_MIN:
+            if ex:
+                c["rows_exempt"] += 1
+                continue
+            c["rows_hold"] += 1
+            if len(z["held"]) < ZERO_MAX:
+                z["held"].append({"cap": "dong", "holiday_type": t, "fc_id": fc, "sku_id": sku, "day": str(td), "k": k,
+                                  "truoc": float(old), "moi": float(new)})
+        elif new == 0 and old > 0:
+            c["rows_1_to_0"] += 1
+        elif old == 0 and new >= 1:
+            c["rows_0_to_up"] += 1
+
+
+def _zero_rows_view(z: dict | None, ch: list) -> dict | None:
+    """1419-4b: the row counters of the gate record (gate.zero_rows): totals, per type, the days of the plan beyond the
+    file (no row to check: not held at the row level, only the day-total estimate of doi_lon_nhat_ngay); None = not
+    checked (no usable Excel)."""
+    if z is None:
+        return None
+    tot = {key: sum(c[key] for c in z["types"].values()) for key in ZERO_ROW_KEYS}
+    beyond = sorted({x["day"] for x in ch if x.get("method") != "file"})
+    return {**tot, "types": {t: dict(c) for t, c in sorted(z["types"].items())}, "min_in_use": ZERO_ROW_MIN,
+            "days_beyond_file": len(beyond)}
+
+
 def _gated_ceiling(stored: dict | None, applies: set, per_prev: dict) -> dict | None:
     """B-5: summary_json["ceiling"] of an AUTO run after its gate: applies_to = the computed types the gate compared day
     by day; carried = the ceiling in use (per type) of every other type, which keeps it."""
@@ -499,12 +689,22 @@ def _block(buf, col, holidays: list, acc: dict, check=None) -> None:
                 b[1] += 1
             else:
                 acc["other"] += used0
+    z = acc.get("zrows") if len(holidays) >= 2 else None
+    vals = [] if z is not None else None    # 1419-4b: the rounded number of each row per Holiday, this block only
     for j, h in enumerate(holidays):
         if h is not None:
             h.prepare(keys)
+        col_j = [] if vals is not None else None
         for sku, fc, td, raw, used0, elig, _u, _f in rows:
             day = acc["days"].setdefault(td, [0.0] * len(holidays))
-            day[j] += pe._roundup(raw * (h.lookup(fc, sku, td)[0] if h is not None else 1.0)) if elig else used0
+            x = pe._roundup(raw * (h.lookup(fc, sku, td)[0] if h is not None else 1.0)) if elig else used0
+            day[j] += x
+            if col_j is not None:
+                col_j.append(x)
+        if vals is not None:
+            vals.append(col_j)
+    if z is not None:
+        _tally_rows(z, rows, vals, holidays[0], holidays[1])
     if check is None:
         return
     # K2: the file's own rounding. A row of the model WITH a factor in the file (he_so_le != 1): forecast_used must be
@@ -533,14 +733,15 @@ def _block(buf, col, holidays: list, acc: dict, check=None) -> None:
                 check["factor_diff"] += 1
 
 
-def scan(path, holidays: list, check: dict | None = None, base: bool = False) -> dict:
+def scan(path, holidays: list, check: dict | None = None, base: bool = False, zrows: dict | None = None) -> dict:
     """One streamed pass over an official daily Excel: {"days": {target_date: [total per Holiday]}} where a row of the
     model (parallel_export rule) counts roundup(raw_value x factor used of that Holiday; None = no factor) and any
     other row its forecast_used as written; with `check` also the counters of the file's own rounding / factors; with
     `base` (B-5) also {"base": {(sku, fc): [sum raw_value, rows]} of the model rows, "other": sum forecast_used of the
-    other rows}."""
+    other rows}; with `zrows` (1419-4b, zero_rows_acc; holidays = [new, in use]) also the row level of he_so_ve_0,
+    filled in place (acc["zrows"])."""
     from openpyxl import load_workbook
-    acc = {"days": {}, **({"base": {}, "other": 0.0} if base else {})}
+    acc = {"days": {}, **({"base": {}, "other": 0.0} if base else {}), **({"zrows": zrows} if zrows is not None else {})}
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
         for nm in wb.sheetnames:
@@ -635,6 +836,11 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
         f"ngay thieu dong {miss_days if miss_days is not None else 'khong ghi nhan'}; canh bao nen {warn or 'khong'}")
     prev = store.latest_run(conn, scope)
     prev_id = prev["run_id"] if prev else None
+    # 1419-4a he_so_ve_0, factor level (against the run in use, or x1.0 + the actual of the years when none); the day
+    # level is added below with the totals of the file, the item after them
+    zero = _zero_factors(conn, run_id, prev_id, adjust.parse_disabled(st.disabled_types), summ)
+    zero_days_checked = False
+    zrows = None                        # 1419-4b: the row level, filled by the scan of the file below
     # B-5: the ceiling in use per type (the run in use with the current settings) and the one of the new run
     base_prev, per_prev = ceiling.effective(store.run_summary(conn, prev_id).get("ceiling") if prev_id else None, st)
     stored_ceil = summ.get("ceiling")
@@ -700,7 +906,11 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
             out["ceiling_stored"] = gated
         new_h = _holiday(conn, run_id, cal_rows, fd, st, stored=gated if gated is not None else stored_ceil)
         chk = {"prev": old_h, "round_rows": 0, "round_bad": 0, "round_info": 0, "factor_rows": 0, "factor_diff": 0}
-        acc = scan(official["path"], [new_h, old_h], chk, base=True)
+        # 1419-4b: the row level of he_so_ve_0 in the same pass (first learning: a day whose actual was ~ 0 is exempt,
+        # as at the factor / day levels)
+        zrows = zero_rows_acc(adjust.parse_disabled(st.disabled_types),
+                              (lambda t, k: _actual_near_zero(summ, t, k)) if prev_id is None else None)
+        acc = scan(official["path"], [new_h, old_h], chk, base=True, zrows=zrows)
         add("lam_tron_file", chk["round_bad"] == 0,
             f"dong mo hinh {chk['round_rows']}, co he so {chk['factor_rows']}: forecast_used khac "
             f"lam_tron(raw_value x he_so_le cua file) {chk['round_bad']}; dong khong he so khac lam_tron(raw_value) "
@@ -738,6 +948,34 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
         # more than the total of the period)
         ch = _day_changes(plan, acc, new_h, old_h)
         add_day_item(ch, prev_id)
+        # 1419-4a he_so_ve_0, day level: a (type, day) total above 0 in use (x1.0 when none) and 0 with the new run
+        zero += _zero_days(ch, prev_id, new_h, summ)
+        zero_days_checked = True
+        out["zero_rows"] = _zero_rows_view(zrows, ch)
+    zr = out.get("zero_rows")
+    held_rows = zrows["held"] if zr else []
+    n_rows = zr["rows_hold"] if zr else 0
+    # the day totals first (what moves the forecast), then ZERO_EXAMPLES held rows (1419-4b), then the factors, then
+    # the other held rows; stable within each level
+    zero.sort(key=lambda z: z["cap"] != "tong_ngay")
+    n_days = sum(z["cap"] == "tong_ngay" for z in zero)
+    listed = zero[:n_days] + held_rows[:ZERO_EXAMPLES] + zero[n_days:] + held_rows[ZERO_EXAMPLES:]
+    out["zero_items"] = listed[:ZERO_MAX]
+    out["zero_items_total"] = len(zero) + n_rows
+    first = listed[0] if listed else None
+    add(ZERO_ITEM, not zero and not n_rows,
+        (f"GIU LAI: {len(zero)} he so / tong ngay le tu > 0 ve 0 (he so nhom: <= {ZERO_FACTOR_MAX:g}), {n_rows} dong "
+         f"dang dung >= {ZERO_ROW_MIN} ve 0; chu du an co the duyet tay sau khi xem" if first else
+         f"khong co he so / tong ngay le nao tu > 0 ve 0 (he so nhom: <= {ZERO_FACTOR_MAX:g}), khong co dong nao dang "
+         f"dung >= {ZERO_ROW_MIN} ve 0")
+        + (f"; dong 1->0: {zr['rows_1_to_0']}, dong 0->tang: {zr['rows_0_to_up']} (chi de biet)" if zr else "")
+        + (f"; dong mien (thuc te cac nam ~0): {zr['rows_exempt']}" if zr and zr["rows_exempt"] > 0 else "")
+        + (f"; {zr['days_beyond_file']} ngay le ngoai file: khong kiem duoc dong cho ngay ngoai file (chi uoc tinh "
+           "tong ngay)" if zr and zr["days_beyond_file"] else "")
+        + ("" if zero_days_checked else "; cap tong ngay chua kiem, cap dong chua kiem (khong co file Excel dung duoc)")
+        + ("; chua co lan hoc dang dung: so voi x1.0, ve 0 chi qua khi thuc te cac nam <= "
+           f"{ACTUAL_ZERO:g} muc nen" if prev_id is None else "")
+        + (f"; vd {_zero_text(first)}" if first else ""))
     # B-5: the ceiling in use -> the new one per type (ceiling_change). A2 (owner 22/12/2026): a change of the ceiling
     # is NOT held for approval any more: it is applied with the run when every item passes (doi_lon_nhat_ngay already
     # compares the days with the new ceiling); the record stays so the UI shows "ceiling changed by itself A -> B"
@@ -765,8 +1003,9 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
     out["items"] = items
     out["failed"] = [x["name"] for x in items if not x["ok"]]
     out["ok"] = not out["failed"]
-    # learned again later when every failure other than the approval is one that time fixes
-    rest = set(out["failed"]) - {"cho_duyet"}
+    # learned again later when every failure other than the approval is one that time fixes (1419-4a: he_so_ve_0 as
+    # well, so a run also missing its Excel is learned again and judged on the day totals before the owner sees it)
+    rest = set(out["failed"]) - {"cho_duyet", ZERO_ITEM}
     out["recheck"] = bool(rest) and rest <= recheck
     # A2: HELD and the owner may approve it (only soft failures: a threshold reached, or after an undo); never the
     # default of a first learning or of a ceiling change any more
@@ -846,6 +1085,42 @@ def run_gate(run_id: str, scope: str, cal=None, *, history_path=None, official: 
         conn.close()
 
 
+def manual_zero_warning(run_id: str, scope: str) -> dict | None:
+    """1419-4a: a MANUAL run is DONE at once, without the gate (unchanged). Its factors are compared with the DONE run
+    in use before it (the newest DONE run of the scope other than this one) at the factor level of he_so_ve_0
+    (_zero_factors): a factor above 0 there and exactly 0 here -> summary_json["zero_warning"] (count, a few examples)
+    and one WARNING alert ZERO_WARNING_CODE; the run stays DONE. Nothing without a previous DONE run. Never raises
+    (the run is stored already)."""
+    try:
+        conn = db.connect()
+        try:
+            prev = conn.execute("SELECT run_id FROM holiday_learn_runs WHERE scope_key=? AND status=? AND run_id<>? "
+                                "ORDER BY started_at DESC, rowid DESC LIMIT 1",
+                                (scope, store.STATUS_DONE, run_id)).fetchone()
+            if prev is None:
+                return None
+            st = settings(conn)
+            zero = _zero_factors(conn, run_id, prev[0], adjust.parse_disabled(st.disabled_types) if st else frozenset())
+            if not zero:
+                return None
+            w = {"prev_run_id": prev[0], "n": len(zero), "items": zero[:ZERO_EXAMPLES],
+                 "text": [_zero_text(z) for z in zero[:ZERO_EXAMPLES]]}
+            with db.tx(conn) as c:
+                r = c.execute("SELECT summary_json FROM holiday_learn_runs WHERE run_id=?", (run_id,)).fetchone()
+                s = json.loads(r[0] or "{}") if r else {}
+                s["zero_warning"] = store._jsafe(w)
+                c.execute("UPDATE holiday_learn_runs SET summary_json=? WHERE run_id=?",
+                          (json.dumps(s, ensure_ascii=False, allow_nan=False), run_id))
+                db.alert(c, "WARNING", ZERO_WARNING_CODE, {"run_id": run_id, "prev_run_id": prev[0], "n": len(zero)},
+                         "holiday_learn_run", run_id)
+            return w
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - a warning only: the DONE run is never changed by it
+        log.warning("holiday learn: zero factor check not done", exc_info=True, extra={"ctx": {"run_id": run_id}})
+        return None
+
+
 # ------------------------------------------------------------------ views (API)
 def _gate_view(g: dict) -> dict:
     """B-5 (item 4): what the history page / status show of a gate: total change, largest (type, day) change, ceiling
@@ -860,7 +1135,11 @@ def _gate_view(g: dict) -> dict:
             "awaiting_approval": g.get("awaiting_approval"),
             # A2: applied by the gate itself (no approval), when, and the types whose ceiling in use changed with it
             "auto_applied": bool(g.get("auto_applied")), "at": g.get("at"),
-            "ceiling_changed_types": g.get("ceiling_changed_types")}
+            "ceiling_changed_types": g.get("ceiling_changed_types"),
+            # 1419-4a: what dropped from > 0 to exactly 0 (None in a record stored before 1.4.19)
+            "zero_items": g.get("zero_items"), "zero_items_total": g.get("zero_items_total"),
+            # 1419-4b: the row counters (rows_hold holds; rows_1_to_0 / rows_0_to_up information only), None = not checked
+            "zero_rows": g.get("zero_rows")}
 
 
 def _run_item(r: dict, active_id: str | None) -> dict:
@@ -878,7 +1157,8 @@ def _run_item(r: dict, active_id: str | None) -> dict:
             "ceiling_applies_to": None if "applies_to" not in (s.get("ceiling") or {}) else
             sorted(ceiling.applied_types(s.get("ceiling"))),
             "gate": None if not g else {**_gate_view(g), "items": g.get("items")},
-            "undo": s.get("undo"), "error": (s.get("job") or {}).get("error")}
+            "undo": s.get("undo"), "error": (s.get("job") or {}).get("error"),
+            "zero_warning": s.get("zero_warning")}         # 1419-4a: manual run, a factor > 0 -> 0 (stays DONE)
 
 
 def runs_view(limit: int = 50) -> dict:

@@ -455,8 +455,12 @@ def run_learn(scope_key=None, progress=None, fetch=None, *, history_path=None, m
             # B-5: no computed ceiling of an AUTO run is applied before its gate sets the types it compared day by day
             ceil["applies_to"] = []
         status = store.STATUS_CHECKING if trigger == TRIGGER_AUTO else store.STATUS_DONE
-        written = _write(run_id, sk, learned, cal, params, started, status=status,
-                         extra_summary={"ceiling": ceil, "trigger": trigger})
+        extra = {"ceiling": ceil, "trigger": trigger}
+        if trigger == TRIGGER_AUTO:
+            # 1419-4a: the actual / base of the ALL level per learned year and k (learn.py f_all_by_year, NaN stored as
+            # None) for the gate item he_so_ve_0 of a first learning (auto._actual_near_zero); an AUTO run only
+            extra["actual_by_year"] = {lt.holiday_type: lt.diagnostics.get("f_all_by_year") or {} for lt in learned}
+        written = _write(run_id, sk, learned, cal, params, started, status=status, extra_summary=extra)
         steps["store"] = round(time.monotonic() - t0, 1)
         steps["total"] = round(time.monotonic() - t_all, 1)
         job["written"] = {k: written[k] for k in ("n_factors", "n_sku_multipliers")}
@@ -469,6 +473,11 @@ def run_learn(scope_key=None, progress=None, fetch=None, *, history_path=None, m
             say("PUBLISHING", "gate")
             gate = auto.run_gate(run_id, sk, cal, history_path=history_path)
             status = gate["status"]
+        else:
+            # 1419-4a: a manual run passes no gate (DONE as before); a factor above 0 in the run in use before it and
+            # exactly 0 now only adds summary_json["zero_warning"] + one WARNING alert (never raises)
+            from . import auto
+            auto.manual_zero_warning(run_id, sk)
         log.info("holiday learn done", extra={"ctx": {"run_id": run_id, "status": status, "trigger": trigger,
                                                       "types": [x["holiday_type"] for x in job["types"]]}})
         return {"status": status, "run_id": run_id, "scope_key": sk, "trigger": trigger,

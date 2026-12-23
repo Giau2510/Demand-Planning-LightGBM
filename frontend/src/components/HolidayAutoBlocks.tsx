@@ -238,15 +238,30 @@ interface Gate {
   max_day_change?: DayChange | null; day_changes_top?: DayChange[] | null; ceiling_change?: Record<string, CeilChange> | null;
   forecast_date?: string | null; items?: GateItem[] | null;
   unchecked_days?: (UncheckedDay | string)[] | null;
+  // 1.4.19 he_so_ve_0: the first entries that dropped to 0 (factor / day total > 0 -> 0, group factor <= 0.01, forecast row >= 2 -> 0; at most 50) and their number; absent / null in a record stored before 1.4.19
+  zero_items?: ZeroItem[] | null; zero_items_total?: number | null;
+  // 1.4.19 (1419-4b): row counters of the official Excel (rows 1 -> 0 and 0 -> up are information only); absent / null = not checked or an older record
+  zero_rows?: ZeroRows | null;
+}
+interface ZeroRows { rows_hold?: number | null; rows_1_to_0?: number | null; rows_0_to_up?: number | null; rows_total_model?: number | null; rows_exempt?: number | null }
+/** one entry of he_so_ve_0 (backend holiday/auto.py _zero_factors / _zero_days / _tally_rows): cap = he_so_nhom | he_so_sku | tong_ngay | dong; truoc null = no run in use (x1.0) */
+interface ZeroItem {
+  cap?: string; holiday_type?: string; k?: number | null; level?: string | null; fc_id?: string | null; abc?: string | null; sku_id?: string | null;
+  phase?: string | null; day?: string | null; truoc?: number | null; moi?: number | null; truoc_vang?: boolean;
 }
 export interface RunItem {
   run_id: string; started_at: string | null; finished_at: string | null; status: string; active: boolean; trigger: string;
   types: RunType[]; ceiling: Record<string, RunCeil> | null;
   gate: Gate | null; error?: string | null;
+  // 1.4.19: a MANUAL run applied at once (no gate) that has factors fallen to 0 against the previous run: { n, items, text }
+  zero_warning?: { n?: number | null; items?: ZeroItem[] | null } | null;
 }
 // checks a held run may wait on without being a real failure: the owner can approve them (the backend refuses any other).
 // A2 (owner 22/12/2026): no approval gate for the first learning or a ceiling change any more ("cho_duyet_tran" is gone); "cho_duyet" is only the first learning after an undo
-const SOFT_GATE = new Set(["cho_duyet", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung"]);
+// 1.4.19: "he_so_ve_0" (a factor / day total / forecast row dropped to 0) is soft too: the owner reads the list and may approve it
+const SOFT_GATE = new Set(["cho_duyet", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung", "he_so_ve_0"]);
+/** entries of he_so_ve_0 shown before "and N more" */
+const ZERO_SHOW = 5;
 /** kind of the failed day check (backend holiday/auto.py DAY_THRESHOLD / DAY_NOT_CHECKED / DAY_ERROR): only "nguong" (over the threshold) can be approved */
 const dayKind = (r: RunItem) => (r.gate?.items ?? []).find((i) => i.name === "doi_lon_nhat_ngay" && !i.ok)?.kind;
 /** the day check failed on something other than its threshold (not checkable / not computable / unknown): the backend refuses to approve the run */
@@ -260,10 +275,39 @@ const ceilChanges = (g: Gate | null | undefined): [string, number, number][] => 
 /** a percentage with its sign (+12,3 %) */
 const fmtPct = (v: number) => `${v > 0 ? "+" : ""}${fmtN(v)} %`;
 
+/** one entry of he_so_ve_0 as a plain sentence: type, kind (group factor / SKU factor / day total), where, before -> after */
+function useZeroText() {
+  const { t } = useI18n();
+  const dash = (v: unknown) => (v == null || v === "" ? "—" : String(v));
+  return (z: ZeroItem): string => {
+    // a day total and a forecast row ("dong", 1419-4b) are quantities; the others are factors (x...)
+    const factor = z.cap !== "tong_ngay" && z.cap !== "dong";
+    const before = z.truoc_vang ? t("hr.z_absent") : z.truoc == null ? t("hr.z_none") : factor ? `x${fmtN(z.truoc)}` : fmtN(z.truoc);
+    const after = factor ? `x${fmtN(z.moi ?? 0)}` : fmtN(z.moi ?? 0);
+    const key = z.cap === "tong_ngay" ? "hr.z_day" : z.cap === "dong" ? "hr.z_row" : z.cap === "he_so_sku" ? "hr.z_sku" : "hr.z_group";
+    return t(key).replace("{type}", dash(z.holiday_type)).replace("{k}", dash(z.k)).replace("{level}", dash(z.level)).replace("{fc}", dash(z.fc_id))
+      .replace("{abc}", dash(z.abc)).replace("{sku}", dash(z.sku_id)).replace("{phase}", dash(z.phase)).replace("{day}", z.day ? fmtDate(z.day) : "—")
+      .replace("{from}", before).replace("{to}", after);
+  };
+}
+
 /** what a run changes, in plain words: total change, largest single-day change, ceiling old -> new per type, the Excel compared, top days */
 function GateDetail({ gate, testid }: { gate: Gate | null | undefined; testid: string }) {
   const { t, pick } = useI18n();
+  const zeroText = useZeroText();
   if (!gate) return null;
+  // he_so_ve_0 entries: only when the backend recorded the total (a record stored before 1.4.19 has none: nothing is shown)
+  const zeroTotal = typeof gate.zero_items_total === "number" && gate.zero_items_total > 0 ? gate.zero_items_total : 0;
+  const zero = zeroTotal > 0 && Array.isArray(gate.zero_items) ? gate.zero_items.filter((z) => z && typeof z === "object") : [];
+  // 1419-4b: rows 1 -> 0 and 0 -> up of the Excel, information only (never a hold reason); shown when the backend counted at least one
+  const zr = gate.zero_rows && typeof gate.zero_rows === "object" ? gate.zero_rows : null;
+  const cnt = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const rows10 = cnt(zr?.rows_1_to_0), rows0up = cnt(zr?.rows_0_to_up);
+  // rows >= 2 -> 0 waved through at a first learning because the actual of the past years was ~ 0 (rows_exempt)
+  const rowsExempt = cnt(zr?.rows_exempt);
+  const rowsInfo = rows10 > 0 || rows0up > 0 || rowsExempt > 0;
+  const rowsInfoText = [rows10 > 0 || rows0up > 0 ? t("hr.z_rows_info").replace("{a}", fmtN(rows10)).replace("{b}", fmtN(rows0up)) : "",
+    rowsExempt > 0 ? t("hr.z_rows_exempt").replace("{n}", fmtN(rowsExempt)) : ""].filter(Boolean).join("; ");
   const dayText = (x: DayChange) => `${x.holiday_type}, ${t("hr.d_day")} ${fmtDate(x.day)}: ${x.pct == null ? t("hr.d_nocalc") : fmtPct(x.pct)}${x.method === "thay_the" ? ` (${t("hr.d_est")})` : x.method === "khong_kiem_duoc" ? ` (${t("hr.d_unchecked")})` : ""}`;
   const top = (gate.day_changes_top ?? []).slice(0, 5);
   const cc = ceilChanges(gate);
@@ -274,9 +318,16 @@ function GateDetail({ gate, testid }: { gate: Gate | null | undefined; testid: s
     const why = pick(u.reason_vi || u.reason_en ? { vi: u.reason_vi ?? u.reason_en ?? "", en: u.reason_en ?? u.reason_vi ?? "" } : null) || t("hr.d_u_why");
     return `${u.holiday_type ? `${u.holiday_type}, ` : ""}${t("hr.d_day")} ${fmtDate(u.day)}: ${why}`;
   };
-  if (gate.change_pct == null && !mx && !top.length && !cc.length && !gate.forecast_date && !unchecked.length) return null;
+  if (gate.change_pct == null && !mx && !top.length && !cc.length && !gate.forecast_date && !unchecked.length && !zero.length && !rowsInfo) return null;
   return (
     <ul className="small" data-testid={testid}>
+      {zero.length > 0 && (
+        <li data-testid={`${testid}-zero`}>{t("hr.z_title").replace("{n}", String(zeroTotal))}
+          <ol>{zero.slice(0, ZERO_SHOW).map((z, i) => <li key={`${z.cap}|${z.holiday_type}|${z.k ?? z.day}|${z.sku_id ?? ""}|${i}`}>{zeroText(z)}</li>)}</ol>
+          {zeroTotal > Math.min(ZERO_SHOW, zero.length) && <span data-testid={`${testid}-zero-more`}>{t("hr.z_more").replace("{n}", String(zeroTotal - Math.min(ZERO_SHOW, zero.length)))}</span>}
+        </li>
+      )}
+      {rowsInfo && <li data-testid={`${testid}-zero-rows`}>{rowsInfoText}</li>}
       {gate.change_pct != null && <li data-testid={`${testid}-total`}>{t("hr.d_total").replace("{p}", fmtPct(gate.change_pct)).replace("{t}", fmtN(gate.threshold_pct))}</li>}
       {mx && <li data-testid={`${testid}-maxday`}>{t("hr.d_maxday").replace("{x}", dayText(mx)).replace("{t}", fmtN(gate.day_threshold_pct))}</li>}
       {cc.length > 0 && (
@@ -361,8 +412,14 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
   };
   const win = (m: RunType) => (m.window ? `${m.holiday_type}: ${m.window[0] > 0 ? "+" : ""}${m.window[0]} … ${m.window[1] > 0 ? "+" : ""}${m.window[1]}` : `${m.holiday_type}: ${t("hr.no_window")}`);
   const ceil = (r: RunItem) => (r.types ?? []).filter((m) => m.ceiling != null).map((m) => `${m.holiday_type}: ${fmtX(m.ceiling)}`).join("; ") || t("hr.none");
+  // 1.4.19: a manual run (no gate) with factors fallen to 0 against the previous run: one yellow line, the run stays applied
+  const zeroWarn = (r: RunItem) => {
+    const w = r.zero_warning;
+    const n = typeof w?.n === "number" && w.n > 0 ? w.n : 0;
+    return n > 0 ? <div className="small warn-t" data-testid="hr-zero-warning">{t("hr.z_manual").replace("{n}", String(n))}</div> : null;
+  };
   const gateCell = (r: RunItem) => {
-    if (!r.gate) return "—";
+    if (!r.gate) return r.zero_warning ? <span>—{zeroWarn(r)}</span> : "—";
     return (
       <span>
         <span className={`pill ${r.gate.ok ? "ok" : "bad"}`}>{t(r.gate.ok ? "hr.gate_ok" : "hr.gate_fail")}</span>
