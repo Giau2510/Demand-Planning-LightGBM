@@ -358,11 +358,31 @@ def job_key(today: date, signature: str) -> str:
 
 # ------------------------------------------------------------------ safety gate
 def _newest_excel(conn) -> dict | None:
-    """The newest export_runs row whose file still exists (forecast_date, path, summary_json)."""
+    """The newest export_runs row whose file still exists (forecast_date, path, summary_json), its path ABSOLUTE.
+
+    1419-6: sel2/export.py stores the path RELATIVE to the data folder (exports/du_bao/<day>/du_bao_<day>_vN.xlsx): it is
+    resolved against paths.data_dir() as data_checks (export_files_exist) does, never against the working directory; a
+    relative path with ".." or outside the data folder is skipped. An absolute stored path (older versions, tests) is
+    used as it is. The returned row carries the absolute path: every later use in gate() reads official["path"]."""
+    base = None
     for r in db.rows(conn, "SELECT id, forecast_date, path, summary_json FROM export_runs "
                            "ORDER BY created_at DESC, rowid DESC LIMIT 5"):
-        if r["path"] and Path(r["path"]).is_file():
-            return r
+        rel = str(r["path"] or "")
+        if not rel:
+            continue
+        if Path(rel).is_absolute():
+            p = Path(rel)
+        else:
+            parts = [x for x in rel.replace("\\", "/").split("/") if x]
+            if not parts or ".." in parts:
+                continue
+            if base is None:
+                base = paths.data_dir().resolve()
+            p = base.joinpath(*parts).resolve()
+            if not p.is_relative_to(base):
+                continue
+        if p.is_file():
+            return {**r, "path": str(p)}
     return None
 
 

@@ -49,6 +49,16 @@ Branch `feature/1419` from the 1.4.18 commit; no version file is changed yet. Li
   learning exempts the rows of a day whose actual was ~0, as at the other levels; the number of exempt rows is named
   in the item text and on the information line of the held-run block. The group threshold <= 0.01 also applies to the
   warning shown after a MANUAL learn (`manual_zero_warning`; it never changes the run status).
+* Holiday automatic learning, gate item `file_excel` (`backend\app\holiday\auto.py` `_newest_excel`, bug fix 1419-6):
+  the gate now finds the daily Excel by its path RELATIVE to the data folder, as `export_runs.path` is stored (resolved
+  against the data folder like `data-check` does, never the working directory; a RELATIVE path with `..` or resolving
+  outside the data folder is skipped; an absolute stored path is read as is). Before, every automatic learn was held at
+  `file_excel` ("chua co file Excel hang ngay nao") although the file existed. The fix itself writes nothing and
+  changes no setting or migration, but it lets the rest of the gate run in production for the first time (day / row
+  totals scan of the Excel, a temporary workbook in holiday_dir\gate, the 37 GiB free-space floor): an automatic run
+  that passes EVERY item then becomes DONE and is the run in use, so its factors change lightgbm_forecast and
+  forecast_used (the behaviour approved on 22/12/2026 with auto_learn_enabled). Today no run passes: `du_lieu_day_du`
+  still holds runs with base-check warnings (Tet Duong 0.21-0.28, Tet Am 0.31-0.53 against 0.10).
 
 ## 1.4.18 (not released, not installed: code and documents for the tech compatibility table)
 

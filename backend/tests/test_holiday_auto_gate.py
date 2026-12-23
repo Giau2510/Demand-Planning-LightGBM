@@ -13,7 +13,9 @@ Unit / integration with fakes: temporary app.db (conftest), temporary history fo
 synthetic official workbooks; no live data."""
 import dataclasses
 import json
+import os
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -426,6 +428,96 @@ def test_newest_excel_skips_rows_whose_file_is_gone(tmp_path):
     f_old.unlink()
     with db.read() as c:
         assert auto._newest_excel(c) is None                                     # no file at all -> None
+
+
+# ------------------------------------------------------------------ 1419-6: export_runs.path is relative to the data folder
+def _rel_export(data_dir, eid, rel, created_at="2026-12-18T01:00:00+00:00", fd="2026-12-18", make=True):
+    """An export_runs row with the path stored as sel2/export.py writes it (relative, "/"), its file in the data folder."""
+    if make:
+        f = data_dir.joinpath(*rel.split("/"))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    with db.tx() as c:
+        c.execute("INSERT INTO export_runs(id, forecast_date, version, path, created_at) VALUES (?,?,?,?,?)",
+                  (eid, fd, 1, rel, created_at))
+
+
+def test_newest_excel_resolves_a_relative_path_against_the_data_folder_not_the_cwd(tmp_path, data_dir, monkeypatch):
+    rel = "exports/du_bao/20261218/du_bao_20261218_v2.xlsx"
+    _rel_export(data_dir, "E1", rel)
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")                                    # the production CWD is not the data folder
+    with db.read() as c:
+        r = auto._newest_excel(c)
+    expected = data_dir.resolve().joinpath(*rel.split("/"))
+    assert r["id"] == "E1" and Path(r["path"]).is_absolute() and Path(r["path"]) == expected
+    with db.read() as c:                                                         # the stored row itself is unchanged
+        assert c.execute("SELECT path FROM export_runs WHERE id='E1'").fetchone()[0] == rel
+
+
+def test_newest_excel_accepts_backslashes_in_a_relative_path(data_dir, monkeypatch, tmp_path):
+    _rel_export(data_dir, "E1", "exports/du_bao/20261218/a.xlsx")
+    with db.tx() as c:
+        c.execute("UPDATE export_runs SET path=? WHERE id='E1'", ("exports\\du_bao\\20261218\\a.xlsx",))
+    monkeypatch.chdir(tmp_path)
+    with db.read() as c:
+        r = auto._newest_excel(c)
+    assert r["id"] == "E1" and Path(r["path"]) == data_dir.resolve() / "exports" / "du_bao" / "20261218" / "a.xlsx"
+
+
+def test_newest_excel_skips_a_relative_path_with_dotdot(tmp_path, data_dir, monkeypatch):
+    (tmp_path / "escape.xlsx").write_bytes(b"x")                                # exists outside the data folder
+    _rel_export(data_dir, "E0", "exports/ok.xlsx", created_at="2026-12-17T01:00:00+00:00", fd="2026-12-17")
+    _rel_export(data_dir, "E1", "../escape.xlsx", make=False)                    # newer, but escapes the data folder
+    monkeypatch.chdir(data_dir)
+    with db.read() as c:
+        r = auto._newest_excel(c)
+    assert r["id"] == "E0" and Path(r["path"]) == data_dir.resolve() / "exports" / "ok.xlsx"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="drive-relative paths (C:name) exist on Windows only")
+def test_newest_excel_skips_a_relative_path_that_resolves_outside_the_data_folder(tmp_path, data_dir, monkeypatch):
+    """A drive-relative path ("C:name", not absolute) leaves the data folder once joined: skipped even when it exists."""
+    (tmp_path / "outside.xlsx").write_bytes(b"x")
+    monkeypatch.chdir(tmp_path)                                                  # C:outside.xlsx = <tmp_path>\outside.xlsx
+    rel = f"{tmp_path.drive}outside.xlsx"
+    assert not Path(rel).is_absolute() and Path(rel).resolve().is_file()
+    _rel_export(data_dir, "E1", rel, make=False)
+    with db.read() as c:
+        assert auto._newest_excel(c) is None
+
+
+def test_newest_excel_still_accepts_an_absolute_stored_path(tmp_path, data_dir, monkeypatch):
+    f = tmp_path / "abs" / "du_bao.xlsx"                                         # outside the data folder, absolute
+    f.parent.mkdir()
+    f.write_bytes(b"x")
+    _rel_export(data_dir, "E1", str(f), make=False)
+    monkeypatch.chdir(data_dir)
+    with db.read() as c:
+        r = auto._newest_excel(c)
+    assert r["id"] == "E1" and r["path"] == str(f)
+
+
+def test_gate_finds_the_daily_excel_by_its_relative_path_with_the_cwd_elsewhere(tmp_path, data_dir, monkeypatch, learned):
+    """1419-6: both real AUTO runs (22/12, 23/12) were HELD at file_excel because the relative export_runs.path was
+    tested against the working directory. Stored relative (as export.py does), CWD elsewhere: file_excel passes."""
+    _calendar_pe()
+    src = _official(tmp_path)
+    rel = f"exports/du_bao/{PE_TODAY:%Y%m%d}/{src.name}"
+    dest = data_dir.joinpath(*rel.split("/"))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    src.replace(dest)
+    with db.tx() as c:
+        c.execute("INSERT INTO export_runs(id, forecast_date, version, path, created_at) VALUES (?,?,?,?,?)",
+                  ("E1", str(PE_TODAY), 1, rel, "2027-01-31T03:00:00+00:00"))
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", "CHECKING")
+    g = auto.run_gate("HLR-NEW", _scope(), work_dir=tmp_path / "gate")           # official=None: _newest_excel
+    assert _item(g, "file_excel")["ok"] is True and "file_excel" not in g["failed"]
+    assert g["file"] == dest.name and g["forecast_date"] == str(PE_TODAY)
+    assert any(x["name"].startswith("kiem_chung:") for x in g["items"])          # the parallel workbook was built
 
 
 def test_gate_error_is_held_never_done_by_default(tmp_path, learned):
