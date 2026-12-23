@@ -52,13 +52,14 @@ describe("v1.4.9 auxiliary source tables", () => {
       errors: [{ code: "COLUMN_NOT_FOUND", field: "avg_demand", column: "ingest_time" }] },
       "/api/bigquery/source-tables": full });
     render(wrap(<SourceTables />));
-    await waitFor(() => expect(screen.getByTestId("table-avg_demand-id")).toBeTruthy());
+    // the input exists one render before the effect copies the loaded ids into state; typing before that is overwritten by the effect
+    await waitFor(() => expect((screen.getByTestId("table-avg_demand-id") as HTMLInputElement).value).toBe(AUX.avg_demand), { timeout: 5000 });
     fireEvent.change(screen.getByTestId("table-avg_demand-id"), { target: { value: other } });
     fireEvent.click(screen.getByTestId("table-avg_demand-check"));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/source-tables/avg_demand/check") && c.body.table_id === other)).toBe(true));
-    await waitFor(() => expect(screen.getByTestId("table-avg_demand").textContent).toContain("ingest_time"));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/source-tables/avg_demand/check") && c.body.table_id === other)).toBe(true), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("table-avg_demand").textContent).toContain("ingest_time"), { timeout: 5000 });
     fireEvent.click(screen.getByTestId("table-avg_demand-save"));
-    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/source-tables/avg_demand") && c.body.table_id === other)).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/source-tables/avg_demand") && c.body.table_id === other)).toBe(true), { timeout: 5000 });
     expect(calls.some((c) => c.method === "PUT" && /source-tables\/(d1|d0|openhours)$/.test(c.url))).toBe(false);
   });
 
