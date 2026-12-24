@@ -7,7 +7,7 @@ they take effect without any data change for every section/key that was never sa
 
 ## 1.4.20 (not released, not installed)
 
-Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Lint is not configured.
+Branch `feature/1420` from the 1.4.19 commit; the version files are set to 1.4.20. Lint is not configured.
 
 * Holiday learning gate, base check (task 1420-1; backend in `backend\app\holiday`, page `HolidayAutoBlocks.tsx`): the
   gate item `du_lieu_day_du` now means only "days / rows missing" (still hard, never approved by hand); the base-check
@@ -41,7 +41,14 @@ Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Li
   ONE new automatic learning job while a holiday is near (it goes through the RAM gate; its gate is the 1.4.20 one, so it
   is applied by itself only if every item passes, otherwise HELD for the owner). That legacy rule cannot loop: every new
   record carries `gate_version` (a new HELD record is skipped again only under `recheck` / `recheck_items` above).
-* Rollback to 1.4.19 (`rollback-version.ps1 -To 1.4.19`, no migration): the extra keys of 1.4.20 in the stored gate records are ignored there; a HELD run that 1.4.20 skipped as reference (legacy or with `recheck_items`) may become the reference again, and 1.4.19 may then let the owner approve a run that 1.4.20 would refuse. 1.4.19 does not know `nen_on_dinh`: it treats it as a hard item (approve fails closed).
+  Measured on a read-only subset copy of the production database (24/12/2026): with the 1.4.19 code the reference is the
+  HELD run of 24/12 and nothing is due; with the 1.4.20 code the reference becomes the manual run of 21/12 (ceiling 1.9)
+  and Tet Duong lich is due once (reason `TRAN_CHUA_TINH`, the ceiling is not computed by the tool). A run held only for
+  `recheck_items` is learned again on each later day (once a day, RAM gate) until its cause is gone.
+* Rollback to 1.4.19 (`rollback-version.ps1 -To 1.4.19`, no migration): the extra keys of 1.4.20 in the stored gate
+  records are ignored there; a HELD run that 1.4.20 skipped as reference (legacy or with `recheck_items`) may become
+  the reference again, and 1.4.19 may then let the owner approve a run that 1.4.20 would refuse. 1.4.19 does not know
+  `nen_on_dinh`: it treats it as a hard item (approve fails closed).
 
 ## 1.4.19 (not released, not installed)
 
