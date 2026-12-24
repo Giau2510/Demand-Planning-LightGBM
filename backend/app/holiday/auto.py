@@ -198,8 +198,9 @@ def hard_failures(g: dict) -> list[str]:
 def awaiting_approval(g: dict) -> bool:
     """A2: a held gate record the owner MAY approve: not passed, not learned again by itself (recheck) and only soft
     failures. Computed from the items, never read from the stored flag (a record of the former cho_duyet_tran item,
-    stored before A2, is no longer awaiting approval)."""
-    return not g.get("ok") and not g.get("recheck") and not hard_failures(g)
+    stored before A2, is no longer awaiting approval). 1420-1: nor is a run with failed items that time fixes
+    (recheck_items): approve() refuses it, so the status and the alert must not say the owner may approve it."""
+    return (not g.get("ok") and not g.get("recheck") and not g.get("recheck_items") and not hard_failures(g))
 
 
 def settings(conn=None):
@@ -1095,6 +1096,9 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
     # 1420-1: nen_on_dinh as well; alone, or with approvable items only, it waits for the owner)
     rest = set(out["failed"]) - {"cho_duyet", ZERO_ITEM, BASE_ITEM}
     out["recheck"] = bool(rest) and rest <= recheck
+    # 1420-1 (data review DR2): the failed items time fixes, also beside another approvable failure (recheck False
+    # then, e.g. tong_ngay_le KHONG KIEM DUOC + doi_lon_nhat_ngay on its threshold): approve() refuses them all the same
+    out["recheck_items"] = sorted(set(out["failed"]) & recheck)
     # A2: HELD and the owner may approve it (only soft failures: a threshold reached, or after an undo); never the
     # default of a first learning or of a ceiling change any more
     out["awaiting_approval"] = awaiting_approval(out)
@@ -1229,7 +1233,10 @@ def _gate_view(g: dict) -> dict:
             # 1419-4b: the row counters (rows_hold holds; rows_1_to_0 / rows_0_to_up information only), None = not checked
             "zero_rows": g.get("zero_rows"),
             # 1420-1: the gate that judged the record (None = before 1.4.20: du_lieu_day_du then also held a base warning)
-            "gate_version": g.get("gate_version")}
+            "gate_version": g.get("gate_version"),
+            # 1420-1 (data review DR2): approve() refuses a run learned again by itself (recheck) or with a failed item
+            # time fixes beside another one (recheck_items; [] in a record stored before: then only recheck counts)
+            "recheck": bool(g.get("recheck")), "recheck_items": list(g.get("recheck_items") or [])}
 
 
 def _run_item(r: dict, active_id: str | None) -> dict:
@@ -1281,7 +1288,7 @@ def approve(run_id: str | None = None, actor: str = "UI") -> dict:
     else the newest HELD run of the scope. Refused (HOLIDAY_APPROVE_NOTHING 409, nothing changed) without a HELD run,
     for a run without any learned window, or for a run older than the DONE run in use (it would not be applied);
     HOLIDAY_APPROVE_REFUSED 409 when its gate failed on an item outside APPROVABLE (B-4) or is learned again later by
-    itself (gate.recheck, 1420-1)."""
+    itself (gate.recheck, 1420-1) or has a failed item time fixes (gate.recheck_items, 1420-1 DR2)."""
     scope = hjob.check_source()
     conn = db.connect()
     try:
@@ -1313,6 +1320,14 @@ def approve(run_id: str | None = None, actor: str = "UI") -> dict:
             failed = sorted(set(g.get("failed") or []))
             raise AppError("HOLIDAY_APPROVE_REFUSED", 409, detail=f"failed gate items {failed}: learned again later "
                            "(recheck)", failed=failed, kinds={n: kinds.get(n) for n in failed if kinds.get(n)})
+        # 1420-1 (data review DR2): a failed item time fixes beside another approvable failure (recheck False, e.g.
+        # tong_ngay_le KHONG KIEM DUOC + doi_lon_nhat_ngay on its threshold): never compared, so refused as well (a
+        # record stored before has no recheck_items: only gate.recheck counts, as before)
+        later = sorted(set(g.get("recheck_items") or []))
+        if later:
+            raise AppError("HOLIDAY_APPROVE_REFUSED", 409, detail=f"failed gate items {later}: not compared yet, judged "
+                           "again at a later learning (recheck_items)", failed=later,
+                           kinds={n: kinds.get(n) for n in later if kinds.get(n)})
         # B-6: the gate compared this run with the run in use AT THAT TIME (gate.prev_run_id); the run in use changed
         # since (e.g. the owner undid it): the comparison no longer holds -> refused, learned again
         if "prev_run_id" in g:

@@ -506,3 +506,136 @@ def test_gate_view_carries_the_gate_version(tmp_path, learned):
     v = auto.runs_view()
     assert {i["run_id"]: (i["gate"] or {}).get("gate_version") for i in v["items"]} == {
         "HLR-OLD": None, "HLR-NEW": auto.GATE_VERSION, "HLR-H19": None}
+
+
+# ------------------------------------------------------------------ recheck / recheck_items in the view and approve() (DR2)
+def _held(run_id, failed, *, recheck=False, items_later=None, kinds=None):
+    """A HELD record of the gate of 1.4.20 written by hand: failed items, its recheck flag and (when not None) its
+    recheck_items; kinds = {item: kind} of the failed items."""
+    g = {"ok": False, "failed": list(failed), "recheck": recheck, "prev_run_id": "HLR-OLD",
+         "gate_version": auto.GATE_VERSION,
+         "items": [{"name": n, "ok": False, "detail": "x", **({"kind": kinds[n]} if kinds and n in kinds else {}),
+                    **({"nen": []} if n == BASE else {})} for n in failed]}
+    if items_later is not None:
+        g["recheck_items"] = list(items_later)
+    _patch_summary(run_id, lambda s: s.__setitem__("gate", g))
+    with db.tx() as c:
+        c.execute("UPDATE holiday_learn_runs SET status='HELD' WHERE run_id=?", (run_id,))
+
+
+def test_gate_view_carries_recheck_and_recheck_items(tmp_path, learned):
+    """(1) the view the API sends (runs list, held run of the status) carries recheck (bool) and recheck_items (list);
+    a record stored before has neither: False and []."""
+    assert auto._gate_view({})["recheck"] is False and auto._gate_view({})["recheck_items"] == []
+    v = auto._gate_view({"recheck": True, "recheck_items": ["file_excel"]})
+    assert v["recheck"] is True and v["recheck_items"] == ["file_excel"]
+    json.dumps(v, allow_nan=False)                                             # JSON-safe
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", miss=0, warn=["2025"], detail=DETAIL)
+    g = _gate(tmp_path)
+    assert g["recheck_items"] == [] and _summary("HLR-NEW")["gate"]["recheck_items"] == []
+    _legacy_held("HLR-H19", lt=learned)
+    with db.read() as c:
+        rows = {r["run_id"]: r for r in store.list_runs(c, job.check_source(), 10)}
+        info = auto.status_info(c, PE_TODAY, job.check_source())
+    new = auto._run_item(rows["HLR-NEW"], None)["gate"]
+    assert new["recheck"] is False and new["recheck_items"] == []
+    old = auto._run_item(rows["HLR-H19"], None)["gate"]
+    assert old["recheck"] is False and old["recheck_items"] == []
+    assert info["held_run"]["run_id"] == "HLR-H19" and info["held_run"]["recheck"] is False
+    assert info["held_run"]["recheck_items"] == []
+    _patch_summary("HLR-H19", lambda s: s["gate"].update({"recheck": True, "recheck_items": ["du_lieu_day_du"]}))
+    with db.read() as c:
+        rows = {r["run_id"]: r for r in store.list_runs(c, job.check_source(), 10)}
+        info = auto.status_info(c, PE_TODAY, job.check_source())
+    g19 = auto._run_item(rows["HLR-H19"], None)["gate"]
+    assert g19["recheck"] is True and g19["recheck_items"] == ["du_lieu_day_du"]
+    assert info["held_run"]["recheck"] is True and info["held_run"]["recheck_items"] == ["du_lieu_day_du"]
+
+
+def test_mixed_case_total_not_compared_beside_a_day_threshold_is_refused(tmp_path, learned, monkeypatch):
+    """(2) the real gate: a run in use, no holiday day in the newest Excel (tong_ngay_le KHONG KIEM DUOC, time fixes it)
+    and doi_lon_nhat_ngay above its threshold (approvable): rest is not a subset of recheck -> recheck False, yet the
+    total was never compared -> recheck_items ['tong_ngay_le'] and approve() refused, the run stays HELD."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", miss=0, warn=None, detail=DETAIL)
+    monkeypatch.setattr(auto, "_in_window", lambda h, d: False)
+    orig = auto._day_changes
+
+    def bumped(*a):
+        ch = orig(*a)
+        x = next(x for x in ch if x.get("pct") is not None)
+        x["pct"] = 999.0                                                       # far above the day threshold
+        return ch
+    monkeypatch.setattr(auto, "_day_changes", bumped)
+    g = _gate(tmp_path)
+    assert sorted(g["failed"]) == ["doi_lon_nhat_ngay", "tong_ngay_le"]
+    assert "KHONG KIEM DUOC" in _item(g, "tong_ngay_le")["detail"]
+    assert _item(g, "doi_lon_nhat_ngay")["kind"] == auto.DAY_THRESHOLD and auto.hard_failures(g) == []
+    assert g["recheck"] is False and g["recheck_items"] == ["tong_ngay_le"] and g["status"] == "HELD"
+    assert _summary("HLR-NEW")["gate"]["recheck_items"] == ["tong_ngay_le"]
+    json.dumps(_summary("HLR-NEW")["gate"]["recheck_items"], allow_nan=False)
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-NEW", actor="owner")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and e.value.status == 409
+    assert e.value.params["failed"] == ["tong_ngay_le"] and "recheck_items" in e.value.detail
+    assert _status("HLR-NEW") == "HELD" and _active() == "HLR-OLD" and "approve" not in _summary("HLR-NEW")
+    with db.read() as c:
+        rows = {r["run_id"]: r for r in store.list_runs(c, job.check_source(), 10)}
+    v = auto._run_item(rows["HLR-NEW"], None)["gate"]
+    assert v["recheck"] is False and v["recheck_items"] == ["tong_ngay_le"]
+
+
+def test_mixed_case_stored_record_is_refused(learned):
+    """(2b) the same in the stored-record style: [tong_ngay_le, he_so_file_bang_lan_dang_dung], recheck False,
+    recheck_items [tong_ngay_le] -> refused, HELD."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-H", miss=0)
+    _held("HLR-H", ["he_so_file_bang_lan_dang_dung", "tong_ngay_le"], items_later=["tong_ngay_le"])
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-H")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and e.value.params["failed"] == ["tong_ngay_le"]
+    assert _status("HLR-H") == "HELD" and _active() == "HLR-OLD"
+
+
+@pytest.mark.parametrize("failed", [[BASE], [BASE, "he_so_file_bang_lan_dang_dung"]])
+@pytest.mark.parametrize("later", [[], None])          # None: a record stored without recheck_items (before DR2)
+def test_approve_without_recheck_items_still_works(learned, failed, later):
+    """(3) + (4) a HELD record on approvable items only, recheck False, recheck_items empty or absent: approved."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-H", miss=0, warn=["2025"])
+    _held("HLR-H", failed, items_later=later)
+    assert ("recheck_items" in _summary("HLR-H")["gate"]) is (later is not None)
+    assert auto.approve("HLR-H")["approved_run_id"] == "HLR-H" and _status("HLR-H") == "DONE"
+    assert _summary("HLR-H")["approve"]["items"] == sorted(failed)
+
+
+def test_old_record_without_recheck_items_follows_recheck_only(learned):
+    """(4) a record stored before DR2 (no recheck_items) with recheck True is refused as before (the recheck refusal)."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-H", miss=0)
+    _held("HLR-H", ["tong_ngay_le", BASE], recheck=True)
+    assert "recheck_items" not in _summary("HLR-H")["gate"]
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-H")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and e.value.detail.endswith("learned again later (recheck)")
+    assert _status("HLR-H") == "HELD"
+
+
+def test_gate_error_record_carries_the_gate_version(tmp_path, learned, monkeypatch):
+    """(5) an error of the gate is stored as the item 'loi' (HELD, learned again later) with GATE_VERSION."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", miss=0)
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(auto, "gate", boom)
+    g = _gate(tmp_path)
+    assert g["failed"] == ["loi"] and g["recheck"] is True and g["status"] == "HELD"
+    assert g["gate_version"] == auto.GATE_VERSION == _summary("HLR-NEW")["gate"]["gate_version"]

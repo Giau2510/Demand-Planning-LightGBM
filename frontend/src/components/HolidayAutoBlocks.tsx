@@ -246,6 +246,8 @@ interface Gate {
   prev_run_id?: string | null;
   // 1420-1: the tool learns this run again on a later day (the backend refuses to approve it); gate_version = version of the gate that judged it (absent = stored before 1.4.20)
   recheck?: boolean | null; gate_version?: string | null;
+  // 1420-1 (data review DR2): the failed items time fixes (e.g. the total not compared yet), also beside another approvable failure (recheck false then): the backend refuses to approve; absent in a record stored before
+  recheck_items?: string[] | null;
 }
 /** one (holiday type, learned year) entry of the gate item nen_on_dinh (backend holiday/auto.py _base_entries); every number can be null */
 interface BaseYear {
@@ -279,8 +281,8 @@ const dayKind = (r: RunItem) => (r.gate?.items ?? []).find((i) => i.name === "do
 const dayRefused = (r: RunItem) => (r.gate?.failed ?? []).includes("doi_lon_nhat_ngay") && dayKind(r) !== "nguong";
 /** the history misses days or rows (hard, never approvable; the backend refuses): the approve button stays disabled */
 const dataRefused = (r: RunItem) => (r.gate?.failed ?? []).includes("du_lieu_day_du");
-/** the tool learns this run again by itself on a later day (gate.recheck): the backend refuses to approve it, the approve button stays disabled */
-const recheckRefused = (r: RunItem) => r.gate?.recheck === true;
+/** the tool learns this run again by itself on a later day (gate.recheck), or a failed item is one time fixes (gate.recheck_items, e.g. the total not compared yet): the backend refuses to approve it, the approve button stays disabled */
+const recheckRefused = (r: RunItem) => r.gate?.recheck === true || (Array.isArray(r.gate?.recheck_items) && r.gate!.recheck_items!.length > 0);
 /** any reason the backend refuses an approval of this run */
 const approveRefused = (r: RunItem) => dayRefused(r) || dataRefused(r) || recheckRefused(r);
 /** a record stored before 1.4.20 (no gate_version) that failed du_lieu_day_du: then the item still held "days not loaded" and the base check together, so its text says that */

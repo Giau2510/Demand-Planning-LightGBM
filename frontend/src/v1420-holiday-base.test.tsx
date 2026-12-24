@@ -257,7 +257,7 @@ describe("1.4.20 records stored before 1.4.20 (no gate_version) and runs the too
   it("gate.recheck: the approve button is disabled with a sentence, nothing is posted, the 'may approve' hint is hidden", async () => {
     await mount([run("HLR-8", "HELD", { gate: baseGate([NEN()], { recheck: true, gate_version: "1.4.20" }) }), DONE]);
     expect((screen.getByTestId("hr-approve") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("hr-held-refused-recheck").textContent).toContain("tool sẽ tự học lại vào một ngày sau");
+    expect(screen.getByTestId("hr-held-refused-recheck").textContent).toContain("mục đó được kiểm lại ở lần học sau");
     expect(screen.queryByTestId("hr-held-optional")).toBeNull();
     fireEvent.click(screen.getByTestId("hr-approve"));
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
@@ -273,6 +273,37 @@ describe("1.4.20 records stored before 1.4.20 (no gate_version) and runs the too
   it("English text of the recheck sentence", async () => {
     localStorage.setItem("df.lang", "en");
     await mount([run("HLR-8", "HELD", { gate: baseGate([NEN()], { recheck: true }) }), DONE]);
-    expect(screen.getByTestId("hr-held-refused-recheck").textContent).toContain("will learn again by itself on a later day");
+    expect(screen.getByTestId("hr-held-refused-recheck").textContent).toContain("it is made again at a later learning");
+  });
+});
+
+// 1420-1 (data review DR2): the backend refuses a run with a failed item time fixes beside another approvable one (gate.recheck false,
+// gate.recheck_items ["tong_ngay_le"]: the total was never compared); the page reads recheck_items too
+describe("1.4.20 gate.recheck_items (a failed item time fixes, recheck false)", () => {
+  const MIXED = (later: string[]) => gateOf(["doi_lon_nhat_ngay", "tong_ngay_le"], [
+    { name: "doi_lon_nhat_ngay", ok: false, detail: "x", kind: "nguong" }, { name: "tong_ngay_le", ok: false, detail: "KHONG KIEM DUOC" }],
+  { recheck: false, recheck_items: later, gate_version: "1.4.20" });
+
+  it("recheck_items only: Approve disabled, the confirm never opens, nothing is posted, the recheck sentence is shown", async () => {
+    await mount([run("HLR-8", "HELD", { gate: MIXED(["tong_ngay_le"]) }), DONE]);
+    expect((screen.getByTestId("hr-approve") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("hr-held-refused-recheck").textContent).toBe(
+      "Lần học này chưa thể duyệt: còn mục kiểm chưa kiểm được (đang chờ dữ liệu hoặc file Excel); mục đó được kiểm lại ở lần học sau. Chưa áp vào số dự báo.");
+    expect(screen.queryByTestId("hr-held-optional")).toBeNull();
+    fireEvent.click(screen.getByTestId("hr-approve"));
+    expect(screen.queryByTestId("hr-approve-text")).toBeNull();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("recheck_items empty and recheck false: Approve and Confirm enabled when nothing else blocks", async () => {
+    await mount([run("HLR-8", "HELD", { gate: MIXED([]) }), DONE]);
+    expect(screen.queryByTestId("hr-held-refused-recheck")).toBeNull();
+    const btn = screen.getByTestId("hr-approve") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    fireEvent.click(btn);
+    expect(screen.getByTestId("hr-approve-text")).toBeTruthy();
+    expect(screen.queryByTestId("hr-approve-refused-recheck")).toBeNull();
+    const ok = within(screen.getByRole("dialog")).getByRole("button", { name: /Duyệt và áp dụng/ }) as HTMLButtonElement;
+    expect(ok.disabled).toBe(false);
   });
 });

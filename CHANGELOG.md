@@ -23,7 +23,9 @@ Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Li
   is a neutral sentence, never "- %" or NaN. A record stored before 1.4.20 (no `gate_version`) held on `du_lieu_day_du`
   shows its own label ("days not loaded or the base check, then one item"). The explanation says the evidence that a high
   base makes the factors worse rests on only 2 comparisons, so no automatic rule is implied. A record without the numbers
-  shows one sentence; text keys `hl.st.HELD`, `hl.st.UNDONE`, `hl.st.CHECKING` added.
+  shows one sentence; text keys `hl.st.HELD`, `hl.st.UNDONE`, `hl.st.CHECKING` added. The gate also stores
+  `recheck_items` (failed items that time fixes, e.g. the total not compared yet): approval is refused while any is left,
+  even beside another approvable failure, and the page receives `recheck` / `recheck_items` and keeps the button off.
 * Behaviour to know before asking the tech to install: because the base check almost always warns, the FIRST learning on
   a new PC (tool of the tech included) is HELD and does not apply by itself. This is not new in 1.4.20: since 1.4.18 a
   base warning already failed the gate item `du_lieu_day_du` (see 1.4.19: "no run passes: du_lieu_day_du still holds runs
@@ -32,6 +34,11 @@ Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Li
   item `nen_on_dinh` and the owner CAN approve it by hand after reading the numbers (and a new learning judges days
   missing and the base separately). No switch, no migration; forecast numbers do not change until the owner approves a
   held run.
+* Effect right after the install (found by review): a HELD record of 1.4.19 whose `du_lieu_day_du` failed beside a base
+  warning (the production run of 24/12/2026 is one) is no longer the reference run, so the next scheduler check may start
+  ONE new automatic learning job while a holiday is near (it goes through the RAM gate; its gate is the 1.4.20 one, so it
+  is applied by itself only if every item passes, otherwise HELD for the owner). It cannot loop: every new record carries
+  `gate_version`.
 
 ## 1.4.19 (not released, not installed)
 
