@@ -639,3 +639,76 @@ def test_gate_error_record_carries_the_gate_version(tmp_path, learned, monkeypat
     g = _gate(tmp_path)
     assert g["failed"] == ["loi"] and g["recheck"] is True and g["status"] == "HELD"
     assert g["gate_version"] == auto.GATE_VERSION == _summary("HLR-NEW")["gate"]["gate_version"]
+
+
+# ------------------------------------------------------------------ R4 C1: a mixed HELD record is never a stuck reference
+def _mixed_real_gate(tmp_path, monkeypatch):
+    """The real gate of the mixed case: tong_ngay_le KHONG KIEM DUOC + doi_lon_nhat_ngay above its threshold."""
+    monkeypatch.setattr(auto, "_in_window", lambda h, d: False)
+    orig = auto._day_changes
+
+    def bumped(*a):
+        ch = orig(*a)
+        next(x for x in ch if x.get("pct") is not None)["pct"] = 999.0
+        return ch
+    monkeypatch.setattr(auto, "_day_changes", bumped)
+    return _gate(tmp_path)
+
+
+def test_mixed_real_gate_is_not_the_reference_nor_awaiting_approval(tmp_path, learned, monkeypatch):
+    """(R4 C1) the mixed HELD run (recheck False, recheck_items ['tong_ngay_le']) is refused by approve(), so it is
+    skipped by reference_run (learned again later) and the status / the HOLIDAY_LEARN_HELD alert never say the owner
+    may approve it."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    _store(learned, "HLR-NEW", miss=0, detail=DETAIL)
+    g = _mixed_real_gate(tmp_path, monkeypatch)
+    assert g["recheck"] is False and g["recheck_items"] == ["tong_ngay_le"] and g["status"] == "HELD"
+    assert g["awaiting_approval"] is False and auto.awaiting_approval(_summary("HLR-NEW")["gate"]) is False
+    assert _ref() == "HLR-OLD"
+    with db.read() as c:
+        assert auto.due(c, PE_TODAY, scope=job.check_source())["reference_run_id"] == "HLR-OLD"
+        info = auto.status_info(c, PE_TODAY, job.check_source())
+        al = [json.loads(r[0]) for r in c.execute("SELECT params_json FROM alerts WHERE code='HOLIDAY_LEARN_HELD' "
+                                                  "AND entity_id='HLR-NEW'")]
+    assert info["held_run"]["run_id"] == "HLR-NEW" and info["held_run"]["awaiting_approval"] is False
+    assert info["awaiting_approval"] is False and info["held_run"]["recheck_items"] == ["tong_ngay_le"]
+    assert len(al) == 1 and al[0]["awaiting_approval"] is False
+    assert sorted(al[0]["failed"]) == ["doi_lon_nhat_ngay", "tong_ngay_le"]
+
+
+def test_mixed_stored_record_is_skipped_by_reference_run_and_due(learned):
+    """(R4 C1) stored-record style: with a DONE run before it the reference is that run; without any, the reference is
+    None and the upcoming type is due again (CHUA_HOC)."""
+    _calendar()
+    _store(learned, "HLR-H", miss=0)
+    _held("HLR-H", ["doi_lon_nhat_ngay", "tong_ngay_le"], items_later=["tong_ngay_le"],
+          kinds={"doi_lon_nhat_ngay": auto.DAY_THRESHOLD})
+    assert _ref() is None
+    with db.read() as c:
+        d = auto.due(c, PE_TODAY, scope=job.check_source())
+    assert d["reference_run_id"] is None and d["due"] and auto.CHUA_HOC in d["due"][0]["reasons"]
+    _store(learned, "HLR-OLD", "DONE")
+    with db.tx() as c:                                         # the DONE run is older than the held one
+        c.execute("UPDATE holiday_learn_runs SET started_at='2000-01-01T00:00:00Z' WHERE run_id='HLR-OLD'")
+    assert _ref() == "HLR-OLD"
+    with db.read() as c:
+        assert auto.due(c, PE_TODAY, scope=job.check_source())["reference_run_id"] == "HLR-OLD"
+
+
+@pytest.mark.parametrize("failed, later", [
+    ([BASE], []),                                              # held for the owner (recheck_items empty)
+    ([BASE], None),                                            # the same, stored without the key
+    (["doi_lon_nhat_ngay", "tong_ngay_le"], None),             # a record stored before DR2: as before (the reference)
+])
+def test_held_records_without_recheck_items_stay_the_reference(learned, failed, later):
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    with db.tx() as c:
+        c.execute("UPDATE holiday_learn_runs SET started_at='2000-01-01T00:00:00Z' WHERE run_id='HLR-OLD'")
+    _store(learned, "HLR-H", miss=0, warn=["2025"])
+    _held("HLR-H", failed, items_later=later, kinds={"doi_lon_nhat_ngay": auto.DAY_THRESHOLD})
+    assert ("recheck_items" in _summary("HLR-H")["gate"]) is (later is not None)
+    assert _ref() == "HLR-H"
+    with db.read() as c:
+        assert auto.due(c, PE_TODAY, scope=job.check_source())["reference_run_id"] == "HLR-H"

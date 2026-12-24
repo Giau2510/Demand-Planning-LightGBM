@@ -282,7 +282,9 @@ def legacy_base_held(summary: dict) -> bool:
 def reference_run(conn, scope: str) -> dict | None:
     """The newest DONE / HELD / UNDONE run of the scope; a HELD run whose gate failed only on what time fixes
     (gate.recheck: no usable Excel yet, no holiday day in the file yet) is skipped, so it is learned again later. 1420-1:
-    so is a HELD run whose former du_lieu_day_du failed beside a base warning (legacy_base_held)."""
+    so is a HELD run with a failed item time fixes beside another failure (gate.recheck_items, never approvable: it
+    would stay the reference for ever) and a HELD run whose former du_lieu_day_du failed beside a base warning
+    (legacy_base_held)."""
     for r in db.rows(conn, "SELECT run_id, status, started_at, finished_at, params_json, summary_json, calendar_json "
                            f"FROM holiday_learn_runs WHERE scope_key=? AND status IN ({','.join('?' * len(CONSIDERED))}) "
                            "ORDER BY started_at DESC, rowid DESC LIMIT 50", (scope, *CONSIDERED)):
@@ -291,7 +293,8 @@ def reference_run(conn, scope: str) -> dict | None:
                 r[k[:-5]] = json.loads(r.pop(k) or ("[]" if k == "calendar_json" else "{}"))
             except ValueError:
                 r[k[:-5]] = [] if k == "calendar_json" else {}
-        if r["status"] == store.STATUS_HELD and (((r["summary"] or {}).get("gate") or {}).get("recheck")
+        g = (r["summary"] or {}).get("gate") or {}
+        if r["status"] == store.STATUS_HELD and (g.get("recheck") or g.get("recheck_items")
                                                  or legacy_base_held(r["summary"])):
             continue
         return r
