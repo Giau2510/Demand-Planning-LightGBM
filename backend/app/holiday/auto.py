@@ -52,10 +52,12 @@ B-2 K1-K5 of 21/12/2026):
                         approve it (APPROVABLE): a valid change would otherwise stay held for ever; the failed entries
                         are kept in gate.zero_items (UI; zero_items_total counts every held row);
   du_lieu_day_du        K3: no day of its seasons outside the OK loads of the history cache (a loaded day without any
-                        row, e.g. every warehouse closed for Tet, is NOT missing), no base_check_warning, and the count
-                        recorded (absent -> not passed, fail-closed) (an AUTO
+                        row, e.g. every warehouse closed for Tet, is NOT missing) and the count recorded (absent -> not
+                        passed, fail-closed) (an AUTO
                         learning reads only up to job.last_synced_day: yesterday once today's D-1 load SUCCEEDED, else the
                         day before);
+  nen_on_dinh           K3 (1420-1, split from du_lieu_day_du): no base_check_warning of a learned year; failed it is
+                        APPROVABLE (the owner reads the numbers of key "nen" = base_check_detail per type and year);
   file_excel            K2: the newest daily Excel of export_runs exists, is at most EXCEL_MAX_AGE_DAYS old and has a
                         DU_BAO_* sheet with rows;
   kiem_chung:<name>     the 9 rows of KIEM_CHUNG of the parallel workbook (parallel_export) built with the new factors on
@@ -140,7 +142,9 @@ log = logging.getLogger("df.holiday.auto")
 # undo by the owner. Approving a run held on a threshold stays POSSIBLE (optional): the run is otherwise learned again
 # 1419-4a: he_so_ve_0 (a factor / day total above 0 dropped to 0) is a judgement of the owner too: approvable after
 # reading gate.zero_items (a hard item would keep a valid change held for ever, the HELD run becoming the reference)
-APPROVABLE = ("cho_duyet", "tong_ngay_le", "he_so_file_bang_lan_dang_dung", "he_so_ve_0")
+# 1420-1: nen_on_dinh (the base check warned; split from du_lieu_day_du, which keeps only the days not loaded and stays
+# hard) is a judgement of the owner too: the 0.10 threshold was set, not measured, and also warns on plain days
+APPROVABLE = ("cho_duyet", "tong_ngay_le", "he_so_file_bang_lan_dang_dung", "he_so_ve_0", "nen_on_dinh")
 # B-5: doi_lon_nhat_ngay may be approved ONLY when it failed on its threshold (kind DAY_THRESHOLD); not checked (days
 # beyond the file without a base) or not computable is refused
 APPROVABLE_IF_THRESHOLD = ("doi_lon_nhat_ngay",)
@@ -176,6 +180,11 @@ ZERO_FACTOR_MAX = hl.LOG_FLOOR
 ZERO_FACTOR_EPS = 1e-9
 ZERO_ROW_MIN = 2                # 1419-4b: a row of the file at or above this in use and exactly 0 new holds the run
 ZERO_ROW_KEYS = ("rows_total_model", "rows_hold", "rows_1_to_0", "rows_0_to_up", "rows_exempt")
+BASE_ITEM = "nen_on_dinh"       # 1420-1: the base check of a learned year warned (approvable, never learned again alone)
+BASE_MAX = 8                    # 1420-1: (type, year) entries of the base check kept in the item (key "nen")
+# 1420-1: written in every gate record from 1.4.20; a record without it was judged with du_lieu_day_du = days not loaded
+# OR a base warning (reference_run skips such a HELD run failed on du_lieu_day_du beside a warning: legacy_base_held)
+GATE_VERSION = "1.4.20"
 
 
 def hard_failures(g: dict) -> list[str]:
@@ -244,9 +253,35 @@ def _past(cal: list[dict], today: date, t: str) -> list:
     return sorted(out)
 
 
+def _version(v) -> tuple:
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return ()
+
+
+def legacy_base_held(summary: dict) -> bool:
+    """1420-1: a gate record from before GATE_VERSION (no gate_version, or an older one) whose du_lieu_day_du failed
+    while a base check warned: that gate mixed the days not loaded with the warning (days missing + a warning was not
+    even learned again), so the record is judged again under the gate of 1.4.20 (du_lieu_day_du / nen_on_dinh split),
+    whatever else failed beside it. The count of the days not loaded must be recorded (an int; None stays fail-closed);
+    a record without any base warning (genuine missing days, the rule before 1.4.20) is not covered. Read from the
+    structured fields only (never the detail text). reference_run skips it (only when HELD: learned again with the new
+    gate); approve() still refuses it (du_lieu_day_du is hard)."""
+    s = summary if isinstance(summary, dict) else {}
+    g = s.get("gate") if isinstance(s.get("gate"), dict) else {}
+    if _version(g.get("gate_version")) >= _version(GATE_VERSION):
+        return False
+    miss = (s.get("job") if isinstance(s.get("job"), dict) else {}).get("n_missing_days")
+    return ("du_lieu_day_du" in (g.get("failed") or []) and isinstance(miss, int) and not isinstance(miss, bool)
+            and any((m.get("diagnostics") or {}).get("base_check_warning") for m in s.get("types") or []
+                    if isinstance(m, dict)))
+
+
 def reference_run(conn, scope: str) -> dict | None:
     """The newest DONE / HELD / UNDONE run of the scope; a HELD run whose gate failed only on what time fixes
-    (gate.recheck: no usable Excel yet, no holiday day in the file yet) is skipped, so it is learned again later."""
+    (gate.recheck: no usable Excel yet, no holiday day in the file yet) is skipped, so it is learned again later. 1420-1:
+    so is a HELD run whose former du_lieu_day_du failed beside a base warning (legacy_base_held)."""
     for r in db.rows(conn, "SELECT run_id, status, started_at, finished_at, params_json, summary_json, calendar_json "
                            f"FROM holiday_learn_runs WHERE scope_key=? AND status IN ({','.join('?' * len(CONSIDERED))}) "
                            "ORDER BY started_at DESC, rowid DESC LIMIT 50", (scope, *CONSIDERED)):
@@ -255,7 +290,8 @@ def reference_run(conn, scope: str) -> dict | None:
                 r[k[:-5]] = json.loads(r.pop(k) or ("[]" if k == "calendar_json" else "{}"))
             except ValueError:
                 r[k[:-5]] = [] if k == "calendar_json" else {}
-        if r["status"] == store.STATUS_HELD and ((r["summary"] or {}).get("gate") or {}).get("recheck"):
+        if r["status"] == store.STATUS_HELD and (((r["summary"] or {}).get("gate") or {}).get("recheck")
+                                                 or legacy_base_held(r["summary"])):
             continue
         return r
     return None
@@ -795,6 +831,29 @@ def totals(path, forecast_date: date, holidays: list, days: int = GATE_DAYS) -> 
     return out
 
 
+BASE_DETAIL_KEYS = ("max_abs_ln", "max_day", "max_k", "level_f", "drift_pct", "detrended_max", "n_days", "thr")
+
+
+def _base_entries(summ: dict, warn: dict) -> list[dict]:
+    """1420-1 key "nen" of nen_on_dinh: one entry per (type, learned year) with a stored base_check_detail
+    (learn._base_detail; a year below its minimum of days has every number None), the warned years first, at most
+    BASE_MAX. Empty for a run learned before 1.4.20 (no detail stored): the item is then judged on the warning alone."""
+    out = []
+    for m in summ.get("types", []):
+        d = m.get("diagnostics") or {}
+        det = d.get("base_check_detail")
+        if not isinstance(det, dict):
+            continue
+        warned = {str(y) for y in warn.get(m.get("holiday_type")) or []}
+        for y, v in det.items():
+            v = v if isinstance(v, dict) else {}
+            out.append({"holiday_type": m.get("holiday_type"), "year": str(y), "warned": str(y) in warned,
+                        "base_check": (d.get("base_check") or {}).get(str(y)),
+                        **{k: v.get(k) for k in BASE_DETAIL_KEYS}})
+    out.sort(key=lambda e: (not e["warned"], str(e["holiday_type"]), e["year"]))
+    return out[:BASE_MAX]
+
+
 def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_dir=None, today: date | None = None) -> dict:
     """The items of the safety gate (module docstring) of a stored run; nothing is written here."""
     from ..timeutil import today_vn
@@ -846,14 +905,19 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
                        "(SELECT COUNT(*) FROM holiday_sku_multipliers WHERE run_id=? AND NOT (multiplier >= 0))",
                        (run_id, run_id)).fetchone()[0]
     add("he_so_hop_le", bad == 0, f"{bad} he so khong hop le")
-    # K3: the learning saw every day of its seasons and its base check raised no warning
+    # K3: the learning saw every day of its seasons (du_lieu_day_du, hard) and its base check raised no warning
+    # (1420-1: nen_on_dinh, approvable)
     jb = summ.get("job") or {}
     miss_days = jb.get("n_missing_days")
     warn = {m["holiday_type"]: (m.get("diagnostics") or {}).get("base_check_warning")
             for m in summ.get("types", []) if (m.get("diagnostics") or {}).get("base_check_warning")}
     # fail-closed (B-3): a run without the count (not learned by job.run_learn of 1.4.18) never passes
-    add("du_lieu_day_du", miss_days == 0 and not warn,
-        f"ngay thieu dong {miss_days if miss_days is not None else 'khong ghi nhan'}; canh bao nen {warn or 'khong'}")
+    add("du_lieu_day_du", miss_days == 0,
+        f"ngay thieu dong {miss_days if miss_days is not None else 'khong ghi nhan'}")
+    nen = _base_entries(summ, warn)
+    add(BASE_ITEM, not warn,
+        (f"canh bao nen {warn}: chu du an doc so va duyet tay" if warn else "khong canh bao nen")
+        + ("" if nen or not warn else " (lan hoc khong ghi chi tiet nen)"), nen=nen)
     prev = store.latest_run(conn, scope)
     prev_id = prev["run_id"] if prev else None
     # 1419-4a he_so_ve_0, factor level (against the run in use, or x1.0 + the actual of the years when none); the day
@@ -867,7 +931,8 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
     applies: set = set()
     out = {"prev_run_id": prev_id, "threshold_pct": float(st.auto_learn_max_total_change_pct), "change_pct": None,
            "file": None, "forecast_date": None, "compared_days": None,
-           "day_threshold_pct": float(st.auto_learn_max_day_change_pct), "max_day_change": None}
+           "day_threshold_pct": float(st.auto_learn_max_day_change_pct), "max_day_change": None,
+           "gate_version": GATE_VERSION}
     official = official if official is not None else _newest_excel(conn)
     problem = "chua co file Excel hang ngay nao" if official is None else _excel_problem(official, today)
     add("file_excel", problem is None, problem or "")
@@ -1018,14 +1083,17 @@ def gate(conn, run_id: str, scope: str, st, official: dict | None = None, work_d
     add("cho_duyet", not after_undo,
         "" if not after_undo else "lan tu hoc dau tien sau khi chu du an hoan tac: cho chu du an duyet "
         "(POST /api/holiday-effect/approve)")
-    if miss_days and not warn:
-        recheck.add("du_lieu_day_du")       # B-4: days not loaded yet (today's D-1): learned again on a later day
+    if miss_days:
+        # B-4: days not loaded yet (today's D-1): learned again on a later day (1420-1: with or without a base warning,
+        # which is judged again on the full days)
+        recheck.add("du_lieu_day_du")
     out["items"] = items
     out["failed"] = [x["name"] for x in items if not x["ok"]]
     out["ok"] = not out["failed"]
     # learned again later when every failure other than the approval is one that time fixes (1419-4a: he_so_ve_0 as
-    # well, so a run also missing its Excel is learned again and judged on the day totals before the owner sees it)
-    rest = set(out["failed"]) - {"cho_duyet", ZERO_ITEM}
+    # well, so a run also missing its Excel is learned again and judged on the day totals before the owner sees it;
+    # 1420-1: nen_on_dinh as well; alone, or with approvable items only, it waits for the owner)
+    rest = set(out["failed"]) - {"cho_duyet", ZERO_ITEM, BASE_ITEM}
     out["recheck"] = bool(rest) and rest <= recheck
     # A2: HELD and the owner may approve it (only soft failures: a threshold reached, or after an undo); never the
     # default of a first learning or of a ceiling change any more
@@ -1058,7 +1126,7 @@ def run_gate(run_id: str, scope: str, cal=None, *, history_path=None, official: 
             # B-3: an error of the gate (disk below the floor, unreadable workbook...) is HELD but learned again later
             g = {"ok": False, "failed": ["loi"], "items": [{"name": "loi", "ok": False,
                                                             "detail": f"{getattr(e, 'code', type(e).__name__)}"}],
-                 "change_pct": None, "recheck": True}
+                 "change_pct": None, "recheck": True, "gate_version": GATE_VERSION}
         g["at"] = now_iso()
         g["status"] = store.STATUS_DONE if g["ok"] else store.STATUS_HELD
         # B-5: the ceiling of the run is written with its status: only the types the gate compared apply their own
@@ -1159,7 +1227,9 @@ def _gate_view(g: dict) -> dict:
             # 1419-4a: what dropped from > 0 to exactly 0 (None in a record stored before 1.4.19)
             "zero_items": g.get("zero_items"), "zero_items_total": g.get("zero_items_total"),
             # 1419-4b: the row counters (rows_hold holds; rows_1_to_0 / rows_0_to_up information only), None = not checked
-            "zero_rows": g.get("zero_rows")}
+            "zero_rows": g.get("zero_rows"),
+            # 1420-1: the gate that judged the record (None = before 1.4.20: du_lieu_day_du then also held a base warning)
+            "gate_version": g.get("gate_version")}
 
 
 def _run_item(r: dict, active_id: str | None) -> dict:
@@ -1210,7 +1280,8 @@ def approve(run_id: str | None = None, actor: str = "UI") -> dict:
     """POST /api/holiday-effect/approve (K5): a HELD run becomes DONE (applied from the next Excel file): the given one,
     else the newest HELD run of the scope. Refused (HOLIDAY_APPROVE_NOTHING 409, nothing changed) without a HELD run,
     for a run without any learned window, or for a run older than the DONE run in use (it would not be applied);
-    HOLIDAY_APPROVE_REFUSED 409 when its gate failed on an item outside APPROVABLE (B-4)."""
+    HOLIDAY_APPROVE_REFUSED 409 when its gate failed on an item outside APPROVABLE (B-4) or is learned again later by
+    itself (gate.recheck, 1420-1)."""
     scope = hjob.check_source()
     conn = db.connect()
     try:
@@ -1236,6 +1307,12 @@ def approve(run_id: str | None = None, actor: str = "UI") -> dict:
         if hard:
             raise AppError("HOLIDAY_APPROVE_REFUSED", 409, detail=f"failed gate items {hard}", failed=hard,
                            kinds={n: kinds.get(n) for n in hard if kinds.get(n)})
+        # 1420-1 (data review): a run learned again later by itself (gate.recheck, e.g. tong_ngay_le KHONG KIEM DUOC
+        # beside nen_on_dinh) is refused too: its total was never compared, so approving it would apply unchecked factors
+        if g.get("recheck"):
+            failed = sorted(set(g.get("failed") or []))
+            raise AppError("HOLIDAY_APPROVE_REFUSED", 409, detail=f"failed gate items {failed}: learned again later "
+                           "(recheck)", failed=failed, kinds={n: kinds.get(n) for n in failed if kinds.get(n)})
         # B-6: the gate compared this run with the run in use AT THAT TIME (gate.prev_run_id); the run in use changed
         # since (e.g. the owner undid it): the comparison no longer holds -> refused, learned again
         if "prev_run_id" in g:
@@ -1247,8 +1324,12 @@ def approve(run_id: str | None = None, actor: str = "UI") -> dict:
                                compared_with=g.get("prev_run_id"), in_use=now_id)
         # B-5: which types' own ceiling the approval applies (summary_json["approve"]["ceiling_types"])
         own = sorted(ceiling.applied_types(summ.get("ceiling")))
+        # 1420-1: what the owner approved: the soft items failed at that time and the base check numbers read
+        nen = next((i.get("nen") for i in g.get("items") or [] if isinstance(i, dict) and i.get("name") == BASE_ITEM),
+                   None)
         if not store.set_status(conn, r["run_id"], store.STATUS_DONE,
-                                approve={"at": now_iso(), "by": actor, "ceiling_types": own}):
+                                approve={"at": now_iso(), "by": actor, "ceiling_types": own,
+                                         "items": sorted(set(g.get("failed") or [])), "nen": nen or []}):
             raise AppError("HOLIDAY_APPROVE_NOTHING", 409, detail="status changed meanwhile")
         return {"approved_run_id": r["run_id"], "active_run_id": r["run_id"]}
     finally:

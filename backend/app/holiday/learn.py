@@ -468,6 +468,36 @@ def _level_ln(long: pd.DataFrame, p: Params, shifts=None) -> np.ndarray:
     return np.nan_to_num(mg["lvl"].to_numpy(dtype=np.float64), nan=0.0)
 
 
+BASE_DETAIL_MIN_DAYS = 8        # 1.4.20: fewer base days than this -> base_check_detail of the year is None
+
+
+def _base_detail(o: Observation, f_all: np.ndarray, sel: np.ndarray, p: Params) -> dict | None:
+    """1.4.20 (diagnostics only, nothing learned reads it): what the base check of one year saw, on the same days `sel`:
+    the largest |ln f_ALL| (= base_check) and its day, the level exp(median ln f), the linear trend of ln f over k (OLS)
+    across base_from - base_to days as a %, and the largest |residual| once that line is removed. numpy only; None
+    below BASE_DETAIL_MIN_DAYS days or when the days do not spread over k."""
+    if int(sel.sum()) < BASE_DETAIL_MIN_DAYS:
+        return None
+    x = o.k[sel].astype(np.float64)
+    y = np.log(f_all[sel])                  # as base_check (same dtype), so max_abs_ln == base_check of the year
+    big = float(np.abs(y).max())
+    y = y.astype(np.float64)
+    xc = x - x.mean()
+    sxx = float((xc * xc).sum())
+    if not sxx > 0:
+        return None
+    slope = float((xc * (y - y.mean())).sum()) / sxx
+    resid = y - (y.mean() + slope * xc)
+    i = int(np.argmax(np.abs(y)))
+    with np.errstate(over="ignore", invalid="ignore"):
+        drift = float((np.exp(slope * (p.base_from - p.base_to)) - 1.0) * 100.0)
+    out = {"max_abs_ln": big, "max_day": str(o.start + _td(x[i])), "max_k": int(x[i]),
+           "level_f": float(np.exp(np.median(y))), "drift_pct": drift,
+           "detrended_max": float(np.abs(resid).max()), "n_days": int(len(y)), "thr": float(p.base_check_thr)}
+    # a number that is not finite (e.g. drift_pct overflowing on a steep trend) is stored as None, never as "inf"
+    return {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in out.items()}
+
+
 def learn_type(observations: list, p: Params | None = None) -> LearnedType:
     """Learn one holiday type from its observations (one per learned year); see the module docstring (4-6)."""
     p = p or Params()
@@ -550,15 +580,17 @@ def learn_type(observations: list, p: Params | None = None) -> LearnedType:
                     x, y = np.log(jn["m_x"].to_numpy(float)), np.log(jn["m_y"].to_numpy(float))
                     r = float(np.corrcoef(x, y)[0, 1]) if len(jn) >= 3 and x.std() > 0 and y.std() > 0 else None
                     corr[f"{obs[i].year}-{obs[j].year}"] = {"n": int(len(jn)), "pearson_ln_m": r}
-    base_check = {}
+    base_check, base_detail = {}, {}
     for o, m in zip(obs, meas):
         lo_k, hi_k = -(p.base_from + p.anchor_shift + o.shift), -(p.base_to + p.anchor_shift + o.shift)
         sel = (o.k >= lo_k) & (o.k <= hi_k) & np.isfinite(m["f_all"]) & (m["f_all"] > 0)
         base_check[str(o.year)] = float(np.abs(np.log(m["f_all"][sel])).max()) if sel.any() else None
+        base_detail[str(o.year)] = _base_detail(o, m["f_all"], sel, p)
     diag = {"window": list(win) if win else None, "n_sku_participating": n_part, "n_sku_own": n_own,
             "n_sku_group": n_part - n_own, "f_all_by_year": f_all_by_year, "sku_log_corr": corr,
             "base_check": base_check,
             "base_check_warning": [y for y, v in base_check.items() if v is not None and v > p.base_check_thr],
+            "base_check_detail": base_detail,
             "n_series_valid_by_year": {str(o.year): int(o.valid.any(axis=1).sum()) for o in obs}}
     if any(o.shift for o in obs):   # the frame of k (anchor days); absent = every k counted from date_from (1.4.17)
         diag["frame"] = [[str(o.start - _td(o.shift)), str(o.start + _td(o.length - 1)),

@@ -5,6 +5,34 @@ are in the report named in brackets (folder `reports/`). "Changed defaults" list
 they take effect without any data change for every section/key that was never saved (see
 [docs/data/DATA-MODEL.md](docs/data/DATA-MODEL.md) section 9).
 
+## 1.4.20 (not released, not installed)
+
+Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Lint is not configured.
+
+* Holiday learning gate, base check (task 1420-1; backend in `backend\app\holiday`, page `HolidayAutoBlocks.tsx`): the
+  gate item `du_lieu_day_du` now means only "days / rows missing" (still hard, never approved by hand); the base-check
+  warning (`base_check_warning`) is a new item `nen_on_dinh` that the owner may approve by hand after reading the numbers
+  of each holiday type and year (largest gap to the base and its day, base level, 27-day trend, gap left after removing
+  level and trend, threshold). The held-run warning and the approval box show one plain sentence per year and one
+  explanation: the 10 % threshold was set by Claude Code on 19/12/2026 and not measured from data, and a measurement of
+  24/12/2026 showed the check also fires in windows without a holiday (median 0.42 in ln, about 34-52 %), so it almost always fires and a
+  person has to read the numbers and decide. A first learning (no run in use) also shows its day changes against x1.0 next
+  to the base check, for reference only. The approve button stays off while days or rows are missing and while the tool will
+  learn the run again by itself (`gate.recheck`; the backend refuses both). The gaps are stored as |ln f| and shown as an
+  approximate % range (both directions), the level as "actual x % above / below the base"; a missing or non-finite number
+  is a neutral sentence, never "- %" or NaN. A record stored before 1.4.20 (no `gate_version`) held on `du_lieu_day_du`
+  shows its own label ("days not loaded or the base check, then one item"). The explanation says the evidence that a high
+  base makes the factors worse rests on only 2 comparisons, so no automatic rule is implied. A record without the numbers
+  shows one sentence; text keys `hl.st.HELD`, `hl.st.UNDONE`, `hl.st.CHECKING` added.
+* Behaviour to know before asking the tech to install: because the base check almost always warns, the FIRST learning on
+  a new PC (tool of the tech included) is HELD and does not apply by itself. This is not new in 1.4.20: since 1.4.18 a
+  base warning already failed the gate item `du_lieu_day_du` (see 1.4.19: "no run passes: du_lieu_day_du still holds runs
+  with base-check warnings"), so the decision A2 of 22/12/2026 ("the first learning is applied by itself") was already
+  not met in practice, and such a run could not be approved by hand. What 1.4.20 changes: the run is held under its own
+  item `nen_on_dinh` and the owner CAN approve it by hand after reading the numbers (and a new learning judges days
+  missing and the base separately). No switch, no migration; forecast numbers do not change until the owner approves a
+  held run.
+
 ## 1.4.19 (not released, not installed)
 
 Branch `feature/1419` from the 1.4.18 commit; no version file is changed yet. Lint is not configured.

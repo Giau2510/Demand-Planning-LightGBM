@@ -228,7 +228,7 @@ export function HolidaySettingsBlock({ adv, onSaved }: { adv: Async<AdvLite>; on
 // ---------------------------------------------------------------- learning runs: history, undo, approve
 interface RunType { holiday_type: string; window: [number, number] | null; years?: number[] | null; ceiling?: number | null }
 interface RunCeil { value?: number | null; reason_vi?: string; reason_en?: string }
-interface GateItem { name: string; ok: boolean; detail?: string; kind?: string }
+interface GateItem { name: string; ok: boolean; detail?: string; kind?: string; nen?: BaseYear[] | null }
 interface DayChange { holiday_type: string; day: string; pct: number | null; method?: string }
 interface UncheckedDay { holiday_type?: string; day?: string; reason_vi?: string; reason_en?: string }
 interface CeilChange { old?: number | null; new?: number | null; applied?: boolean }
@@ -242,6 +242,15 @@ interface Gate {
   zero_items?: ZeroItem[] | null; zero_items_total?: number | null;
   // 1.4.19 (1419-4b): row counters of the official Excel (rows 1 -> 0 and 0 -> up are information only); absent / null = not checked or an older record
   zero_rows?: ZeroRows | null;
+  // 1420-1: null = no run in use when the gate ran (the first learning: the day changes are against x1.0, for reference only)
+  prev_run_id?: string | null;
+  // 1420-1: the tool learns this run again on a later day (the backend refuses to approve it); gate_version = version of the gate that judged it (absent = stored before 1.4.20)
+  recheck?: boolean | null; gate_version?: string | null;
+}
+/** one (holiday type, learned year) entry of the gate item nen_on_dinh (backend holiday/auto.py _base_entries); every number can be null */
+interface BaseYear {
+  holiday_type?: string; year?: string | number; warned?: boolean; base_check?: number | null; max_abs_ln?: number | null; max_day?: string | null;
+  max_k?: number | null; level_f?: number | null; drift_pct?: number | null; detrended_max?: number | null; n_days?: number | null; thr?: number | null;
 }
 interface ZeroRows { rows_hold?: number | null; rows_1_to_0?: number | null; rows_0_to_up?: number | null; rows_total_model?: number | null; rows_exempt?: number | null }
 /** one entry of he_so_ve_0 (backend holiday/auto.py _zero_factors / _zero_days / _tally_rows): cap = he_so_nhom | he_so_sku | tong_ngay | dong; truoc null = no run in use (x1.0) */
@@ -259,13 +268,31 @@ export interface RunItem {
 // checks a held run may wait on without being a real failure: the owner can approve them (the backend refuses any other).
 // A2 (owner 22/12/2026): no approval gate for the first learning or a ceiling change any more ("cho_duyet_tran" is gone); "cho_duyet" is only the first learning after an undo
 // 1.4.19: "he_so_ve_0" (a factor / day total / forecast row dropped to 0) is soft too: the owner reads the list and may approve it
-const SOFT_GATE = new Set(["cho_duyet", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung", "he_so_ve_0"]);
+// 1.4.20: "nen_on_dinh" (the base check of a learned year warned) is soft: the owner reads the numbers of each year; "du_lieu_day_du" (days / rows missing) stays hard
+// (this set must equal APPROVABLE of backend holiday/auto.py: v1420-holiday-base.test.tsx compares them)
+export const SOFT_GATE = new Set(["cho_duyet", "tong_ngay_le", "doi_lon_nhat_ngay", "he_so_file_bang_lan_dang_dung", "he_so_ve_0", "nen_on_dinh"]);
 /** entries of he_so_ve_0 shown before "and N more" */
 const ZERO_SHOW = 5;
 /** kind of the failed day check (backend holiday/auto.py DAY_THRESHOLD / DAY_NOT_CHECKED / DAY_ERROR): only "nguong" (over the threshold) can be approved */
 const dayKind = (r: RunItem) => (r.gate?.items ?? []).find((i) => i.name === "doi_lon_nhat_ngay" && !i.ok)?.kind;
 /** the day check failed on something other than its threshold (not checkable / not computable / unknown): the backend refuses to approve the run */
 const dayRefused = (r: RunItem) => (r.gate?.failed ?? []).includes("doi_lon_nhat_ngay") && dayKind(r) !== "nguong";
+/** the history misses days or rows (hard, never approvable; the backend refuses): the approve button stays disabled */
+const dataRefused = (r: RunItem) => (r.gate?.failed ?? []).includes("du_lieu_day_du");
+/** the tool learns this run again by itself on a later day (gate.recheck): the backend refuses to approve it, the approve button stays disabled */
+const recheckRefused = (r: RunItem) => r.gate?.recheck === true;
+/** any reason the backend refuses an approval of this run */
+const approveRefused = (r: RunItem) => dayRefused(r) || dataRefused(r) || recheckRefused(r);
+/** a record stored before 1.4.20 (no gate_version) that failed du_lieu_day_du: then the item still held "days not loaded" and the base check together, so its text says that */
+const legacyData = (r: RunItem) => !r.gate?.gate_version && dataRefused(r)
+  && !(r.gate?.items ?? []).some((i) => i && i.name === "nen_on_dinh" && !i.ok && Array.isArray(i.nen) && i.nen.length > 0);
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** a gap |ln f| = v on the log scale as an approximate % range: e^v - 1 above the base or 1 - e^-v below it (the stored gap has no sign, so both ends are shown); no number = a dash */
+const lnRange = (v: unknown): string => {
+  if (!finite(v) || v < 0) return "—";
+  const lo = fmtN((1 - Math.exp(-v)) * 100, 0), hi = fmtN((Math.exp(v) - 1) * 100, 0);
+  return lo === hi ? hi : `${lo}–${hi}`;
+};
 /** a failed check that makes approving a risk: any outside SOFT_GATE, and a day check that did not fail on its threshold */
 const hardGate = (r: RunItem, n: string) => !SOFT_GATE.has(n) || (n === "doi_lon_nhat_ngay" && dayRefused(r));
 /** types whose ceiling in use changes when the run is applied: [type, old, new] */
@@ -318,9 +345,44 @@ function GateDetail({ gate, testid }: { gate: Gate | null | undefined; testid: s
     const why = pick(u.reason_vi || u.reason_en ? { vi: u.reason_vi ?? u.reason_en ?? "", en: u.reason_en ?? u.reason_vi ?? "" } : null) || t("hr.d_u_why");
     return `${u.holiday_type ? `${u.holiday_type}, ` : ""}${t("hr.d_day")} ${fmtDate(u.day)}: ${why}`;
   };
-  if (gate.change_pct == null && !mx && !top.length && !cc.length && !gate.forecast_date && !unchecked.length && !zero.length && !rowsInfo) return null;
+  // 1420-1 base check: one line per holiday type and year; a record without "nen" (stored before 1.4.20 / a manual run) shows one sentence
+  const baseItem = (gate.items ?? []).find((i) => i && i.name === "nen_on_dinh" && !i.ok);
+  const baseYears = baseItem && Array.isArray(baseItem.nen) ? baseItem.nen.filter((b) => b && typeof b === "object") : [];
+  // the gaps (max_abs_ln, detrended_max) are |ln f| (f = actual / base), shown as an approximate % range; level_f = exp(median ln f) = actual / base,
+  // so the actual is (level_f - 1) above the base; drift_pct is already a % over the 27 days; a number that is missing or not finite never becomes a "- %"
+  const baseText = (b: BaseYear): string => {
+    const type = b.holiday_type ?? "—", year = String(b.year ?? "—");
+    const ln = b.max_abs_ln ?? b.base_check;
+    if (!finite(ln)) return t("hr.n_short").replace("{type}", type).replace("{year}", year);
+    const lf = finite(b.level_f) && b.level_f > 0 ? b.level_f : null;
+    const lvl = lf == null ? t("hr.n_lvl_na") : t(lf >= 1 ? "hr.n_lvl_up" : "hr.n_lvl_down").replace("{y}", fmtN(Math.abs(lf - 1) * 100, 1));
+    const drift = finite(b.drift_pct) ? b.drift_pct : null;
+    const trend = drift == null ? t("hr.n_trend_na") : t("hr.n_trend").replace("{dir}", t(drift < 0 ? "hr.n_down" : "hr.n_up")).replace("{z}", fmtN(Math.abs(drift), 1));
+    const resid = finite(b.detrended_max) ? t("hr.n_resid").replace("{w}", lnRange(b.detrended_max)) : t("hr.n_resid_na");
+    return t("hr.n_year").replace("{type}", type).replace("{year}", year).replace("{day}", b.max_day ? fmtDate(b.max_day) : "—")
+      .replace("{x}", lnRange(ln)).replace("{lvl}", lvl).replace("{trend}", trend).replace("{resid}", resid)
+      .replace("{t}", finite(b.thr) ? fmtN(b.thr * 100, 0) : "10") + " " + t(b.warned ? "hr.n_warned" : "hr.n_not_warned");
+  };
+  // the first learning (no run in use): the day changes against x1.0 sit next to the base check, for reference only
+  const firstDays = !!baseItem && gate.prev_run_id === null;
+  const firstList = top.length ? top : mx ? [mx] : [];
+  if (gate.change_pct == null && !mx && !top.length && !cc.length && !gate.forecast_date && !unchecked.length && !zero.length && !rowsInfo && !baseItem) return null;
   return (
     <ul className="small" data-testid={testid}>
+      {baseItem && (
+        <li data-testid={`${testid}-nen`}><b>{t("hr.n_title")}</b>
+          {baseYears.length > 0
+            ? <ol data-testid={`${testid}-nen-years`}>{baseYears.map((b, i) => <li key={`${b.holiday_type}|${b.year}|${i}`}>{baseText(b)}</li>)}</ol>
+            : <p data-testid={`${testid}-nen-none`}>{t("hr.n_none")}</p>}
+          <p className="muted" data-testid={`${testid}-nen-why`}>{t("hr.n_why")}</p>
+          {baseYears.length > 0 && <p className="muted" data-testid={`${testid}-nen-approx`}>{t("hr.n_approx")}</p>}
+          {firstDays && firstList.length > 0 && (
+            <div data-testid={`${testid}-nen-first`}>{t("hr.n_first")}
+              <ol>{firstList.map((x) => <li key={`${x.holiday_type}|${x.day}`}>{dayText(x)}</li>)}</ol>
+            </div>
+          )}
+        </li>
+      )}
       {zero.length > 0 && (
         <li data-testid={`${testid}-zero`}>{t("hr.z_title").replace("{n}", String(zeroTotal))}
           <ol>{zero.slice(0, ZERO_SHOW).map((z, i) => <li key={`${z.cap}|${z.holiday_type}|${z.k ?? z.day}|${z.sku_id ?? ""}|${i}`}>{zeroText(z)}</li>)}</ol>
@@ -329,7 +391,7 @@ function GateDetail({ gate, testid }: { gate: Gate | null | undefined; testid: s
       )}
       {rowsInfo && <li data-testid={`${testid}-zero-rows`}>{rowsInfoText}</li>}
       {gate.change_pct != null && <li data-testid={`${testid}-total`}>{t("hr.d_total").replace("{p}", fmtPct(gate.change_pct)).replace("{t}", fmtN(gate.threshold_pct))}</li>}
-      {mx && <li data-testid={`${testid}-maxday`}>{t("hr.d_maxday").replace("{x}", dayText(mx)).replace("{t}", fmtN(gate.day_threshold_pct))}</li>}
+      {mx && !firstDays && <li data-testid={`${testid}-maxday`}>{t("hr.d_maxday").replace("{x}", dayText(mx)).replace("{t}", fmtN(gate.day_threshold_pct))}</li>}
       {cc.length > 0 && (
         <li data-testid={`${testid}-ceil`}>{t("hr.d_ceil")}{" "}
           {cc.map(([ty, o, n]) => t("hr.d_ceil_item").replace("{type}", ty).replace("{old}", fmtN(o)).replace("{new}", fmtN(n))).join("; ")}</li>
@@ -341,7 +403,7 @@ function GateDetail({ gate, testid }: { gate: Gate | null | undefined; testid: s
           {unchecked.length > 5 && <span>{t("hr.d_u_more").replace("{n}", String(unchecked.length - 5))}</span>}
         </li>
       )}
-      {top.length > 0 && (
+      {top.length > 0 && !firstDays && (
         <li data-testid={`${testid}-top`}>{t("hr.d_top").replace("{n}", String(top.length))}
           <ol>{top.map((x) => <li key={`${x.holiday_type}|${x.day}`}>{dayText(x)}</li>)}</ol>
         </li>
@@ -384,11 +446,13 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
   const heldIdx = items.findIndex((r) => r.status === "HELD");
   const held = heldIdx >= 0 && (activeIdx < 0 || heldIdx < activeIdx) ? items[heldIdx] : null;
   const failedNames = (r: RunItem) => (r.gate?.failed ?? []);
+  // du_lieu_day_du of a record stored before 1.4.20 has its own neutral label (it was one item with the base check then)
+  const gateLabel = (r: RunItem, n: string) => (n === "du_lieu_day_du" && legacyData(r) ? t("hr.gate.du_lieu_day_du_legacy") : gateText(n));
   // the reason of a held run: each failed check as a sentence; a threshold reached also says "x % against the threshold y %"
   const heldReason = (r: RunItem) => {
     const g = r.gate;
     const names = failedNames(r);
-    const f = names.map(gateText);
+    const f = names.map((n) => gateLabel(r, n));
     if (g?.change_pct != null && names.includes("tong_ngay_le")) {
       f.push(g.threshold_pct != null ? t("hr.gate_over_total").replace("{p}", fmtN(g.change_pct)).replace("{t}", fmtN(g.threshold_pct)) : t("hr.gate_change").replace("{p}", fmtN(g.change_pct)));
     }
@@ -423,7 +487,7 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
     return (
       <span>
         <span className={`pill ${r.gate.ok ? "ok" : "bad"}`}>{t(r.gate.ok ? "hr.gate_ok" : "hr.gate_fail")}</span>
-        {!r.gate.ok && <span className="small muted"> {failedNames(r).map(gateText).join("; ")}</span>}
+        {!r.gate.ok && <span className="small muted"> {failedNames(r).map((n) => gateLabel(r, n)).join("; ")}</span>}
         <GateBrief gate={r.gate} />
       </span>
     );
@@ -440,11 +504,13 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
           <b>{t("hr.held_title")}</b>
           <p data-testid="hr-held-reason">{t(activeId ? "hr.held_reason" : "hr.held_reason_none").replace("{r}", heldReason(held))}</p>
           {afterUndo && <p data-testid="hr-held-after-undo">{t("hr.held_after_undo")}</p>}
-          {!danger(held) && !afterUndo && <p className="muted" data-testid="hr-held-optional">{t("hr.held_optional")}</p>}
+          {!danger(held) && !afterUndo && !recheckRefused(held) && <p className="muted" data-testid="hr-held-optional">{t("hr.held_optional")}</p>}
           <GateDetail gate={held.gate} testid="hr-held-detail" />
           {dayRefused(held) && <p className="bad-t" data-testid="hr-held-refused">{t("hr.refused")}</p>}
+          {dataRefused(held) && <p className="bad-t" data-testid="hr-held-refused-data">{t("hr.refused_data")}</p>}
+          {recheckRefused(held) && <p className="bad-t" data-testid="hr-held-refused-recheck">{t("hr.refused_recheck")}</p>}
           <div className="row">
-            <button className="primary" data-testid="hr-approve" onClick={() => { act.setError(null); act.setOk(null); setApproving(held); }} disabled={act.busy || dayRefused(held)}><Icon name="promote" />{t("hr.btn_approve")}</button>
+            <button className="primary" data-testid="hr-approve" onClick={() => { act.setError(null); act.setOk(null); setApproving(held); }} disabled={act.busy || approveRefused(held)}><Icon name="promote" />{t("hr.btn_approve")}</button>
           </div>
         </div>
       )}
@@ -476,7 +542,7 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
         onConfirm={() => void done("/api/holiday-effect/undo", { confirm: true }, "hr.ok_undo")}>
         <ul className="small" data-testid="hr-undo-text"><li>{t("hr.undo_1")}</li><li>{t("hr.undo_2")}</li></ul>
       </Confirm>
-      <Confirm open={!!approving} danger={!!approving && danger(approving)} title={t("hr.approve_title")} confirmLabel={t("hr.approve_btn")} disabled={!!approving && dayRefused(approving)}
+      <Confirm open={!!approving} danger={!!approving && danger(approving)} title={t("hr.approve_title")} confirmLabel={t("hr.approve_btn")} disabled={!!approving && approveRefused(approving)}
         onCancel={() => setApproving(null)} onConfirm={() => approving && void done("/api/holiday-effect/approve", { confirm: true, run_id: approving.run_id }, "hr.ok_approve")}>
         {approving && (
           <div className="stack tight" data-testid="hr-approve-text">
@@ -489,9 +555,11 @@ export function HolidayRunsBlock({ runs, onChanged }: { runs: Async<RunsResp>; o
             {failedNames(approving).length > 0 && (
               <div className={`alert ${danger(approving) ? "bad" : "warn"} small`} data-testid="hr-approve-failed">
                 <b>{t("hr.approve_failed")}</b>
-                <ul>{failedNames(approving).map((n) => <li key={n}>{gateText(n)}</li>)}</ul>
+                <ul>{failedNames(approving).map((n) => <li key={n}>{gateLabel(approving, n)}</li>)}</ul>
                 {danger(approving) && <p>{t("hr.approve_danger")}</p>}
                 {dayRefused(approving) && <p data-testid="hr-approve-refused">{t("hr.refused")}</p>}
+                {dataRefused(approving) && <p data-testid="hr-approve-refused-data">{t("hr.refused_data")}</p>}
+                {recheckRefused(approving) && <p data-testid="hr-approve-refused-recheck">{t("hr.refused_recheck")}</p>}
               </div>
             )}
           </div>

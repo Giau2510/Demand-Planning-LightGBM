@@ -38,8 +38,8 @@ META_FILE = "learned_meta.json"
 GROUP_FILE, SKU_FILE, ABC_FILE = "group_factors.csv", "sku_multipliers.csv", "sku_abc.csv"
 VALIDATE_DIAG_FILE = "diagnostics_final.json"     # written by scripts/le/validate.py final
 DIAG_KEYS = ("n_sku_participating", "n_sku_own", "n_sku_group", "base_check", "base_check_warning",
-             "n_series_valid_by_year", "sku_log_corr",
-             "frame")           # 1.4.18: [[date_from, date_to, anchor_date | None]] per learned year, only with an anchor
+             "n_series_valid_by_year", "sku_log_corr", "base_check_detail",    # 1420-1: shown with nen_on_dinh
+             "frame")         # 1.4.18: [[date_from, date_to, anchor_date | None]] per learned year, only with an anchor
 
 
 # ------------------------------------------------------------------ calendar rows

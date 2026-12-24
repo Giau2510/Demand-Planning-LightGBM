@@ -161,7 +161,7 @@ def test_k3_missing_days_or_base_warning_hold(tmp_path, learned):
     warned = dataclasses.replace(learned, diagnostics={**learned.diagnostics, "base_check_warning": [2025]})
     _store(warned, "HLR-NEW2", "CHECKING", _scope())
     g = _gate("HLR-NEW2", off, tmp_path)
-    assert "du_lieu_day_du" in g["failed"]
+    assert "nen_on_dinh" in g["failed"] and "du_lieu_day_du" not in g["failed"]     # 1420-1: the warning is split off
 
 
 def test_k3_auto_learning_uses_only_days_the_d1_load_synced():
