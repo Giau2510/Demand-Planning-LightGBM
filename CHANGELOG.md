@@ -25,7 +25,9 @@ Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Li
   base makes the factors worse rests on only 2 comparisons, so no automatic rule is implied. A record without the numbers
   shows one sentence; text keys `hl.st.HELD`, `hl.st.UNDONE`, `hl.st.CHECKING` added. The gate also stores
   `recheck_items` (failed items that time fixes, e.g. the total not compared yet): approval is refused while any is left,
-  even beside another approvable failure, and the page receives `recheck` / `recheck_items` and keeps the button off.
+  even beside another approvable failure, and the page receives `recheck` / `recheck_items` and keeps the button off;
+  such a HELD run is no longer the reference (learned again later) only when every hard failure of it is one of those
+  items (none, or days missing), beside another hard failure it stays the reference as in 1.4.19.
 * Behaviour to know before asking the tech to install: because the base check almost always warns, the FIRST learning on
   a new PC (tool of the tech included) is HELD and does not apply by itself. This is not new in 1.4.20: since 1.4.18 a
   base warning already failed the gate item `du_lieu_day_du` (see 1.4.19: "no run passes: du_lieu_day_du still holds runs
@@ -37,8 +39,9 @@ Branch `feature/1420` from the 1.4.19 commit; no version file is changed yet. Li
 * Effect right after the install (found by review): a HELD record of 1.4.19 whose `du_lieu_day_du` failed beside a base
   warning (the production run of 24/12/2026 is one) is no longer the reference run, so the next scheduler check may start
   ONE new automatic learning job while a holiday is near (it goes through the RAM gate; its gate is the 1.4.20 one, so it
-  is applied by itself only if every item passes, otherwise HELD for the owner). It cannot loop: every new record carries
-  `gate_version`.
+  is applied by itself only if every item passes, otherwise HELD for the owner). That legacy rule cannot loop: every new
+  record carries `gate_version` (a new HELD record is skipped again only under `recheck` / `recheck_items` above).
+* Rollback to 1.4.19 (`rollback-version.ps1 -To 1.4.19`, no migration): the extra keys of 1.4.20 in the stored gate records are ignored there; a HELD run that 1.4.20 skipped as reference (legacy or with `recheck_items`) may become the reference again, and 1.4.19 may then let the owner approve a run that 1.4.20 would refuse. 1.4.19 does not know `nen_on_dinh`: it treats it as a hard item (approve fails closed).
 
 ## 1.4.19 (not released, not installed)
 

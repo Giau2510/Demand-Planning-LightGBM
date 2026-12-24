@@ -712,3 +712,37 @@ def test_held_records_without_recheck_items_stay_the_reference(learned, failed, 
     assert _ref() == "HLR-H"
     with db.read() as c:
         assert auto.due(c, PE_TODAY, scope=job.check_source())["reference_run_id"] == "HLR-H"
+
+
+# ------------------------------------------------------------------ R5: only when every hard failure is one time fixes
+@pytest.mark.parametrize("failed, later, kinds, skipped", [
+    (["file_excel", "he_so_hop_le"], ["file_excel"], {}, False),             # another hard item: the reference (1.4.19)
+    (["du_lieu_day_du", "lam_tron_file"], ["du_lieu_day_du"], {}, False),
+    (["file_excel", "khung_khop_lich"], ["file_excel"], {}, False),
+    (["doi_lon_nhat_ngay", "du_lieu_day_du", BASE], ["du_lieu_day_du"],      # days missing beside approvable items only
+     {"doi_lon_nhat_ngay": auto.DAY_THRESHOLD}, True),
+    (["doi_lon_nhat_ngay", "tong_ngay_le"], ["tong_ngay_le"],                # the C1 case (no hard failure)
+     {"doi_lon_nhat_ngay": auto.DAY_THRESHOLD}, True),
+])
+def test_recheck_items_skip_only_when_every_hard_failure_is_one_time_fixes(learned, failed, later, kinds, skipped):
+    """reference_run skips a HELD record with recheck_items (recheck False) only when its hard failures are all among
+    them; beside another hard failure it stays the reference and due() does not learn again (no more learning than
+    1.4.19). approve() refuses every one of them."""
+    _calendar()
+    _store(learned, "HLR-OLD", "DONE")
+    with db.tx() as c:
+        c.execute("UPDATE holiday_learn_runs SET started_at='2000-01-01T00:00:00Z' WHERE run_id='HLR-OLD'")
+    _store(learned, "HLR-H", miss=0, warn=["2025"])
+    _held("HLR-H", failed, items_later=later, kinds=kinds)
+    g = _summary("HLR-H")["gate"]
+    assert g["recheck"] is False and (set(auto.hard_failures(g)) <= set(later)) is skipped
+    expected = "HLR-OLD" if skipped else "HLR-H"
+    assert _ref() == expected
+    with db.read() as c:
+        d = auto.due(c, PE_TODAY, scope=job.check_source())
+    assert d["reference_run_id"] == expected and d["upcoming"]
+    if not skipped:
+        assert d["due"] == []                                                  # nothing learned again
+    with pytest.raises(AppError) as e:
+        auto.approve("HLR-H")
+    assert e.value.code == "HOLIDAY_APPROVE_REFUSED" and _status("HLR-H") == "HELD"

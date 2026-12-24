@@ -110,7 +110,9 @@ awaiting_approval (awaiting_approval = the held run has only failures the owner 
 cho_duyet after an undo - and is not learned again by itself; approving it is optional) (the app has no phone / Windows
 notification of its own; the ops notify scripts are not called).
 A HELD run whose failures are only of what time fixes (file_excel, tong_ngay_le not checked: gate.recheck) is not a
-reference: it is learned again on a later day. K5: an AUTO run stops FAILED HOLIDAY_RAM_LOW between seasons when the free
+reference: it is learned again on a later day. 1420-1: nor is a HELD run with such items (gate.recheck_items) beside
+approvable failures only (its hard failures, if any, are all items time fixes); beside another hard failure it stays the
+reference, as in 1.4.19. K5: an AUTO run stops FAILED HOLIDAY_RAM_LOW between seasons when the free
 RAM is below job.RAM_STOP_MB (2560); the learning in use stays. An error inside the gate -> HELD with the error (never DONE by default)."""
 from __future__ import annotations
 
@@ -283,8 +285,10 @@ def reference_run(conn, scope: str) -> dict | None:
     """The newest DONE / HELD / UNDONE run of the scope; a HELD run whose gate failed only on what time fixes
     (gate.recheck: no usable Excel yet, no holiday day in the file yet) is skipped, so it is learned again later. 1420-1:
     so is a HELD run with a failed item time fixes beside another failure (gate.recheck_items, never approvable: it
-    would stay the reference for ever) and a HELD run whose former du_lieu_day_du failed beside a base warning
-    (legacy_base_held)."""
+    would stay the reference for ever) when every hard failure of it is one of those items (e.g. tong_ngay_le not
+    compared + doi_lon_nhat_ngay on its threshold, or days missing); a run that also failed a hard item time does not
+    fix stays the reference, as in 1.4.19 (never learned again each day). And a HELD run whose former du_lieu_day_du
+    failed beside a base warning (legacy_base_held)."""
     for r in db.rows(conn, "SELECT run_id, status, started_at, finished_at, params_json, summary_json, calendar_json "
                            f"FROM holiday_learn_runs WHERE scope_key=? AND status IN ({','.join('?' * len(CONSIDERED))}) "
                            "ORDER BY started_at DESC, rowid DESC LIMIT 50", (scope, *CONSIDERED)):
@@ -294,7 +298,8 @@ def reference_run(conn, scope: str) -> dict | None:
             except ValueError:
                 r[k[:-5]] = [] if k == "calendar_json" else {}
         g = (r["summary"] or {}).get("gate") or {}
-        if r["status"] == store.STATUS_HELD and (g.get("recheck") or g.get("recheck_items")
+        later = set(g.get("recheck_items") or [])
+        if r["status"] == store.STATUS_HELD and (g.get("recheck") or (later and set(hard_failures(g)) <= later)
                                                  or legacy_base_held(r["summary"])):
             continue
         return r
